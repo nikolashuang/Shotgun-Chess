@@ -25,6 +25,9 @@ local SLIDES = {
     -- Gravehollow's Rook variant
     Necromancer = ORTHOGONAL,
     Bishop = DIAGONAL,
+    -- The Fallen Knight's army
+    FallenRook = ORTHOGONAL,
+    FallenBishop = DIAGONAL,
     Queen = table.move(DIAGONAL, 1, #DIAGONAL, #ORTHOGONAL + 1, table.clone(ORTHOGONAL)),
 }
 

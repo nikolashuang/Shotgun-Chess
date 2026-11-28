@@ -45,7 +45,8 @@ local function PickMajor(random, options, points)
     local weights = {}
 
     for i, pieceType in ipairs(options) do
-        weights[i] = pieceType == "Rook" and 1 + points / EnemyConfig.ROOK_PRIORITY_POINTS or 1
+        local isRook = pieceType == "Rook" or pieceType == "FallenRook"
+        weights[i] = isRook and 1 + points / EnemyConfig.ROOK_PRIORITY_POINTS or 1
         total += weights[i]
     end
 
@@ -164,7 +165,7 @@ function EncounterRules.Generate(points, kind, random, settings)
     for _, pieceType in ipairs(majors) do
         local tile = nil
 
-        if pieceType == "Bishop" then
+        if pieceType == "Bishop" or pieceType == "FallenBishop" then
             local color = bishops % 2
             tile = TakeTile(function(candidate)
                 return (candidate[1] + candidate[2]) % 2 == color

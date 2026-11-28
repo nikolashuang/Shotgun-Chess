@@ -18,6 +18,8 @@ local BossAbilityService = require(ServerScriptService.AI.BossAbilityService)
 local PracticeAIService = require(ServerScriptService.AI.PracticeAIService)
 local CompanionAIService = require(ServerScriptService.AI.CompanionAIService)
 local AIConfig = require(ServerScriptService.AI.AIConfig)
+local ProfileService = require(ServerScriptService.Player.ProfileService)
+local IndexConfig = require(ReplicatedStorage.Shared.UI.IndexConfig)
 
 -- Each class's passive, special and ultimate live in its own component
 local ClassComponents = {
@@ -661,8 +663,21 @@ function MatchClass:DamagePiece(piece, amount, attacker, isKingHit)
     end
 
     BossAbilityService.OnPieceKilled(self.Boss, piece)
+    self:RecordKill(piece)
 
     return true
+end
+
+-- Every player on the other team unlocks the dead piece's Index entry
+function MatchClass:RecordKill(piece)
+    local entryId = IndexConfig.GetEntryId(piece.Type, piece.ClassName)
+    if not entryId then return end
+
+    for _, side in pairs(self.Sides) do
+        if side.Team ~= piece.Team and side.Player then
+            ProfileService.RecordKill(side.Player, entryId)
+        end
+    end
 end
 
 function MatchClass:CanAct(side, cost, action)

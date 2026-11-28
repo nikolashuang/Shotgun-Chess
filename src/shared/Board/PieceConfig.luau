@@ -10,6 +10,9 @@ local PieceConfig = {
         FallenKnight = 10,
         -- Guard the Fallen Knight's throne; fight like normal pawns
         FallenPawn = 4,
+        -- The Fallen Knight's army: same as a Bishop and a Rook (his ArmyBonus goes on top)
+        FallenBishop = 5,
+        FallenRook = 7,
         -- Gravehollow Rook variant, already scaled for Act III
         Necromancer = 12,
         -- Regional Encounters: Deadman Walking's snipers can't be hurt, only stunned; Dangerous Payload's cart;
@@ -29,6 +32,8 @@ local PieceConfig = {
         Queen = 5,
         FallenKnight = 4,
         FallenPawn = 1,
+        FallenBishop = 3,
+        FallenRook = 4,
         Necromancer = 3,
         Ghost = 3,
         Zombie = 4,
@@ -60,7 +65,7 @@ local PieceConfig = {
 
     -- Pieces without their own sprite yet borrow another piece's, tinted
     SpriteStandIns = {
-        Necromancer = {Sprite = "Rook", Tint = Color3.fromHex("8FD18A")},
+        Necromancer = {Sprite = "Rook", Tint = Color3.fromHex("9A6FD6")},
         SniperBishop = {Sprite = "Bishop", Tint = Color3.fromHex("C8644F")},
         Payload = {Sprite = "Rook", Tint = Color3.fromHex("D4A85A")},
         Ghost = {Sprite = "Pawn", Tint = Color3.fromHex("BFE8FF")},

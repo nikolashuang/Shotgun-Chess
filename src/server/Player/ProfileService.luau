@@ -61,6 +61,8 @@ local function NewData()
         Boosts = {Gold = 0, Exp = 0},
         -- Robux purchase ids already granted, oldest first
         Receipts = {},
+        -- Index entry id -> true for every kind of enemy the player has killed; the Index only shows these
+        IndexKills = {},
     }
 end
 
@@ -196,7 +198,17 @@ function ProfileService.Sync(player)
         Settings = data.Settings,
         Keybinds = data.Keybinds,
         Skins = data.Skins,
+        IndexKills = data.IndexKills,
     })
+end
+
+-- Marks an Index entry as killed; only a first kill is sent on to the client
+function ProfileService.RecordKill(player, entryId)
+    local profile = Profiles[player]
+    if not profile or profile.Data.IndexKills[entryId] then return end
+
+    profile.Data.IndexKills[entryId] = true
+    ProfileService.Sync(player)
 end
 
 function ProfileService.AddGold(player, amount)

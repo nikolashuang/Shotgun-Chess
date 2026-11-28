@@ -69,7 +69,7 @@ local ExpeditionConfig = {
     --ENEMIES--
 
     Enemies = {
-        Points = {Pawn = 1, Knight = 3, Bishop = 3, Rook = 5, Queen = 9, King = 0, Necromancer = 7},
+        Points = {Pawn = 1, Knight = 3, Bishop = 3, Rook = 5, Queen = 9, King = 0, Necromancer = 7, FallenBishop = 3, FallenRook = 5},
 
         ELITE_BONUS = 6,
         BOSS_BONUS = 12,
@@ -94,7 +94,7 @@ local ExpeditionConfig = {
     Scaling = {
         -- Compounded per Act from the base, rounded up
         HEALTH_PER_ACT = 0.25,
-        DamagePerAct = {Pawn = 1, Knight = 2, Bishop = 2, Rook = 2, Queen = 2, King = 0},
+        DamagePerAct = {Pawn = 1, Knight = 2, Bishop = 2, Rook = 2, Queen = 2, King = 0, FallenBishop = 2, FallenRook = 2},
         -- Variants with their own stats are never scaled
         FIXED = {Necromancer = true, FallenKnight = true, SniperBishop = true, Ghost = true, Zombie = true},
     },
@@ -203,8 +203,8 @@ local ExpeditionConfig = {
             POINTS = 3,
             TILE = {5, 10},
             ArmyBonus = {Health = 2, Damage = 1},
-            -- No Kings or Queens in his army
-            POOL = {"Pawn", "Knight", "Bishop", "Rook"},
+            -- No Kings or Queens in his army; his Bishops and Rooks are Fallen ones
+            POOL = {"Pawn", "Knight", "FallenBishop", "FallenRook"},
         },
         -- A dark maze of walls haunted by Ghosts and Zombies, with chests of Gold along the way
         HauntedMansion = {

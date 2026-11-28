@@ -1,4 +1,5 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
 
 local IndexConfig = require(ReplicatedStorage.Shared.UI.IndexConfig)
 local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
@@ -6,7 +7,9 @@ local PieceRules = require(ReplicatedStorage.Shared.Board.PieceRules)
 local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
+local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
 local AnimatedSpriteClass = require(script.Parent.Parent.UI.AnimatedSpriteClass)
+local ProfileController = require(script.Parent.ProfileController)
 
 local SELECTED_COLOR = Color3.fromHex("F1D4AC")
 local CARD_STROKE_COLOR = Color3.fromHex("9C574B")
@@ -19,10 +22,14 @@ local BOTH_COLOR = Color3.fromHex("E8843C")
 local GRID_SIZE = 7
 local CENTER = 5
 -- Sliding pieces capture along the same rays they move on
-local SLIDERS = {Rook = true, Bishop = true, Queen = true}
+local SLIDERS = {Rook = true, Bishop = true, Queen = true, FallenRook = true, FallenBishop = true, Necromancer = true}
 
 local cards = {}
+-- Entry id -> its card's sprite, hidden until the enemy has been killed
+local sprites = {}
 local selectedId = nil
+-- Dev accounts can see every entry, killed or not
+local isShowingAll = false
 local info = nil
 local portrait = nil
 local gridTiles = {}
@@ -133,7 +140,38 @@ local function DrawGrid(entry)
     end
 end
 
+local function IsUnlocked(entry)
+    return isShowingAll or (ProfileController.Data.IndexKills or {})[entry.Id] == true
+end
+
+-- Nothing picked yet: every field waits for a kill
+local function ClearInfo()
+    selectedId = nil
+
+    for _, card in pairs(cards) do
+        card.UIStroke.Color = CARD_STROKE_COLOR
+        card.UIStroke.Thickness = 2
+    end
+
+    info.EnemyName.Text = "???"
+    info.Where.Text = ""
+    info.Stats.Health.Text = "Health: ???"
+    info.Stats.Damage.Text = "Damage: ???"
+    info.Notes.Text = "Kill an enemy to add it to your Index."
+
+    if portrait then
+        portrait:Destroy()
+        portrait = nil
+    end
+
+    for _, tile in pairs(gridTiles) do
+        tile.Frame.BackgroundColor3 = EMPTY_TILE_COLORS[(tile.X + tile.Y) % 2 + 1]
+    end
+end
+
 local function Select(entry)
+    if not IsUnlocked(entry) then return end
+
     selectedId = entry.Id
 
     for id, card in pairs(cards) do
@@ -196,6 +234,7 @@ function IndexController.Build(box)
             local sprite = AnimatedSpriteClass.new(entry.Piece, card.Stage, "Black", entry.Outfit)
             sprite.Image.Size = UDim2.fromScale(1, 1)
             sprite.Image.ZIndex = card.Stage.ZIndex + 1
+            sprites[entry.Id] = sprite
 
             card.Activated:Connect(function()
                 Select(entry)
@@ -221,7 +260,45 @@ function IndexController.Build(box)
     list:GetPropertyChangedSignal("AbsoluteSize"):Connect(Resize)
     Resize()
 
-    Select(IndexConfig.Entries[1])
+    local devButton = box:WaitForChild("DevButton")
+    devButton.Visible = DevConfig.IsDev(Players.LocalPlayer)
+    devButton.Activated:Connect(function()
+        isShowingAll = not isShowingAll
+        devButton.Label.Text = isShowingAll and "Dev: Show Killed" or "Dev: Show All"
+        IndexController.Refresh()
+    end)
+
+    ProfileController.OnChanged(IndexController.Refresh)
+    IndexController.Refresh()
+end
+
+-- Killed enemies show their card; the rest stay a question mark until the first kill
+function IndexController.Refresh()
+    local firstUnlocked = nil
+
+    for _, entry in ipairs(IndexConfig.Entries) do
+        local card = cards[entry.Id]
+        local isUnlocked = IsUnlocked(entry)
+
+        card.EnemyName.Text = isUnlocked and entry.Name or "???"
+        card.Unknown.Visible = not isUnlocked
+        card.AutoButtonColor = isUnlocked
+        sprites[entry.Id].Image.Visible = isUnlocked
+
+        if isUnlocked and not firstUnlocked then
+            firstUnlocked = entry
+        end
+    end
+
+    local selected = selectedId and cards[selectedId] and IndexConfig.Entries[cards[selectedId].LayoutOrder]
+
+    if selected and IsUnlocked(selected) then
+        Select(selected)
+    elseif firstUnlocked then
+        Select(firstUnlocked)
+    else
+        ClearInfo()
+    end
 end
 
 return IndexController

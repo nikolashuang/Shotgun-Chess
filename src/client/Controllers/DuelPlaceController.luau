@@ -30,7 +30,9 @@ function DuelPlaceController.Init()
     local returnButton = resultPanel:WaitForChild("ContinueButton")
     local turnLabel = root:WaitForChild("TurnBar"):WaitForChild("TurnLabel")
 
-    surrenderButton = root:WaitForChild("SurrenderButton")
+    -- The button lives in the info card's Surrender tab; older HUDs still have it on the root
+    local infoCard = root:FindFirstChild("InfoCard")
+    surrenderButton = infoCard and infoCard.SurrenderView.SurrenderButton or root:WaitForChild("SurrenderButton")
     surrenderButton.Visible = true
     surrenderButton.Activated:Connect(DuelPlaceController.Surrender)
 

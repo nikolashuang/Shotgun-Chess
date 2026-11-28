@@ -509,7 +509,10 @@ function MultiplayerController.Init()
         DuelRemote:FireServer("LeaveLobby")
     end)
 
-    surrenderButton = hud:WaitForChild("Root"):WaitForChild("SurrenderButton")
+    -- The button lives in the info card's Surrender tab; older HUDs still have it on the root
+    local hudRoot = hud:WaitForChild("Root")
+    local infoCard = hudRoot:FindFirstChild("InfoCard")
+    surrenderButton = infoCard and infoCard.SurrenderView.SurrenderButton or hudRoot:WaitForChild("SurrenderButton")
     surrenderButton.Activated:Connect(Surrender)
 
     teammatePanel = hud:WaitForChild("TeammatePanel")

@@ -54,6 +54,7 @@ local SHIELD_TRANSPARENCY = 0.15
 local SHIELD_FADE_TIME = 0.25
 local SMALL_SHIELD_SCALE = 0.8
 local SMALL_PIECES = {Pawn = true, FallenPawn = true}
+local FALLEN_PIECES = {FallenKnight = true, FallenPawn = true, FallenBishop = true, FallenRook = true}
 -- The heal's ring sits this far above the bottom of its frame, so it lines up with the piece's feet
 local HEAL_RING_LIFT = 5 * PIXEL
 local PREVIEW_PULSE_TIME = 0.45
@@ -168,8 +169,8 @@ function PieceRigClass.new(board, pieceType, team, outfit)
     self.AuraEffect = nil
     self.ShieldEffect = nil
 
-    -- The Fallen Knight and his pawns burn with a blue-green aura drawn behind their sprites
-    if pieceType == "FallenKnight" or pieceType == "FallenPawn" then
+    -- The Fallen Knight and his army burn with a blue-green aura drawn behind their sprites
+    if FALLEN_PIECES[pieceType] then
         local aura = EffectSpriteClass.new("Aura", self.Rig)
         -- Pawns are shorter, so theirs is smaller
         local scale = pieceType == "FallenPawn" and 0.75 or 1

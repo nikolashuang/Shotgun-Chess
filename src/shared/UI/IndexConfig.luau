@@ -22,6 +22,10 @@ local IndexConfig = {
             Notes = "Moves and strikes like both a King and a Knight. Beat him and he joins your Expedition."},
         {Id = "FallenPawn", Name = "Fallen Pawn", Piece = "FallenPawn", Where = "Not in the Expedition yet",
             Notes = "Guarded the Fallen Knight's throne. Fights like a Pawn."},
+        {Id = "FallenBishop", Name = "Fallen Bishop", Piece = "FallenBishop", Where = "Gravehollow: Fallen Knight",
+            Notes = "Fights beside the Fallen Knight. Slides any distance diagonally until something is in the way."},
+        {Id = "FallenRook", Name = "Fallen Rook", Piece = "FallenRook", Where = "Gravehollow: Fallen Knight",
+            Notes = "Fights beside the Fallen Knight. Slides any distance in straight lines until something is in the way."},
         {Id = "MonarchKing", Name = "Monarch King", Piece = "King", Outfit = "Monarch", Region = "KingsThrone"},
         {Id = "HunterKing", Name = "Hunter King", Piece = "King", Outfit = "Hunter", Region = "ThornedForest"},
         {Id = "BanditKing", Name = "Bandit King", Piece = "King", Outfit = "Outlaw", Region = "Cliffside"},
@@ -29,5 +33,16 @@ local IndexConfig = {
         {Id = "ReaperKing", Name = "Reaper King", Piece = "King", Outfit = "Reaper", Region = "Gravehollow"},
     },
 }
+
+-- The Index entry a dead enemy piece unlocks, or nil if it has none; Kings are told apart by the class they fight with
+function IndexConfig.GetEntryId(pieceType, className)
+    for _, entry in ipairs(IndexConfig.Entries) do
+        if entry.Piece == pieceType and (pieceType ~= "King" or entry.Outfit == className) then
+            return entry.Id
+        end
+    end
+
+    return nil
+end
 
 return IndexConfig

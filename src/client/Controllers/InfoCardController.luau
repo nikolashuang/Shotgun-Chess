@@ -14,6 +14,8 @@ local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Boar
 local NAMES = {
     FallenKnight = "Fallen Knight",
     FallenPawn = "Fallen Pawn",
+    FallenBishop = "Fallen Bishop",
+    FallenRook = "Fallen Rook",
     SniperBishop = "Sniper Bishop",
 }
 
@@ -26,6 +28,8 @@ local MOVES = {
     King = "Steps 1 tile, fires a shotgun",
     FallenKnight = "Moves like a King and a Knight",
     FallenPawn = "Steps forward, strikes diagonally",
+    FallenBishop = "Slides diagonally",
+    FallenRook = "Slides in straight lines",
     Necromancer = "Slides like a Rook, raises the fallen",
     SniperBishop = "Never moves, shoots marked tiles",
     Ghost = "Up to 2 tiles straight, through walls",
@@ -34,12 +38,24 @@ local MOVES = {
 
 local SUMMONS = {"Pawn", "Knight", "Bishop", "Rook", "Queen"}
 
+-- Tab colors: the picked tab is filled, the others sit back
+local TAB_COLORS = {
+    Picked = {Fill = Color3.fromHex("9C574B"), Text = Color3.fromHex("E9E3D6")},
+    Idle = {Fill = Color3.fromHex("271F29"), Text = Color3.fromHex("D49A77")},
+}
+
+-- Share of the tab row each tab takes, leaving room for the row's padding
+local TAB_WIDTHS = {Two = 0.49, Three = 0.32}
+
 local card = nil
 local title = nil
-local swapLabel = nil
 local lines = {}
--- "Enemy" shows the hovered enemy; "Yours" shows the King's gun and summons
-local view = "Enemy"
+local tabs = {}
+local surrenderView = nil
+local surrenderButton = nil
+-- "Yours" shows the King's gun and summons, "Enemy" the hovered enemy, "Surrender" turns the card into the
+-- Surrender button (only while a duel offers it)
+local view = "Yours"
 local state = nil
 local shownKey = nil
 
@@ -80,7 +96,7 @@ end
 
 local function ShowYours()
     if not state or not state.Shotgun then
-        SetLines("Your Gun and Summons", {})
+        SetLines("Guns and Summons", {})
         return
     end
 
@@ -93,7 +109,7 @@ local function ShowYours()
         table.insert(damages, string.format("%s %d", pieceType, PieceConfig.Damage[pieceType] + summonDamage))
     end
 
-    SetLines("Your Gun and Summons", {
+    SetLines("Guns and Summons", {
         GetGunDamage(state.Shotgun, state.Class, damageBonus) .. " dmg",
         string.format("Summons: %+d damage, %+d health", summonDamage, summonHealth),
         table.concat(damages, "  ", 1, 3),
@@ -148,7 +164,9 @@ local function Refresh()
 
     local key
 
-    if view == "Yours" then
+    if view == "Surrender" then
+        return
+    elseif view == "Yours" then
         key = "Yours"
     else
         local piece = GetHoveredEnemy()
@@ -165,11 +183,42 @@ local function Refresh()
     end
 end
 
-local function Swap()
-    view = view == "Enemy" and "Yours" or "Enemy"
-    swapLabel.Text = view == "Enemy" and "Yours" or "Enemy"
+local function SetView(newView)
+    view = newView
+
+    for name, tab in pairs(tabs) do
+        local colors = name == view and TAB_COLORS.Picked or TAB_COLORS.Idle
+        tab.BackgroundColor3 = colors.Fill
+        tab.Label.TextColor3 = colors.Text
+    end
+
+    local isSurrender = view == "Surrender"
+    surrenderView.Visible = isSurrender
+    title.Visible = not isSurrender
+
+    for _, line in ipairs(lines) do
+        line.Visible = not isSurrender
+    end
+
     shownKey = nil
     Refresh()
+end
+
+-- The duel controllers show the Surrender button while surrendering is allowed; its tab follows, and the card leaves
+-- the tab once it goes away
+local function UpdateSurrenderTab()
+    local isAvailable = surrenderButton.Visible
+    tabs.Surrender.Visible = isAvailable
+
+    -- The shown tabs share the row
+    local width = isAvailable and TAB_WIDTHS.Three or TAB_WIDTHS.Two
+    for _, tab in pairs(tabs) do
+        tab.Size = UDim2.fromScale(width, 1)
+    end
+
+    if not isAvailable and view == "Surrender" then
+        SetView("Yours")
+    end
 end
 
 local init = false
@@ -184,15 +233,26 @@ function InfoCardController.Init()
     if not card then return end
 
     title = card:WaitForChild("Title")
-    local swapButton = card:WaitForChild("SwapButton")
-    swapLabel = swapButton:WaitForChild("Label")
+    surrenderView = card:WaitForChild("SurrenderView")
+    surrenderButton = surrenderView:WaitForChild("SurrenderButton")
 
     for i = 1, 4 do
         lines[i] = card:WaitForChild("Line" .. i)
     end
 
-    swapButton.Activated:Connect(Swap)
-    swapLabel.Text = "Yours"
+    local tabRow = card:WaitForChild("Tabs")
+
+    for _, name in ipairs({"Yours", "Enemy", "Surrender"}) do
+        local tab = tabRow:WaitForChild(name .. "Tab")
+        tabs[name] = tab
+        tab.Activated:Connect(function()
+            SetView(name)
+        end)
+    end
+
+    surrenderButton:GetPropertyChangedSignal("Visible"):Connect(UpdateSurrenderTab)
+    UpdateSurrenderTab()
+    SetView("Yours")
 
     BoardRemote.OnClientEvent:Connect(function(action, ...)
         if action == "TurnState" then
