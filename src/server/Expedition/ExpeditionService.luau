@@ -232,7 +232,8 @@ local function ScaleEnemies(enemies, act, extra)
         enemy.MaxHealth = ExpeditionRules.GetEnemyHealth(enemy.Type, act)
         enemy.DamageBonus = ExpeditionRules.GetEnemyDamageBonus(enemy.Type, act)
 
-        if extra and enemy.Type ~= "FallenKnight" then
+        -- Fallen pieces already carry the bonus in their own stats
+        if extra and string.sub(enemy.Type, 1, 6) ~= "Fallen" then
             enemy.MaxHealth += extra.Health
             enemy.DamageBonus += extra.Damage
         end

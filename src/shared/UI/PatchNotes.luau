@@ -1,10 +1,33 @@
 -- Game version shown in the corner of every screen, and the patch notes on the main menu
--- One release per day: bump the last number each day, and the middle one (resetting the last) only for a huge update
+-- Bump the last number for each release (a day can have several), and the middle one (resetting the last) only for a huge update
 local PatchNotes = {
-    VERSION = "0.6.2",
+    VERSION = "0.6.4",
 
     -- Newest first
     Releases = {
+        {
+            Version = "0.6.4",
+            Date = "Nov 28",
+            Title = "Know Your Enemy",
+            Notes = {
+                "New info card under the energy bar: tabs switch between your gun's damage at each range and your summons' damage, or the enemy you hover (its health, damage and how it moves). In duels, a Surrender tab holds the Surrender button.",
+                "The Expedition run panel now shows your shotgun's damage with your upgrades, and your summons' health and damage bonuses, on their own rows.",
+                "Health bars over the back row now show above the King's health card instead of hiding under it.",
+                "The Enemy Index only shows enemies you've killed. Everything else stays a mystery until you take one down.",
+                "The Fallen Knight now fights with Fallen Bishops and Fallen Rooks at his side. Every Fallen piece has +2 health and +1 damage over its normal version.",
+                "The Necromancer has a new look: purple, with a staff slung across his back.",
+            },
+        },
+        {
+            Version = "0.6.3",
+            Date = "Nov 28",
+            Title = "Deadman Walking Rework",
+            Notes = {
+                "The Sniper Bishops sometimes pin you down, covering your row and the one ahead. Step back, or stun a sniper with a Rook or Queen to push through.",
+                "Each sniper now has its own color, matching the tiles it's about to shoot, and the marks are much easier to spot.",
+                "The snipers take different spots every time, and summons can only be placed on the path.",
+            },
+        },
         {
             Version = "0.6.2",
             Date = "Nov 28",
@@ -12,14 +35,6 @@ local PatchNotes = {
             Notes = {
                 "Every Mystery scene has been redrawn in one consistent pixel-art style.",
                 "The Gambler has new art and a simpler offer: wager 50 Gold from your pouch, wager 50 Silver, or walk away.",
-                "Deadman Walking: the Sniper Bishops sometimes pin you down, covering your row and the one ahead. Step back, or stun a sniper with a Rook or Queen to push through.",
-                "The Fallen Knight now fights with Fallen Bishops and Fallen Rooks at his side.",
-                "The Necromancer is now purple.",
-                "The Enemy Index only shows enemies you've killed. Everything else stays a mystery until you take one down.",
-                "New info card under the energy bar: tabs switch between your gun's damage at each range and your summons' damage, or the enemy you hover (its health, damage and how it moves). In duels, a Surrender tab holds the Surrender button.",
-                "The Expedition run panel now shows your shotgun's damage with your upgrades, and your summons' health and damage bonuses, on their own rows.",
-                "Health bars over the back row now show above the King's health card instead of hiding under it.",
-                "Deadman Walking: each sniper now has its own color, matching the tiles it's about to shoot, and the marks are much easier to spot. The snipers take different spots every time, and summons can only be placed on the path.",
             },
         },
         {
