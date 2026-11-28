@@ -16,14 +16,23 @@ local function IsPath(column)
     return table.find(Config.PATH_COLUMNS, column) ~= nil
 end
 
+-- A sniper on each edge, on different random rows every fight
 function DeadmanWalking.GetEnemies()
+    local random = Random.new()
     local enemies = {}
+    local rows = {}
 
-    for _, tile in ipairs(Config.SNIPER_TILES) do
+    for row = Config.SNIPER_ROWS[1], Config.SNIPER_ROWS[2] do
+        table.insert(rows, row)
+    end
+
+    random:Shuffle(rows)
+
+    for index, column in ipairs(Config.SNIPER_COLUMNS) do
         table.insert(enemies, {
             Type = "SniperBishop",
-            Column = tile[1],
-            Row = tile[2],
+            Column = column,
+            Row = rows[index],
             MaxHealth = PieceConfig.Health.SniperBishop,
             DamageBonus = 0,
         })
@@ -39,6 +48,7 @@ function DeadmanWalking.new()
     self.Summonable = Config.SUMMONABLE
     -- Path tiles the snipers will fire on next enemy turn, as {Column, Row, SniperId}
     self.Marks = {}
+    self.WasPinned = false
     self.Match = nil
     self.Random = Random.new()
 
@@ -46,6 +56,11 @@ function DeadmanWalking.new()
 end
 
 function DeadmanWalking:CanKingEnter(_, column)
+    return IsPath(column)
+end
+
+-- Summons land on the path too, never out on the cliff
+function DeadmanWalking:CanSummonAt(_, column)
     return IsPath(column)
 end
 
@@ -85,14 +100,39 @@ local function HasMark(marks, column, row)
     return false
 end
 
+-- A pinning volley: the first sniper covers the King's whole row, the second the row ahead, leaving only the tiles
+-- behind him safe unless a sniper is stunned
+function DeadmanWalking:Pin(match, marks)
+    local king = match.King
+
+    for index, sniper in ipairs(self:GetSnipers(match)) do
+        local row = king.Row + index - 1
+
+        if not sniper:IsStunned() and BoardRules.IsOnBoard(king.Column, row) then
+            for shot, column in ipairs(Config.PATH_COLUMNS) do
+                if shot > Config.MARKS_PER_SNIPER then break end
+                table.insert(marks, {Column = column, Row = row, SniperId = sniper.Id})
+            end
+        end
+    end
+
+    -- Warn the player, unless stuns left nothing to pin him with
+    if #marks > 0 then
+        match:SendAll("BossAbility", marks[1].SniperId, "Pinned Down")
+    end
+end
+
 -- Each sniper that isn't stunned marks path tiles near the King: the first always marks where he stands, the
--- other the rows ahead, so standing still or walking straight in is punished. At least one tile he can step to (or
--- his own) is always left safe
+-- other the rows ahead, so standing still or walking straight in is punished. Sometimes they pin him down instead
+-- (see Pin). At least one tile he can step to (or his own) is always left safe
 function DeadmanWalking:Aim(match)
     local king = match.King
     local marks = {}
     local near = {}
     local ahead = {}
+
+    local isPinned = king.Row > 1 and not self.WasPinned and self.Random:NextNumber() < Config.PIN_CHANCE
+    self.WasPinned = isPinned
 
     for row = king.Row - Config.MARK_BEHIND, king.Row + Config.MARK_AHEAD do
         for _, column in ipairs(Config.PATH_COLUMNS) do
@@ -116,8 +156,12 @@ function DeadmanWalking:Aim(match)
         end
     end
 
+    if isPinned then
+        self:Pin(match, marks)
+    end
+
     for index, sniper in ipairs(self:GetSnipers(match)) do
-        if not sniper:IsStunned() then
+        if not isPinned and not sniper:IsStunned() then
             for shot = 1, Config.MARKS_PER_SNIPER do
                 if index == 1 and shot == 1 then
                     table.insert(marks, {Column = king.Column, Row = king.Row, SniperId = sniper.Id})
@@ -226,18 +270,29 @@ function DeadmanWalking:GetTerrain()
         end
     end
 
+    -- Snipers in a fixed order, so each mark names the sniper shooting it by its index here
+    local snipers = {}
+    local sniperIndex = {}
+
+    for index, sniper in ipairs(self:GetSnipers(self.Match)) do
+        table.insert(snipers, {sniper.Column, sniper.Row, sniper:IsStunned()})
+        sniperIndex[sniper.Id] = index
+    end
+
     local marks = {}
 
     for _, mark in ipairs(self.Marks) do
         if self:IsLive(self.Match, mark) then
-            table.insert(marks, {mark.Column, mark.Row})
+            table.insert(marks, {mark.Column, mark.Row, sniperIndex[mark.SniperId]})
         end
     end
 
     return {
         Tiles = tiles,
         Marks = marks,
+        Snipers = snipers,
         Summonable = self.Summonable,
+        SummonOnPath = true,
     }
 end
 

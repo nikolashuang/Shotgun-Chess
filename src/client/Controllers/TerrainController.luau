@@ -21,10 +21,13 @@ local TILE_LOOKS = {
 local CHEST_SIZE = 0.38
 local CHEST_OUTLINE = Color3.fromHex("332A35")
 
--- Sniper marks pulse red over the tiles about to be shelled
-local MARK_COLOR = Color3.fromHex("C8644F")
-local MARK_TRANSPARENCY = {0.35, 0.65}
-local MARK_PULSE = TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+-- Sniper marks pulse over the tiles about to be shelled, each in the color of the sniper shooting it, which wears a
+-- ring of the same color
+local SNIPER_COLORS = {Color3.fromHex("FF6A2E"), Color3.fromHex("B87CFF")}
+local STUNNED_COLOR = Color3.fromHex("8A8290")
+local MARK_TRANSPARENCY = {0.15, 0.55}
+local MARK_PULSE = TweenInfo.new(0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+local MARK_STROKE = 3
 
 -- The Haunted Mansion is dark past the King's light: the edge of it is dim, beyond is near black
 local DARK_COLOR = Color3.fromHex("08060A")
@@ -33,6 +36,7 @@ local DARK_TRANSPARENCY = 0
 -- Above pieces (which stack up to the board's size by row) and their health bars, so whatever is out in the dark
 -- stays hidden
 local DARK_Z = 20
+-- Under the pieces' layer, so a piece stands on top of its mark
 local MARK_Z = 2
 
 local board = nil
@@ -134,33 +138,45 @@ local function DrawTile(column, row, kind)
     table.insert(tileFrames, frame)
 end
 
+local function AddStroke(frame, color)
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = color
+    stroke.Thickness = MARK_STROKE
+    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    stroke.Parent = frame
+end
+
 local function DrawMarks()
     markLayer:ClearAllChildren()
 
+    local snipers = terrain.Snipers or {}
+
+    -- A ring on each sniper in its color, gray while it's stunned
+    for index, sniper in ipairs(snipers) do
+        local ring = NewTileFrame(markLayer, sniper[1], sniper[2], MARK_Z)
+        ring.BackgroundTransparency = 1
+        AddStroke(ring, sniper[3] and STUNNED_COLOR or SNIPER_COLORS[index] or SNIPER_COLORS[1])
+    end
+
     for _, mark in ipairs(terrain.Marks or {}) do
-        local frame = NewTileFrame(markLayer, mark[1], mark[2], MARK_Z)
-        frame.BackgroundColor3 = MARK_COLOR
-        frame.BackgroundTransparency = MARK_TRANSPARENCY[1]
+        local column, row = mark[1], mark[2]
+        local color = SNIPER_COLORS[mark[3] or 1] or SNIPER_COLORS[1]
+        local fill = NewTileFrame(markLayer, column, row, MARK_Z)
+        fill.BackgroundColor3 = color
+        fill.BackgroundTransparency = MARK_TRANSPARENCY[1]
+        AddStroke(fill, color)
+        TweenService:Create(fill, MARK_PULSE, {BackgroundTransparency = MARK_TRANSPARENCY[2]}):Play()
 
-        local stroke = Instance.new("UIStroke")
-        stroke.Color = MARK_COLOR
-        stroke.Thickness = 2
-        stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-        stroke.Parent = frame
-
-        -- A crosshair over the tile
-        for _, size in ipairs({UDim2.new(0.6, 0, 0, 2), UDim2.new(0, 2, 0.6, 0)}) do
+        for _, size in ipairs({UDim2.new(0.7, 0, 0, 3), UDim2.new(0, 3, 0.7, 0)}) do
             local line = Instance.new("Frame")
             line.AnchorPoint = Vector2.new(0.5, 0.5)
             line.Position = UDim2.fromScale(0.5, 0.5)
             line.Size = size
-            line.BackgroundColor3 = MARK_COLOR
+            line.BackgroundColor3 = color
             line.BorderSizePixel = 0
             line.ZIndex = MARK_Z
-            line.Parent = frame
+            line.Parent = fill
         end
-
-        TweenService:Create(frame, MARK_PULSE, {BackgroundTransparency = MARK_TRANSPARENCY[2]}):Play()
     end
 end
 
@@ -223,6 +239,11 @@ function TerrainController.CanKingEnter(fromColumn, fromRow, column, row)
     end
 
     return true
+end
+
+-- Deadman Walking keeps summons on the path, off the cliff
+function TerrainController.CanSummonAt(column, row)
+    return not (terrain.SummonOnPath and tileKinds[GetKey(column, row)] == "Cliff")
 end
 
 -- Piece types this fight allows summoning, or nil for all

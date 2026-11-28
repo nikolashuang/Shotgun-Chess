@@ -133,19 +133,27 @@ local ExpeditionArt = {
         Outskirts = "rbxassetid://132817391457666",
         Gravehollow = "rbxassetid://111353971910356",
     },
+    -- The crater a dig leaves, drawn DIG_SIZE tiles wide
+    TREASURE_CRATER = "rbxassetid://98603567254359",
     TREASURE_SPRITE_SHEET = "rbxassetid://95970306815842",
     TREASURE_SPRITE_SIZE = 32,
     TREASURE_SPRITES = {Dirt = 0, Hole = 1, Chest = 2},
 
-    -- Mystery encounter screens, built by art/tools/build_mystery_art.py; every background is 1672x941 like the camp
+    -- Mystery encounter screens, built by art/tools/build_mystery_art.py; every background is pixelated to the same
+    -- 418x235 cell grid and shared palette, laid over 1672x941 like the camp
     -- Encounters without their own art yet use FALLBACK_BACKGROUND
     MysteryBackgrounds = {
-        Altar = "rbxassetid://113565901767238",
-        Ambush = "rbxassetid://91466943784949",
-        Gunsmith = "rbxassetid://132885799635283",
-        FallenKnight = "rbxassetid://122636487856177",
-        Doctor = "rbxassetid://103715350194351",
-        Barracks = "rbxassetid://116877723573437",
+        Altar = "rbxassetid://112897243825722",
+        Ambush = "rbxassetid://93874929183251",
+        Gunsmith = "rbxassetid://112396041269901",
+        FallenKnight = "rbxassetid://90028289060258",
+        Doctor = "rbxassetid://120842492703291",
+        Barracks = "rbxassetid://126423681019705",
+        HolyRook = "rbxassetid://133951302079194",
+        DangerousPayload = "rbxassetid://82969868615462",
+        DeadmanWalking = "rbxassetid://94447334323152",
+        HauntedMansion = "rbxassetid://71138858419392",
+        Gambler = "rbxassetid://129413411501632",
     },
     FALLBACK_BACKGROUND = "rbxassetid://133730252181741",
     MYSTERY_ASPECT = 1672 / 941,
@@ -154,27 +162,27 @@ local ExpeditionArt = {
     MysteryAnimations = {
         -- The bishop at the anvil, built by art/tools/build_gunsmith.py
         Gunsmith = {
-            Sheet = "rbxassetid://93677776912006",
+            Sheet = "rbxassetid://103353226870725",
             Frame = Vector2.new(100, 100),
             Frames = 8,
             Columns = 4,
             Time = 0.11,
             Rect = {520 / 1672, 220 / 941, 400 / 1672, 400 / 941},
         },
-        -- The rook in his coat beside a floating mortar that grinds medicine on its own, built by
+        -- The rook in his coat with a mortar floating in front of him that grinds medicine on its own, built by
         -- art/tools/build_doctor.py
         Doctor = {
-            Sheet = "rbxassetid://92946750753462",
+            Sheet = "rbxassetid://83707213531508",
             Frame = Vector2.new(100, 72),
             Frames = 8,
             Columns = 4,
             Time = 0.11,
-            Rect = {690 / 1672, 470 / 941, 400 / 1672, 288 / 941},
+            Rect = {688 / 1672, 468 / 941, 400 / 1672, 288 / 941},
         },
     },
     -- The Fallen Knight's eye traced in teal, laid exactly over his eye on the background when he wakes
-    -- Rect is x, y, width, height as fractions of the background; matches EYE_BOX in build_mystery_art.py
-    EYE_WAKE = "rbxassetid://84506445068510",
+    -- Rect is x, y, width, height as fractions of the background; matches EYE_CELLS in build_mystery_art.py
+    EYE_WAKE = "rbxassetid://88029313570906",
     EYE_RECT = {944 / 1672, 460 / 941, 48 / 1672, 40 / 941},
 }
 

@@ -294,6 +294,7 @@ local function IsSummonTile(column, row)
     if not BoardRules.IsOnBoard(column, row) then return false end
     if BoardRules.GetDistance(kingColumn, kingRow, column, row) > BoardConfig.SUMMON_RANGE then return false end
     if IsOccupied(column, row) then return false end
+    if not TerrainController.CanSummonAt(column, row) then return false end
 
     return true
 end
@@ -914,6 +915,8 @@ local function GetHoveredTile()
 
     return {Column = hoveredTile:GetAttribute("Column"), Row = hoveredTile:GetAttribute("Row")}
 end
+
+BoardController.GetHoveredTile = GetHoveredTile
 
 -- Other Kings fight with a shotgun like the player's king, so they hold one
 -- shotgunName is the real shotgun in duels (rivals and the 2v2 teammate); campaign Kings leave it out

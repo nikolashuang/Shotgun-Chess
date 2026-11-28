@@ -317,6 +317,7 @@ function MatchClass:GetTurnState(side)
         NextShotBonus = side.NextShotBonus,
         DamageBonus = side.King.DamageBonus,
         SummonDamageBonus = self.SummonBonus and self.SummonBonus.Damage or 0,
+        SummonHealthBonus = self.SummonBonus and self.SummonBonus.Health or 0,
         Ability = self:CallAbility(side, "GetState"),
         Clock = self:GetClock(side),
         EnemyClock = self:GetRivalClock(side),
@@ -595,7 +596,7 @@ function MatchClass:AddPiece(pieceType, team, column, row, health, owner, classN
 
     for _, side in pairs(self.Sides) do
         local isTeammates = owner ~= nil and owner ~= side and owner.Team == side.Team
-        self:SendTo(side, "PieceAdded", piece.Id, piece.Type, piece.Team, piece.Column, piece.Row, piece.Health, piece.MaxHealth, nil, isTeammates, piece.ClassName)
+        self:SendTo(side, "PieceAdded", piece.Id, piece.Type, piece.Team, piece.Column, piece.Row, piece.Health, piece.MaxHealth, nil, isTeammates, piece.ClassName, piece:GetDamage())
     end
 
     return piece
@@ -1135,6 +1136,7 @@ function MatchClass:Summon(side, pieceType, column, row)
     if not BoardRules.IsOnBoard(column, row) then return end
     if BoardRules.GetDistance(king.Column, king.Row, column, row) > BoardConfig.SUMMON_RANGE then return end
     if self:IsOccupied(column, row) then return end
+    if self.Rules and self.Rules.CanSummonAt and not self.Rules:CanSummonAt(self, column, row) then return end
 
     local maxActive = PieceConfig.MaxActive[pieceType]
     if maxActive and self:CountPieces(pieceType, side.Team) >= maxActive then return end
@@ -1685,7 +1687,7 @@ function MatchClass:TryPromote(piece)
 
     piece.Health = piece.MaxHealth
 
-    self:SendAll("PiecePromoted", piece.Id, pieceType, piece.Health, piece.MaxHealth)
+    self:SendAll("PiecePromoted", piece.Id, pieceType, piece.Health, piece.MaxHealth, piece:GetDamage())
 end
 
 function MatchClass:EnemyShoot(piece, aimX, aimY)

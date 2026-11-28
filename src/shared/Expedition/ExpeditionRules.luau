@@ -278,18 +278,17 @@ function ExpeditionRules.CanChoose(run, name, choice, extra)
         return choice == "Vitality" or choice == "Leave"
     elseif name == "Gambler" then
         if choice == "Wager" then
-            local wager = MysteryConfig.Gambler.WAGERS[extra]
-            if not wager then return false end
-            return run.Silver >= wager, "Not enough Silver"
+            if not table.find(MysteryConfig.Gambler.CURRENCIES, extra) then return false end
+            return run[extra] >= MysteryConfig.Gambler.WAGER, "Not enough " .. extra
         end
         return choice == "Leave"
-    elseif name == "FallenKnight" or name == "HauntedMansion" then
+    elseif name == "FallenKnight" or name == "HauntedMansion" or name == "DangerousPayload" then
         return choice == "Challenge" or choice == "Leave"
     elseif name == "Ambush" then
         -- Taking the hit can't kill the King; too hurt and he has to fight
         if choice == "Endure" then return run.Health > MysteryConfig.Ambush.DAMAGE, "Too hurt" end
         return choice == "Challenge"
-    elseif name == "DeadmanWalking" or name == "DangerousPayload" then
+    elseif name == "DeadmanWalking" then
         return choice == "Fight"
     end
 

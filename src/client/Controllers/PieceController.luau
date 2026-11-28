@@ -5,7 +5,7 @@ local pieces = {}
 
 local PieceController = {}
 
-function PieceController.Add(id, pieceType, team, column, row, health, maxHealth, _shotgunName, _isTeammates, className)
+function PieceController.Add(id, pieceType, team, column, row, health, maxHealth, shotgunName, _isTeammates, className, damage)
     local rig = PieceRigClass.new(board, pieceType, team, className)
     rig:SetTile(column, row)
     rig:SetHealth(health, maxHealth)
@@ -16,6 +16,10 @@ function PieceController.Add(id, pieceType, team, column, row, health, maxHealth
         Type = pieceType,
         Team = team,
         Rig = rig,
+        -- What its attacks deal, bonuses included; Kings fight with ShotgunName instead
+        Damage = damage,
+        ShotgunName = shotgunName,
+        ClassName = className,
     }
 end
 
@@ -92,11 +96,12 @@ function PieceController.Attack(attackerId, targetId, health, isCapture)
 end
 
 -- Swaps the piece's rig for its new type once it lands on the back row
-function PieceController.Promote(id, pieceType, health, maxHealth)
+function PieceController.Promote(id, pieceType, health, maxHealth, damage)
     local piece = pieces[id]
     if not piece then return end
 
     piece.Type = pieceType
+    piece.Damage = damage
     local oldRig = piece.Rig
 
     oldRig:WhenSettled(function()

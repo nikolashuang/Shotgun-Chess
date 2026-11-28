@@ -1,17 +1,31 @@
 -- Game version shown in the corner of every screen, and the patch notes on the main menu
 -- One release per day: bump the last number each day, and the middle one (resetting the last) only for a huge update
 local PatchNotes = {
-    VERSION = "0.6.1",
+    VERSION = "0.6.2",
 
     -- Newest first
     Releases = {
+        {
+            Version = "0.6.2",
+            Date = "Nov 28",
+            Title = "Mystery Makeover",
+            Notes = {
+                "Every Mystery scene has been redrawn in one consistent pixel-art style.",
+                "The Gambler has new art and a simpler offer: wager 50 Gold from your pouch, wager 50 Silver, or walk away.",
+                "Deadman Walking: the Sniper Bishops sometimes pin you down, covering your row and the one ahead. Step back, or stun a sniper with a Rook or Queen to push through.",
+                "New info card under the energy bar: hover an enemy to see its health, damage and how it moves, or swap to your gun's damage at each range and your summons' damage.",
+                "The Expedition run panel now shows your shotgun's damage with your upgrades, and your summons' health and damage bonuses, on their own rows.",
+                "Health bars over the back row now show above the King's health card instead of hiding under it.",
+                "Deadman Walking: each sniper now has its own color, matching the tiles it's about to shoot, and the marks are much easier to spot. The snipers take different spots every time, and summons can only be placed on the path.",
+            },
+        },
         {
             Version = "0.6.1",
             Date = "Nov 27",
             Title = "Regional Encounters",
             Notes = {
                 "New Cliffside Regional Encounter, Deadman Walking: cross a narrow cliff path while two Sniper Bishops mark the tiles they'll shoot next turn. Summon Rooks and Queens to stun them.",
-                "New Outskirts Regional Encounter, Dangerous Payload: escort a payload up the board while Rooks and Bishops throw themselves at it.",
+                "New Outskirts Regional Encounter, Dangerous Payload: escort a payload up the board while Rooks and Bishops throw themselves at it, or abandon it for 100 Gold from your pouch.",
                 "The Statue of a Holy Rook can now be left without taking a blessing.",
                 "New Gravehollow Regional Encounter, the Haunted Mansion: find your way through a dark maze haunted by Ghosts and Zombies, grabbing treasure on the way out.",
                 "Hurt enemy Rooks, Bishops and Queens can't run as far: below two thirds health they move at most 3 tiles, and at a third or less just 1. They can still attack down a full line.",

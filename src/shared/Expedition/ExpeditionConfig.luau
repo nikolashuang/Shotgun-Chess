@@ -146,7 +146,8 @@ local ExpeditionConfig = {
         Barracks = {HEALTH = 1, DAMAGE = 1},
         Doctor = {VITALITY = 2},
         HolyRook = {POWER_CHARGE = 25, POWER_HEALTH = 2, VITALITY_HEAL = 2, VITALITY_ENERGY = 1},
-        Gambler = {WAGERS = {25, 50, 100}, WIN_CHANCE = 0.5},
+        -- One wager, paid in either pouch Gold or Silver
+        Gambler = {WAGER = 50, CURRENCIES = {"Gold", "Silver"}, WIN_CHANCE = 0.5},
     },
 
     --REGIONS--
@@ -162,13 +163,18 @@ local ExpeditionConfig = {
             -- The only columns the King can stand on; he starts at the near end and wins at the far one
             PATH_COLUMNS = {5, 6},
             KING_TILE = {5, 1},
-            SNIPER_TILES = {{1, 6}, {10, 4}},
+            -- One sniper on each edge column, each on a random row from SNIPER_ROWS (never the same row), rolled every fight
+            SNIPER_COLUMNS = {1, 10},
+            SNIPER_ROWS = {3, 8},
             -- Each sniper marks this many path tiles every enemy turn and fires on them the next one
             MARKS_PER_SNIPER = 2,
             -- Marks land on path rows from this far behind the King to this far ahead
             MARK_BEHIND = 1,
             MARK_AHEAD = 2,
             SNIPER_DAMAGE = 3,
+            -- Chance a volley pins the King down instead: the first sniper covers his row, the second the row ahead, so
+            -- he has to step back or stun a sniper. Never two in a row, and never while he's on the first row
+            PIN_CHANCE = 0.35,
             -- A sniper hit by a summoned piece skips this many turns instead of taking damage
             STUN_TURNS = 1,
             SUMMONABLE = {"Rook", "Queen"},
@@ -187,6 +193,8 @@ local ExpeditionConfig = {
             WAVE_SHARE = 0.5,
             WAVE_TURNS = 3,
             HUNTERS = {Rook = true, Bishop = true},
+            -- Walking away from the payload costs this much pouch Gold (never below 0)
+            LEAVE_GOLD = 100,
         },
         FallenKnight = {
             Region = "Gravehollow",

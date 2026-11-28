@@ -10,6 +10,9 @@ local ExpeditionRules = require(ReplicatedStorage.Shared.Expedition.ExpeditionRu
 local ExpeditionArt = require(ReplicatedStorage.Shared.Expedition.ExpeditionArt)
 local ArmoryArt = require(ReplicatedStorage.Shared.UI.ArmoryArt)
 local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
+local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
+local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
+local AtlasImage = require(script.Parent.Parent.UI.AtlasImage)
 local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
 local ProfileController = require(script.Parent.ProfileController)
 
@@ -115,17 +118,16 @@ local ENCOUNTER_TEXT = {
     },
     Gambler = {
         Title = "Gambler",
-        Body = "A suspicious stranger offers to double your Silver. Or take it.",
+        Body = "A suspicious stranger offers to double your coin. Or take it.",
         Choices = {
-            {"Wager", string.format("Wager %d", MysteryConfig.Gambler.WAGERS[1]), "50% double, 50% lose", 1},
-            {"Wager", string.format("Wager %d", MysteryConfig.Gambler.WAGERS[2]), "50% double, 50% lose", 2},
-            {"Wager", string.format("Wager %d", MysteryConfig.Gambler.WAGERS[3]), "50% double, 50% lose", 3},
-            {"Leave", "Leave", ""},
+            {"Wager", string.format("Wager %d Gold", MysteryConfig.Gambler.WAGER), "From your pouch. 50% double, 50% lose", "Gold"},
+            {"Wager", string.format("Wager %d Silver", MysteryConfig.Gambler.WAGER), "50% double, 50% lose", "Silver"},
+            {"Leave", "Walk Away", ""},
         },
     },
     DeadmanWalking = {
         Title = "Deadman Walking",
-        Body = "Two Sniper Bishops watch the cliff path. Reach the far end, and stay off the red tiles: they're shot next turn.",
+        Body = "Two Sniper Bishops watch the cliff path. Reach the far end, and stay off the red tiles: they're shot next turn. When they pin you down, step back or stun a sniper.",
         Choices = {
             {"Fight", "Cross the Cliff", "Summoned Rooks and Queens can stun a sniper"},
         },
@@ -134,7 +136,8 @@ local ENCOUNTER_TEXT = {
         Title = "Dangerous Payload",
         Body = "Escort the payload up the board. It rolls one row every 2 turns while Rooks and Bishops hunt it.",
         Choices = {
-            {"Fight", "Escort the Payload", "Lose the payload and the reward is lost"},
+            {"Challenge", "Escort the Payload", "Lose the payload and the reward is lost"},
+            {"Leave", "Abandon it", string.format("Lose %d pouch Gold", ExpeditionConfig.Exclusives.DangerousPayload.LEAVE_GOLD)},
         },
     },
     HauntedMansion = {
@@ -157,7 +160,7 @@ local ENCOUNTER_TEXT = {
 
 local MAX_CHOICES = 4
 -- Fights that start on entering, but show their panel (the ambush, or the encounter's rules) before the board
-local SHOWS_BEFORE_FIGHT = {DeadmanWalking = true, DangerousPayload = true}
+local SHOWS_BEFORE_FIGHT = {DeadmanWalking = true}
 -- Every choice's note shares one text size, this share of a choice button's height, and wraps onto two lines
 local NOTE_TEXT_SCALE = 0.3
 
@@ -619,6 +622,29 @@ local function DrawKingCard(run)
     end
 end
 
+local function FormatDamage(value)
+    return value % 1 == 0 and string.format("%d", value) or string.format("%.1f", value)
+end
+
+-- The equipped shotgun's damage at each tile of range, close to far, with the run's bonus in it and shown after
+local function DrawShotgunRow(upgrades)
+    local shotgunName = Players.LocalPlayer:GetAttribute("Shotgun")
+    if not ShotgunRules.GetWeapon(shotgunName) then
+        shotgunName = ShotgunConfig.STARTER
+    end
+
+    local weapon = ShotgunRules.GetWeapon(shotgunName)
+    local damages = {}
+
+    for distance = ShotgunConfig.MIN_RANGE, weapon.MaxRange do
+        table.insert(damages, FormatDamage(ShotgunRules.GetDamage(distance, weapon) * weapon.Blasts + upgrades.Damage))
+    end
+
+    local row = runPanel.Shotgun
+    AtlasImage.SetRect(row.Icon, SpriteConfig.Guns[shotgunName].Rect)
+    row.Amount.Text = string.format("%s dmg (%+d)", table.concat(damages, " / "), upgrades.Damage)
+end
+
 local function UpdateRunPanel(run)
     local region = ExpeditionRules.GetRegion(run)
     local upgrades = run.Upgrades
@@ -629,18 +655,13 @@ local function UpdateRunPanel(run)
     DrawKingCard(run)
     runPanel.Silver.Amount.Text = string.format("%d Silver", run.Silver)
 
-    local lines = {}
+    DrawShotgunRow(upgrades)
+    runPanel.Summons.Amount.Text = string.format("Summons %+d HP  %+d dmg", upgrades.SummonHealth, upgrades.SummonDamage)
 
-    if upgrades.Damage ~= 0 then
-        table.insert(lines, string.format("%+d shotgun damage", upgrades.Damage))
-    end
+    local lines = {}
 
     if upgrades.Ammo > 0 then
         table.insert(lines, string.format("+%d Gun Maintenance", upgrades.Ammo))
-    end
-
-    if upgrades.SummonHealth > 0 or upgrades.SummonDamage > 0 then
-        table.insert(lines, string.format("Summons +%d HP  +%d damage", upgrades.SummonHealth, upgrades.SummonDamage))
     end
 
     if upgrades.StartCharge > 0 then
@@ -663,7 +684,7 @@ local function UpdateRunPanel(run)
         table.insert(lines, "Checkpoint saved")
     end
 
-    runPanel.Stats.Text = table.concat(lines, "\n")
+    runPanel.Stats.Text = table.concat(lines, "  ·  ")
 
     runPanel.Artifacts.Text = string.format("Artifacts %d/%d", #run.Artifacts, ExpeditionConfig.Artifacts.MAX)
 
@@ -825,17 +846,22 @@ local function SetSprite(tile, name)
     tile.Sprite.Visible = true
 end
 
--- The dug tile is left a hole; the rest of the area is turned soil. A hole stays a hole if a later dig overlaps it
+-- Each dig leaves a crater over its whole area, centered on the dug tile; the board clips it at the edges
 local function MarkDug(column, row)
-    for _, position in ipairs(ExpeditionRules.GetDigTiles(column, row)) do
-        local tile = treasureTiles[position[1] .. "," .. position[2]]
+    local size = TreasureConfig.SIZE
+    local span = TreasureConfig.DIG_SIZE
 
-        if not tile.Sprite.Visible then
-            SetSprite(tile, "Dirt")
-        end
-    end
-
-    SetSprite(treasureTiles[column .. "," .. row], "Hole")
+    local crater = Instance.new("ImageLabel")
+    crater.Name = "Crater"
+    crater.Image = ExpeditionArt.TREASURE_CRATER
+    crater.ResampleMode = Enum.ResamplerMode.Pixelated
+    crater.BackgroundTransparency = 1
+    crater.AnchorPoint = Vector2.new(0.5, 0.5)
+    crater.Position = UDim2.fromScale((column - 0.5) / size, (size - row + 0.5) / size)
+    crater.Size = UDim2.fromScale(span / size, span / size)
+    crater.ZIndex = tileTemplate.ZIndex - 1
+    crater.Interactable = false
+    crater.Parent = treasureGrid
 end
 
 local function SetDigPreview(column, row)
@@ -872,8 +898,9 @@ local function ShowTreasure(run, nodeId, digs)
     ground.ResampleMode = Enum.ResamplerMode.Pixelated
     ground.BackgroundTransparency = 1
     ground.Size = UDim2.fromScale(1, 1)
-    ground.ZIndex = tileTemplate.ZIndex - 1
+    ground.ZIndex = tileTemplate.ZIndex - 2
     ground.Parent = treasureGrid
+    treasureGrid.ClipsDescendants = true
 
     for column = 1, size do
         for row = 1, size do
@@ -1095,13 +1122,15 @@ local function DescribeEncounter(summary)
         return choice == "Power" and "Power surges through you, at a cost." or "A calm settles over you, at a cost."
     elseif name == "Gambler" then
         if choice == "Wager" then
-            return summary.Won and string.format("You win! +%d Silver.", summary.Wager) or string.format("You lose %d Silver.", summary.Wager)
+            return summary.Won and string.format("You win! +%d %s.", summary.Wager, summary.Currency) or string.format("You lose %d %s.", summary.Wager, summary.Currency)
         end
-        return "You keep your Silver to yourself."
+        return "You walk away with your coin."
     elseif name == "FallenKnight" then
         return "You walk on, leaving the Knight to his throne."
     elseif name == "HauntedMansion" then
         return "You leave the mansion to its ghosts."
+    elseif name == "DangerousPayload" then
+        return string.format("You leave the payload to the hunters. -%d Gold.", summary.LostGold or 0)
     elseif name == "Ambush" then
         return string.format("You break through the ambush. -%d health.", MysteryConfig.Ambush.DAMAGE)
     end
@@ -1383,9 +1412,10 @@ local function InitShovelCursor(screen)
     local hoveredDig = nil
 
     RunService.RenderStepped:Connect(function()
+        -- The shovel is placed from the screen's own corner, while AbsolutePosition is measured below the top bar
         local inset = screen.IgnoreGuiInset and Vector2.zero or GuiService:GetGuiInset()
         local mouse = UserInputService:GetMouseLocation() - inset
-        local corner = treasureGrid.AbsolutePosition
+        local corner = treasureGrid.AbsolutePosition - screen.AbsolutePosition
         local size = treasureGrid.AbsoluteSize
 
         local isOver = screen.Enabled and treasurePanel.Visible
@@ -1490,6 +1520,14 @@ function ExpeditionController.Init(startMatchCallback, leaveMatchCallback)
 
     runPanel = mapView:WaitForChild("RunPanel")
     ArmoryArt.SetIcon(runPanel:WaitForChild("Pouch"):WaitForChild("Icon"), "Pouch")
+
+    -- A white Pawn stands for the run's summons
+    local summonIcon = runPanel:WaitForChild("Summons"):WaitForChild("Icon")
+    summonIcon.Image = SpriteConfig.ASSET_ID
+    summonIcon.ImageRectOffset = Vector2.new(SpriteConfig.Teams.White, SpriteConfig.Pieces.Pawn.Idle)
+    summonIcon.ImageRectSize = Vector2.new(SpriteConfig.CELL, SpriteConfig.CELL)
+    summonIcon.ResampleMode = Enum.ResamplerMode.Pixelated
+    runPanel:WaitForChild("Shotgun")
 
     local portrait = runPanel:WaitForChild("KingCard"):WaitForChild("PortraitFrame"):WaitForChild("Portrait")
     portrait.Image = SpriteConfig.ASSET_ID

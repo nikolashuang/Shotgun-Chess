@@ -15,7 +15,7 @@ local Encounters = {
 }
 
 -- Encounters whose fight starts as soon as they're entered, after showing their rules
-local FORCED_FIGHTS = {DeadmanWalking = true, DangerousPayload = true}
+local FORCED_FIGHTS = {DeadmanWalking = true}
 local MatchClass = require(ServerScriptService.Match.MatchClass)
 local ProfileService = require(ServerScriptService.Player.ProfileService)
 local LoadoutService = require(ServerScriptService.Player.LoadoutService)
@@ -657,14 +657,20 @@ local function ApplyChoice(player, run, encounter, choice, extra, summary)
             upgrades.HealAfterBattle += holyRook.VITALITY_HEAL
             upgrades.Energy -= holyRook.VITALITY_ENERGY
         end
+    elseif name == "DangerousPayload" and choice == "Leave" then
+        local lost = math.min(run.Gold, ExpeditionConfig.Exclusives.DangerousPayload.LEAVE_GOLD)
+        run.Gold -= lost
+        summary.LostGold = lost
     elseif name == "Ambush" and choice == "Endure" then
         run.Health -= MysteryConfig.Ambush.DAMAGE
     elseif name == "Gambler" and choice == "Wager" then
-        local wager = MysteryConfig.Gambler.WAGERS[extra]
+        local wager = MysteryConfig.Gambler.WAGER
         local isWin = Random.new():NextNumber() < MysteryConfig.Gambler.WIN_CHANCE
 
-        run.Silver += isWin and wager or -wager
+        -- CanChoose has already checked extra is "Gold" or "Silver" and the run can cover it
+        run[extra] += isWin and wager or -wager
         summary.Wager = wager
+        summary.Currency = extra
         summary.Won = isWin
     end
 
