@@ -6,8 +6,10 @@ local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
+local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
 local BoardController = require(script.Parent.BoardController)
 local PieceController = require(script.Parent.PieceController)
+local CombatHudController = require(script.Parent.CombatHudController)
 
 local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BoardRemote")
 
@@ -34,9 +36,13 @@ local MOVES = {
     SniperBishop = "Never moves, shoots marked tiles",
     Ghost = "Up to 2 tiles straight, through walls",
     Zombie = "Steps 1 tile every other turn",
+    Payload = "Moves every 2 turns",
 }
 
-local SUMMONS = {"Pawn", "Knight", "Bishop", "Rook", "Queen"}
+-- Pixels of the idle sprite cropped for the portrait, the same head crop the health cards use
+local PORTRAIT_SIZE = 12
+local PORTRAIT_INSET = 10
+
 
 -- Tab colors: the picked tab is filled, the others sit back
 local TAB_COLORS = {
@@ -44,18 +50,22 @@ local TAB_COLORS = {
     Idle = {Fill = Color3.fromHex("271F29"), Text = Color3.fromHex("D49A77")},
 }
 
--- Share of the tab row each tab takes, leaving room for the row's padding
-local TAB_WIDTHS = {Two = 0.49, Three = 0.32}
-
 local card = nil
-local title = nil
-local lines = {}
 local tabs = {}
+local tabRow = nil
 local surrenderView = nil
 local surrenderButton = nil
--- "Yours" shows the King's gun and summons, "Enemy" the hovered enemy, "Surrender" turns the card into the
--- Surrender button (only while a duel offers it)
-local view = "Yours"
+local profileView = nil
+local profileTitle = nil
+local profileMoves = nil
+local profileDamage = nil
+local portrait = nil
+local healthCard = nil
+-- "Pieces" shows a piece's profile (the King's until another is hovered),
+-- "Surrender" turns the card into the Surrender button (only while a duel offers it)
+local view = "Pieces"
+-- What the card is showing: hovering a piece flips it to "Pieces" without changing the picked tab
+local shownView = nil
 local state = nil
 local shownKey = nil
 
@@ -86,59 +96,26 @@ local function GetGunDamage(shotgunName, className, bonus)
     return text
 end
 
-local function SetLines(newTitle, newLines)
-    title.Text = newTitle
-
-    for i, line in ipairs(lines) do
-        line.Text = newLines[i] or ""
-    end
+local function GetClassName(className)
+    return className == "Outlaw" and "Bandit" or className
 end
 
-local function ShowYours()
-    if not state or not state.Shotgun then
-        SetLines("Guns and Summons", {})
-        return
-    end
+local function GetPlayerKing()
+    local rig = BoardController.GetKing()
+    if not rig then return nil end
 
-    local damageBonus = state.DamageBonus or 0
-    local summonDamage = state.SummonDamageBonus or 0
-    local summonHealth = state.SummonHealthBonus or 0
-    local damages = {}
-
-    for _, pieceType in ipairs(SUMMONS) do
-        table.insert(damages, string.format("%s %d", pieceType, PieceConfig.Damage[pieceType] + summonDamage))
-    end
-
-    SetLines("Guns and Summons", {
-        GetGunDamage(state.Shotgun, state.Class, damageBonus) .. " dmg",
-        string.format("Summons: %+d damage, %+d health", summonDamage, summonHealth),
-        table.concat(damages, "  ", 1, 3),
-        table.concat(damages, "  ", 4, 5),
-    })
+    return {
+        Key = "PlayerKing",
+        Rig = rig,
+        Type = "King",
+        -- The player knows what their own King can do
+        HideMoves = true,
+        Name = state and state.Class and string.format("%s King", GetClassName(state.Class)) or "King",
+        Damage = state and state.Shotgun and GetGunDamage(state.Shotgun, state.Class, state.DamageBonus or 0) .. " dmg" or "",
+    }
 end
 
-local function GetHoveredEnemy()
-    local tile = BoardController.GetHoveredTile()
-    local piece = tile and PieceController.GetAt(tile.Column, tile.Row)
-
-    if piece and piece.Team == "Black" then return piece end
-
-    return nil
-end
-
-local function ShowEnemy(piece)
-    if not piece then
-        SetLines("Enemy", {"Hover an enemy to see it"})
-        return
-    end
-
-    local rig = piece.Rig
-    local health = string.format("Health %s/%d", FormatNumber(rig.Health or 0), rig.MaxHealth or 0)
-
-    if (rig.Shield or 0) > 0 then
-        health ..= string.format("  +%d shield", rig.Shield)
-    end
-
+local function GetPieceProfile(piece)
     local damage
 
     if piece.Type == "King" then
@@ -152,72 +129,120 @@ local function ShowEnemy(piece)
     local name = NAMES[piece.Type] or piece.Type
 
     if piece.Type == "King" and piece.ClassName then
-        name = string.format("%s King", piece.ClassName == "Outlaw" and "Bandit" or piece.ClassName)
+        name = string.format("%s King", GetClassName(piece.ClassName))
     end
 
-    SetLines(name, {health, damage, MOVES[piece.Type] or ""})
+    return {Key = piece.Id, Rig = piece.Rig, Type = piece.Type, Name = name, Damage = damage}
+end
+
+-- Any piece under the mouse, the player's King included
+local function GetHoveredProfile()
+    local tile = BoardController.GetHoveredTile()
+    if not tile then return nil end
+
+    local piece = PieceController.GetAt(tile.Column, tile.Row)
+    if piece then return GetPieceProfile(piece) end
+
+    local _, kingColumn, kingRow = BoardController.GetKing()
+    if tile.Column == kingColumn and tile.Row == kingRow then return GetPlayerKing() end
+
+    return nil
+end
+
+-- The head crop of whatever the board sprite shows, tint and class outfit included
+local function SetPortrait(rig)
+    local sprite = rig.Sprite
+    local headRow = SpriteConfig.HeadRows[sprite.PieceName] or 0
+
+    portrait.Image = sprite.Image.Image
+    portrait.ImageColor3 = sprite.Image.ImageColor3
+    portrait.ImageRectOffset = Vector2.new(sprite.TeamOffset + PORTRAIT_INSET, sprite.Rows.Idle + headRow)
+    portrait.ImageRectSize = Vector2.new(PORTRAIT_SIZE, PORTRAIT_SIZE)
+end
+
+local function ShowProfile(profile)
+    if not profile then
+        profileTitle.Text = ""
+        profileMoves.Text = "Hover a piece to see it"
+        profileDamage.Text = ""
+        portrait.ImageTransparency = 1
+        return
+    end
+
+    local rig = profile.Rig
+
+    portrait.ImageTransparency = 0
+    SetPortrait(rig)
+    profileTitle.Text = profile.Name
+    -- Without a moves line, the damage moves up into its spot
+    local moves = not profile.HideMoves and MOVES[profile.Type] or ""
+    profileMoves.Text = moves ~= "" and moves or profile.Damage
+    profileDamage.Text = moves ~= "" and profile.Damage or ""
+
+    if rig.Health and rig.MaxHealth then
+        CombatHudController.DrawHealthCard(healthCard, rig.Health, rig.MaxHealth)
+
+        if (rig.Shield or 0) > 0 then
+            healthCard.Text.Text ..= string.format(" +%d", rig.Shield)
+        end
+    end
+end
+
+local function UpdateTabs()
+    for name, tab in pairs(tabs) do
+        local colors = name == shownView and TAB_COLORS.Picked or TAB_COLORS.Idle
+        tab.BackgroundColor3 = colors.Fill
+        tab.Label.TextColor3 = colors.Text
+    end
+end
+
+local function SetShownView(newView)
+    if shownView == newView then return end
+    shownView = newView
+
+    surrenderView.Visible = shownView == "Surrender"
+    profileView.Visible = shownView == "Pieces"
+
+    shownKey = nil
+    UpdateTabs()
 end
 
 -- Redraws only when what the card shows has changed
 local function Refresh()
     if not card.Visible then return end
 
-    local key
+    -- Hovering a piece shows its profile from any tab but Surrender
+    local hovered = view ~= "Surrender" and GetHoveredProfile()
+    SetShownView(hovered and "Pieces" or view)
 
-    if view == "Surrender" then
-        return
-    elseif view == "Yours" then
-        key = "Yours"
-    else
-        local piece = GetHoveredEnemy()
-        key = piece and string.format("%s:%s:%s:%s", piece.Id, piece.Type, tostring(piece.Rig.Health), tostring(piece.Rig.Shield)) or "None"
-    end
+    if shownView == "Surrender" then return end
+
+
+    local profile = hovered or GetPlayerKing()
+    local rig = profile and profile.Rig
+    local key = profile and string.format("%s:%s:%s:%s:%s:%s", tostring(profile.Key), profile.Type, tostring(rig.Health),
+        tostring(rig.MaxHealth), tostring(rig.Shield), tostring(rig.Sprite.Outfit)) or "None"
 
     if key == shownKey then return end
     shownKey = key
 
-    if view == "Yours" then
-        ShowYours()
-    else
-        ShowEnemy(GetHoveredEnemy())
-    end
+    ShowProfile(profile)
 end
 
 local function SetView(newView)
     view = newView
-
-    for name, tab in pairs(tabs) do
-        local colors = name == view and TAB_COLORS.Picked or TAB_COLORS.Idle
-        tab.BackgroundColor3 = colors.Fill
-        tab.Label.TextColor3 = colors.Text
-    end
-
-    local isSurrender = view == "Surrender"
-    surrenderView.Visible = isSurrender
-    title.Visible = not isSurrender
-
-    for _, line in ipairs(lines) do
-        line.Visible = not isSurrender
-    end
-
-    shownKey = nil
     Refresh()
 end
 
 -- The duel controllers show the Surrender button while surrendering is allowed; its tab follows, and the card leaves
 -- the tab once it goes away
 local function UpdateSurrenderTab()
+    -- Pieces is the only other tab, so the row only shows when there's something to switch to
     local isAvailable = surrenderButton.Visible
-    tabs.Surrender.Visible = isAvailable
-
-    -- The shown tabs share the row
-    local width = isAvailable and TAB_WIDTHS.Three or TAB_WIDTHS.Two
-    for _, tab in pairs(tabs) do
-        tab.Size = UDim2.fromScale(width, 1)
-    end
+    tabRow.Visible = isAvailable
 
     if not isAvailable and view == "Surrender" then
-        SetView("Yours")
+        SetView("Pieces")
     end
 end
 
@@ -232,17 +257,18 @@ function InfoCardController.Init()
     card = root:FindFirstChild("InfoCard")
     if not card then return end
 
-    title = card:WaitForChild("Title")
     surrenderView = card:WaitForChild("SurrenderView")
     surrenderButton = surrenderView:WaitForChild("SurrenderButton")
+    profileView = card:WaitForChild("ProfileView")
+    profileTitle = profileView:WaitForChild("Title")
+    profileMoves = profileView:WaitForChild("Moves")
+    profileDamage = profileView:WaitForChild("Damage")
+    portrait = profileView:WaitForChild("PortraitFrame"):WaitForChild("Portrait")
+    healthCard = CombatHudController.NewHealthCard(profileView)
 
-    for i = 1, 4 do
-        lines[i] = card:WaitForChild("Line" .. i)
-    end
+    tabRow = card:WaitForChild("Tabs")
 
-    local tabRow = card:WaitForChild("Tabs")
-
-    for _, name in ipairs({"Yours", "Enemy", "Surrender"}) do
+    for _, name in ipairs({"Pieces", "Surrender"}) do
         local tab = tabRow:WaitForChild(name .. "Tab")
         tabs[name] = tab
         tab.Activated:Connect(function()
@@ -252,15 +278,13 @@ function InfoCardController.Init()
 
     surrenderButton:GetPropertyChangedSignal("Visible"):Connect(UpdateSurrenderTab)
     UpdateSurrenderTab()
-    SetView("Yours")
+    SetView("Pieces")
 
     BoardRemote.OnClientEvent:Connect(function(action, ...)
         if action == "TurnState" then
             state = ...
-            -- Gun or bonuses can change mid-fight (the Altar, upgrades), so the Yours view redraws
-            if view == "Yours" then
-                shownKey = nil
-            end
+            -- Gun, class or bonuses can change mid-fight (the Altar, upgrades), so the card redraws
+            shownKey = nil
         end
     end)
 

@@ -177,7 +177,7 @@ local function Update(state)
 end
 
 -- A portrait card's health text and bar, with one tick per point of max health
-local function NewHealthCard(frame)
+function CombatHudController.NewHealthCard(frame)
     local bar = frame:WaitForChild("HealthBar")
 
     return {
@@ -189,7 +189,7 @@ local function NewHealthCard(frame)
     }
 end
 
-local function DrawHealthCard(card, health, maxHealth)
+function CombatHudController.DrawHealthCard(card, health, maxHealth)
     if card.DividerCount ~= maxHealth then
         DrawDividers(card.Bar, card.Fill, maxHealth, HEALTH_DIVIDER_WIDTH)
         card.DividerCount = maxHealth
@@ -207,7 +207,7 @@ function CombatHudController.SetKingHealth(health, maxHealth)
     if not kingCard then return end
 
     kingMaxHealth = maxHealth or kingMaxHealth
-    DrawHealthCard(kingCard, health, kingMaxHealth)
+    CombatHudController.DrawHealthCard(kingCard, health, kingMaxHealth)
 end
 
 --COMPANIONS--
@@ -238,7 +238,7 @@ local function AddCompanion(id, pieceType)
     frame.Visible = true
     frame.Parent = companionTemplate.Parent
 
-    companionCards[id] = NewHealthCard(frame)
+    companionCards[id] = CombatHudController.NewHealthCard(frame)
     table.insert(companionOrder, id)
     PlaceCompanionCards()
 end
@@ -270,7 +270,7 @@ local function UpdateCompanions()
         local health, maxHealth = piece.Rig.Health, piece.Rig.MaxHealth
         if health and maxHealth and card.Shown ~= health then
             card.Shown = health
-            DrawHealthCard(card, health, maxHealth)
+            CombatHudController.DrawHealthCard(card, health, maxHealth)
         end
     end
 end
@@ -297,7 +297,7 @@ local function UpdateRival()
 
     rivalCard.Shown = health
     rivalCard.MaxHealth = maxHealth
-    DrawHealthCard(rivalCard, health, maxHealth)
+    CombatHudController.DrawHealthCard(rivalCard, health, maxHealth)
 end
 
 local init = false
@@ -332,14 +332,19 @@ function CombatHudController.Init()
     local blinkInfo = TweenInfo.new(ENERGY_PREVIEW_BLINK_TIME, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
     energyPreviewBlink = TweenService:Create(energyPreview, blinkInfo, {BackgroundColor3 = ENERGY_PREVIEW_BLINK_COLOR})
 
-    kingCard = NewHealthCard(root:WaitForChild("TurnBar"):WaitForChild("KingHealth"))
+    -- The King's health moved into the info card; HUDs that haven't been updated yet (the Duels place) still have it here
+    local kingFrame = root:WaitForChild("TurnBar"):FindFirstChild("KingHealth")
+    if kingFrame then
+        kingCard = CombatHudController.NewHealthCard(kingFrame)
+    end
+
     companionTemplate = root.TurnBar:WaitForChild("CompanionHealth")
     companionTemplate.Visible = false
 
     -- Missing from HUDs that haven't been updated yet (the Duels place)
     local rivalFrame = root.TurnBar:FindFirstChild("RivalHealth")
     if rivalFrame then
-        rivalCard = NewHealthCard(rivalFrame)
+        rivalCard = CombatHudController.NewHealthCard(rivalFrame)
         rivalFrame.Visible = false
         -- Follows the atlas when it's re-uploaded
         rivalFrame.PortraitFrame.Portrait.Image = SpriteConfig.ASSET_ID

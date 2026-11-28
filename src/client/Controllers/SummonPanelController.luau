@@ -33,6 +33,9 @@ local blockedPieces = {}
 local energyLeft = 0
 -- Piece type -> cost replacing PieceConfig.Cost, from the equipped class (Monarch's Loyalty)
 local costOverrides = {}
+-- Extra health and damage every summon comes out with (Expedition upgrades)
+local healthBonus = 0
+local damageBonus = 0
 local hud = nil
 local root = nil
 local summonPanel = nil
@@ -102,6 +105,22 @@ function SummonPanelController.SetCostOverrides(overrides)
     SummonPanelController.SetEnergy(energyLeft)
 end
 
+local function DrawStats(pieceType)
+    local card = cardsByPiece[pieceType]
+
+    card.Health.Text = "HP " .. PieceConfig.Health[pieceType] + healthBonus
+    card.Damage.Text = "DMG " .. PieceConfig.Damage[pieceType] + damageBonus
+end
+
+function SummonPanelController.SetBonuses(health, damage)
+    healthBonus = health or 0
+    damageBonus = damage or 0
+
+    for pieceType in pairs(cardsByPiece) do
+        DrawStats(pieceType)
+    end
+end
+
 local function SetMaxed(pieceType, isMaxed)
     local card = cardsByPiece[pieceType]
     local transparency = isMaxed and MAXED_TRANSPARENCY or 0
@@ -109,6 +128,7 @@ local function SetMaxed(pieceType, isMaxed)
     maxedPieces[pieceType] = isMaxed
     card.PieceName.TextTransparency = transparency
     card.Health.TextTransparency = transparency
+    card.Damage.TextTransparency = transparency
     card.Cost.TextTransparency = transparency
     card.Cost.Text = isMaxed and (blockedPieces[pieceType] and "Unavailable" or "On Board") or SummonPanelController.GetCost(pieceType) .. " Energy"
     spritesByPiece[pieceType].Image.ImageTransparency = transparency
@@ -185,6 +205,9 @@ function SummonPanelController.Init()
         local card = summonPanel:WaitForChild(cardName)
         cardsByPiece[pieceType] = card
         card:WaitForChild("Cost").Text = PieceConfig.Cost[pieceType] .. " Energy"
+        card:WaitForChild("Health")
+        card:WaitForChild("Damage")
+        DrawStats(pieceType)
 
         local sprite = AnimatedSpriteClass.new(pieceType, card:WaitForChild("Sprite"))
         sprite.Image.Size = UDim2.fromScale(1, 1)

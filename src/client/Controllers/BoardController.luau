@@ -918,6 +918,11 @@ end
 
 BoardController.GetHoveredTile = GetHoveredTile
 
+-- The player's King isn't one of PieceController's pieces, so the info card asks for it here
+function BoardController.GetKing()
+    return kingRig, kingColumn, kingRow
+end
+
 -- Other Kings fight with a shotgun like the player's king, so they hold one
 -- shotgunName is the real shotgun in duels (rivals and the 2v2 teammate); campaign Kings leave it out
 local function OnPieceAdded(id, pieceType, team, column, row, _health, _maxHealth, shotgunName, isTeammates)
@@ -1114,6 +1119,7 @@ function BoardController.Init(actionPanelController)
             -- Loyalty (Monarch) makes the first Queen cheaper until one is summoned
             local queenCost = turnState.Ability and turnState.Ability.QueenCost
             SummonPanelController.SetCostOverrides(queenCost and {Queen = queenCost} or {})
+            SummonPanelController.SetBonuses(turnState.SummonHealthBonus, turnState.SummonDamageBonus)
 
             if kingRig then
                 kingRig:SetHealth(turnState.KingHealth, turnState.KingMaxHealth)

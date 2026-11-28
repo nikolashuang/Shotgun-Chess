@@ -59,11 +59,6 @@ local FALLEN_PIECES = {FallenKnight = true, FallenPawn = true, FallenBishop = tr
 local HEAL_RING_LIFT = 5 * PIXEL
 local PREVIEW_PULSE_TIME = 0.45
 
--- Name shown above the health bar, fading in and out with it, in tiles
-local NAME_HEIGHT = 0.3
-local NAME_GAP = PIXEL
-local NAME_COLOR = Color3.fromHex("E9E3D6")
-local NAME_FONT = Font.new("rbxasset://fonts/families/Fondamento.json", Enum.FontWeight.Bold)
 local HEALTH_COLORS = {
     White = Color3.fromHex("F1D4AC"),
     Black = Color3.fromHex("C8644F"),
@@ -159,7 +154,6 @@ function PieceRigClass.new(board, pieceType, team, outfit)
     self.Health = nil
     self.HideToken = 0
     self.isHovered = false
-    self.isBarShown = false
     self.PreviewDamage = 0
     self.Shield = 0
 
@@ -184,7 +178,6 @@ function PieceRigClass.new(board, pieceType, team, outfit)
     end
 
     self:CreateHealthBar(board, pieceType, team)
-    self:CreateNameLabel(board, pieceType)
     self:CreateArrow()
 
     return self
@@ -240,35 +233,6 @@ function PieceRigClass:CreateHealthBar(board, pieceType, team)
     end)
 end
 
--- "FallenKnight" -> "Fallen Knight"
-local function GetDisplayName(pieceType)
-    return (pieceType:gsub("(%l)(%u)", "%1 %2"))
-end
-
-function PieceRigClass:CreateNameLabel(board, pieceType)
-    self.NameLabel = Instance.new("TextLabel")
-    self.NameLabel.Name = self.Rig.Name .. "Name"
-    self.NameLabel.BackgroundTransparency = 1
-    self.NameLabel.AnchorPoint = Vector2.new(0.5, 1)
-    self.NameLabel.Size = UDim2.fromScale(2 / BoardConfig.SIZE, NAME_HEIGHT / BoardConfig.SIZE)
-    self.NameLabel.FontFace = NAME_FONT
-    self.NameLabel.Text = GetDisplayName(pieceType)
-    self.NameLabel.TextColor3 = NAME_COLOR
-    self.NameLabel.TextScaled = true
-    self.NameLabel.TextStrokeColor3 = OUTLINE_COLOR
-    self.NameLabel.TextTransparency = 1
-    self.NameLabel.TextStrokeTransparency = 1
-    self.NameLabel.Interactable = false
-    self.NameLabel.Parent = GetBarLayer(board)
-
-    local nameBottom = GetBarOffset(pieceType) - BAR_HEIGHT / 2 - NAME_GAP
-    local nameOffset = UDim2.fromScale(0, nameBottom / BoardConfig.SIZE)
-
-    self.Rig:GetPropertyChangedSignal("Position"):Connect(function()
-        self.NameLabel.Position = self.Rig.Position + nameOffset
-    end)
-end
-
 -- Stars circling the head while the piece is stunned, or bolas wrapped around its body (kind "Bolas")
 function PieceRigClass:SetStunned(isStunned, kind)
     if self.StunEffect then
@@ -292,13 +256,9 @@ function PieceRigClass:SetStunned(isStunned, kind)
     end
 end
 
--- Height of an effect's center when it floats above the health bar, and above the name while it shows
+-- Height of an effect's center when it floats above the health bar
 function PieceRigClass:GetAboveBarPosition(effect)
     local barTop = GetHeadTop(self.PieceType) - BAR_GAP - BAR_HEIGHT
-
-    if self.isBarShown then
-        barTop -= NAME_GAP + NAME_HEIGHT
-    end
 
     return UDim2.fromScale(0.5, barTop - ARROW_GAP - effect.Height / 2)
 end
@@ -421,24 +381,12 @@ function PieceRigClass:SetDamagePreview(damage)
     end
 end
 
--- The name fades in and out with the bar; the mark and arrow move up to make room for it
+-- Fades the health bar in or out
 function PieceRigClass:FadeBar(isShown, duration)
     local transparency = isShown and 0 or 1
     local info = TweenInfo.new(duration)
 
     TweenService:Create(self.HealthBar, info, {GroupTransparency = transparency}):Play()
-    TweenService:Create(self.NameLabel, info, {TextTransparency = transparency, TextStrokeTransparency = transparency}):Play()
-
-    if self.isBarShown == isShown then return end
-    self.isBarShown = isShown
-
-    if self.MarkEffect then
-        self.MarkEffect.BasePosition = self:GetAboveBarPosition(self.MarkEffect)
-    end
-
-    if self.ArrowEffect then
-        self:PlaceArrow()
-    end
 end
 
 function PieceRigClass:SetOutfit(outfit)
@@ -727,7 +675,6 @@ function PieceRigClass:Destroy()
 
     self.Sprite:Destroy()
     self.HealthBar:Destroy()
-    self.NameLabel:Destroy()
     self.Rig:Destroy()
 end
 
