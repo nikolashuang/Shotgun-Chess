@@ -389,6 +389,8 @@ local function GetShotDamage(piece, weapon, shotType)
     local damage = ShotgunRules.GetHitDamage(weapon, shotType, BoardRules.GetDistance(kingColumn, kingRow, column, row))
 
     damage += turnState.NextShotBonus or 0
+    -- Unyielding (Monarch) adds to the King's own hits too
+    damage += turnState.Ability and turnState.Ability.AllyDamageBonus or 0
     damage += (turnState.DamageBonus or 0) * (shotType == "Knife" and 1 or weapon.Blasts)
 
     if turnState.Class == "Outlaw" and IsIsolated(piece) then
@@ -473,6 +475,8 @@ local function UpdateEnergyPreview()
         end
     elseif action == "Reload" then
         cost = turnState and turnState.Ammo < turnState.MaxAmmo and ActionCost.Reload or 0
+    elseif action == "Special" then
+        cost = ClassConfig.GetSpecialCost(turnState and turnState.Class)
     elseif action then
         cost = ActionCost[action] or 0
     end
@@ -529,7 +533,7 @@ local function DrawPreview()
 
     UpdateArrows()
 
-    local isFanning = selectedAction == "Special" and turnState ~= nil and turnState.Class == "Gunslinger" and CanAct(ActionCost.Special, "Special")
+    local isFanning = selectedAction == "Special" and turnState ~= nil and turnState.Class == "Gunslinger" and CanAct(ClassConfig.GetSpecialCost(turnState.Class), "Special")
     local isThrowing = AbilityController.IsThrowingBolas()
 
     ShotgunController.SetLineAim(isFanning and FanConfig.Range or nil)
@@ -651,7 +655,7 @@ local function OnTileClicked(column, row)
         BoardRemote:FireServer("Fire", targetX, targetY, mode)
         actionPanel.ClearSelection()
     elseif selectedAction == "Special" and turnState.Class == "Gunslinger" then
-        if not TryAct(ActionCost.Special, "Special") then return end
+        if not TryAct(ClassConfig.GetSpecialCost(turnState.Class), "Special") then return end
 
         local targetX, targetY = ShotgunController.GetMouseBoardPosition()
         if not ShotgunRules.GetPreciseShot(kingColumn, kingRow, targetX, targetY, FanConfig.Range) then return end
@@ -1073,6 +1077,10 @@ function BoardController.Init(actionPanelController)
             OnPieceStunned(...)
         elseif action == "PieceShielded" then
             PieceController.SetShield(...)
+        elseif action == "KingShielded" then
+            if kingRig then
+                kingRig:SetShield(...)
+            end
         elseif action == "BossAbility" then
             OnBossAbility(...)
         elseif action == "KingStunned" then
@@ -1127,6 +1135,7 @@ function BoardController.Init(actionPanelController)
                 kingRig:SetOutfit(turnState.Class)
             end
             actionPanel.SetClassActionsVisible(turnState.Class ~= nil)
+            actionPanel.SetSpecialCost(ClassConfig.GetSpecialCost(turnState.Class))
             actionPanel.SetUsedActions(turnState.UsedActions)
 
             if not IsMyTurn() then

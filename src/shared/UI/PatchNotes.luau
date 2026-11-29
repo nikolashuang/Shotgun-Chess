@@ -1,10 +1,22 @@
 -- Game version shown in the corner of every screen, and the patch notes on the main menu
 -- Bump the last number for each release (a day can have several), and the middle one (resetting the last) only for a huge update
 local PatchNotes = {
-    VERSION = "0.6.4",
+    VERSION = "0.6.5",
 
     -- Newest first
     Releases = {
+        {
+            Version = "0.6.5",
+            Date = "Nov 28",
+            Title = "Special Ability Balance",
+            Notes = {
+                "Fan the Hammer and Trap Layout now cost 3 energy (was 2).",
+                "Morale now shields your King too, for 2 health (was 1), and lasts two turns (was one).",
+                "Unyielding now gives your King +2 damage too, on every enemy his shot or knife hits.",
+                "Morale and Unyielding no longer need a piece on the board, since they always help your King.",
+                "Boss Monarchs follow the same changes.",
+            },
+        },
         {
             Version = "0.6.4",
             Date = "Nov 28",

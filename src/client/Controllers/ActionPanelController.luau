@@ -140,6 +140,16 @@ function ActionPanelController.ToggleAction(action)
     ActionPanelController.Select(button)
 end
 
+-- Some classes' specials cost more than the default
+function ActionPanelController.SetSpecialCost(cost)
+    local button = buttonsByAction.Special
+    local costLabel = button and button:FindFirstChild("CostLabel")
+
+    if costLabel then
+        costLabel.Text = cost .. " Energy"
+    end
+end
+
 -- A king with no class only has normal turns and summons, so class actions are hidden
 function ActionPanelController.SetClassActionsVisible(isVisible)
     for _, action in ipairs(CLASS_ACTIONS) do

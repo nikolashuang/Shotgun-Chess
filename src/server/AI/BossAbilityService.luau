@@ -76,7 +76,7 @@ function Classes.Monarch.Decide(boss, context, plans)
     end
 
     for _, plan in ipairs(plans) do
-        if plan.Type == "Attack" then
+        if plan.Type == "Attack" or plan.Type == "Shoot" then
             attacks += 1
         end
     end
@@ -87,22 +87,28 @@ function Classes.Monarch.Decide(boss, context, plans)
     }
 end
 
+-- Morale shields the boss King too, and Unyielding adds to his shots
 function Classes.Monarch.Use(boss, kind)
     local match = boss.Match
-    local allies = GetAllies(match)
-    if #allies == 0 then return false end
 
     if kind == "Special" then
-        for _, piece in ipairs(allies) do
+        local units = GetAllies(match)
+        table.insert(units, boss.King)
+
+        for _, piece in ipairs(units) do
             piece.Shield = MonarchConfig.Morale.Shield
-            boss.Shielded[piece.Id] = true
-            match:SendAll("PieceShielded", piece.Id, piece.Shield)
+            boss.Shielded[piece.Id] = MonarchConfig.Morale.Turns
+            match:SendShield(piece)
         end
     else
         boss.DamageBonus = MonarchConfig.Unyielding.Damage
     end
 
     return true
+end
+
+function Classes.Monarch.GetHitBonus(boss)
+    return boss.DamageBonus
 end
 
 --REAPER--
@@ -744,18 +750,22 @@ local function Announce(boss, kind)
     boss.Match:SendAll("BossAbility", boss.King.Id, name)
 end
 
--- Start of the enemy turn: the last Morale shield and the last smoke run out
+-- Start of the enemy turn: Morale shields count down and the last smoke runs out
 function BossAbilityService.StartTurn(boss)
-    for id in pairs(boss.Shielded) do
+    for id, turns in pairs(boss.Shielded) do
         local piece = boss.Match.Pieces[id]
 
-        if piece then
-            piece.Shield = 0
-            boss.Match:SendAll("PieceShielded", id, 0)
+        if turns > 1 and piece then
+            boss.Shielded[id] = turns - 1
+        else
+            boss.Shielded[id] = nil
+
+            if piece then
+                piece.Shield = 0
+                boss.Match:SendShield(piece)
+            end
         end
     end
-
-    boss.Shielded = {}
 
     if boss.Smoke then
         boss.Smoke = nil

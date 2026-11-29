@@ -1,3 +1,5 @@
+local CombatConfig = require(script.Parent.CombatConfig)
+
 local ClassConfig = {
     -- Kings start with no class; classes are unlocked by defeating regional Kings
     STARTER = nil,
@@ -9,16 +11,17 @@ local ClassConfig = {
         Monarch = {
             DisplayName = "Monarch",
             Passive = "Loyalty: Your first Queen each match costs 4 energy.",
-            Special = "Morale: All your pieces gain a 1 health shield until your next turn.",
-            Ultimate = "Unyielding: All your pieces deal +2 damage this turn.",
+            Special = "Morale: Your King and all your pieces gain a 2 health shield for 2 turns.",
+            Ultimate = "Unyielding: Your King and all your pieces deal +2 damage this turn.",
 
             Loyalty = {
                 QueenCost = 4,
             },
 
-            -- The shield soaks up damage before health and is gone at the start of your next turn
+            -- The shield soaks up damage before health and is gone at the start of your Turns-th turn after casting
             Morale = {
-                Shield = 1,
+                Shield = 2,
+                Turns = 2,
             },
 
             Unyielding = {
@@ -45,6 +48,7 @@ local ClassConfig = {
 
         Hunter = {
             DisplayName = "Hunter",
+            SpecialCost = 3,
             Passive = "Collector: Dead enemies have a 25% chance to drop 1 energy.",
             Special = "Trap Layout: Lay 2 bear traps enemies can't see. 1 damage and a 1 turn stun. Knights jump over them.",
             Ultimate = "Hunting Strike: Throw bolas in a Pump spread (3 tiles). Every enemy hit is stunned for 3 turns, Kings for 1.",
@@ -71,6 +75,7 @@ local ClassConfig = {
 
         Gunslinger = {
             DisplayName = "Gunslinger",
+            SpecialCost = 3,
             Passive = "Deadly Rounds: Shotgun blasts pass through everything. -2 damage for every enemy passed through.",
             Special = "Fan the Hammer: Fire 6 revolver shots down a 4 tile line. 60% to hit, 1.5 damage each.",
             Ultimate = "High Noon's Bounty: Mark 2 enemies. Gain 2 energy when each one dies.",
@@ -120,5 +125,11 @@ local ClassConfig = {
         },
     },
 }
+
+-- Specials cost CombatConfig.ActionCost.Special unless the class sets its own SpecialCost
+function ClassConfig.GetSpecialCost(className)
+    local class = className and ClassConfig.Classes[className]
+    return class and class.SpecialCost or CombatConfig.ActionCost.Special
+end
 
 return ClassConfig

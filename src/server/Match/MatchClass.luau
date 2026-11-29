@@ -7,6 +7,7 @@ local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local PieceRules = require(ReplicatedStorage.Shared.Board.PieceRules)
 local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local CombatConfig = require(ReplicatedStorage.Shared.Combat.CombatConfig)
+local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local DuelConfig = require(ReplicatedStorage.Shared.Duel.DuelConfig)
 local MatchConfig = require(script.Parent.MatchConfig)
 local MirrorRules = require(script.Parent.MirrorRules)
@@ -623,13 +624,7 @@ function MatchClass:DamagePiece(piece, amount, attacker, isKingHit)
     -- Deadman Walking's snipers can't be hurt
     if piece.isImmune then return false end
 
-    -- A Morale shield soaks up damage before health
-    if (piece.Shield or 0) > 0 and amount > 0 then
-        local absorbed = math.min(piece.Shield, amount)
-        piece.Shield -= absorbed
-        amount -= absorbed
-        self:SendAll("PieceShielded", piece.Id, piece.Shield)
-    end
+    amount = self:AbsorbShield(piece, amount)
 
     local dealt = piece:TakeDamage(amount)
     local isEnemy = attacker ~= nil and piece.Team ~= attacker.Team
@@ -666,6 +661,28 @@ function MatchClass:DamagePiece(piece, amount, attacker, isKingHit)
     self:RecordKill(piece)
 
     return true
+end
+
+-- A Morale shield soaks up damage before health; returns the damage left over
+function MatchClass:AbsorbShield(unit, amount)
+    if (unit.Shield or 0) <= 0 or amount <= 0 then return amount end
+
+    local absorbed = math.min(unit.Shield, amount)
+    unit.Shield -= absorbed
+    self:SendShield(unit)
+
+    return amount - absorbed
+end
+
+-- Each player sees their own King's shield through its own event, since it isn't one of their pieces
+function MatchClass:SendShield(unit)
+    for _, side in pairs(self.Sides) do
+        if unit == side.King then
+            side:Send("KingShielded", unit.Shield or 0)
+        elseif unit.Id then
+            self:SendTo(side, "PieceShielded", unit.Id, unit.Shield or 0)
+        end
+    end
 end
 
 -- Every player on the other team unlocks the dead piece's Index entry
@@ -1022,6 +1039,9 @@ function MatchClass:Fire(side, targetX, targetY, mode)
     for _, piece in ipairs(targets) do
         bonuses[piece] = side.NextShotBonus + (self:CallAbility(side, "GetHitBonus", piece) or 0)
 
+        -- Unyielding (Monarch) adds to the King's own hits too
+        bonuses[piece] += self:CallAbility(side, "GetAllyDamageBonus", side.King) or 0
+
         -- Gun Maintenance adds to each blast, so a Double Barrel gets it twice
         bonuses[piece] += king.DamageBonus * (shotType == "Knife" and 1 or weapon.Blasts)
 
@@ -1122,10 +1142,11 @@ end
 
 -- payload is a table whose fields depend on the class; the class component validates it
 function MatchClass:Special(side, payload)
-    if not self:CanAct(side, ActionCost.Special, "Special") then return end
+    local cost = ClassConfig.GetSpecialCost(side.ClassName)
+    if not self:CanAct(side, cost, "Special") then return end
     if not self:CallAbility(side, "Special", payload) then return end
 
-    self:SpendEnergy(side, ActionCost.Special, "Special")
+    self:SpendEnergy(side, cost, "Special")
     self:FinishEvent()
 end
 
@@ -1615,7 +1636,7 @@ end
 -- Damages the player's king or a white piece on the tile; returns the health left, or nil if nothing was there
 function MatchClass:DamageWhiteTile(column, row, amount)
     if self.King.Column == column and self.King.Row == row then
-        self.King:TakeDamage(amount)
+        self.King:TakeDamage(self:AbsorbShield(self.King, amount))
         return self.King.Health, nil
     end
 

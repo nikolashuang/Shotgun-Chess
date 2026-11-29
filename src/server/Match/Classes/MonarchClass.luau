@@ -4,8 +4,8 @@ local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 
 local MonarchConfig = ClassConfig.Classes.Monarch
 
--- Loyalty makes the first Queen each match cheaper, Morale shields every allied piece until the next turn,
--- Unyielding gives every allied piece extra damage for the rest of the turn
+-- Loyalty makes the first Queen each match cheaper, Morale shields the King and every allied piece for a few turns,
+-- Unyielding gives the King and every allied piece extra damage for the rest of the turn
 local MonarchClass = {}
 
 MonarchClass.__index = MonarchClass
@@ -18,7 +18,7 @@ function MonarchClass.new(side)
 
     self.hasSummonedQueen = false
     self.isUnyielding = false
-    -- Ids of pieces holding a Morale shield, so it can be taken off next turn
+    -- Units holding a Morale shield, each with the turns it has left
     self.Shielded = {}
 
     return self
@@ -50,27 +50,25 @@ function MonarchClass:OnSummoned(pieceType)
     end
 end
 
-function MonarchClass:SetShield(piece, amount)
-    piece.Shield = amount
-    self.Shielded[piece.Id] = amount > 0 or nil
-    self.Match:SendAll("PieceShielded", piece.Id, amount)
+function MonarchClass:SetShield(unit, amount)
+    unit.Shield = amount
+    self.Shielded[unit] = amount > 0 and MonarchConfig.Morale.Turns or nil
+    self.Match:SendShield(unit)
 end
 
--- Needs at least one piece to shield, so it can't be wasted
+-- The King is always there to shield, so it can be cast with no pieces out
 function MonarchClass:Special()
-    local allies = self:GetAllies()
-    if #allies == 0 then return false end
+    self:SetShield(self.Side.King, MonarchConfig.Morale.Shield)
 
-    for _, piece in ipairs(allies) do
+    for _, piece in ipairs(self:GetAllies()) do
         self:SetShield(piece, MonarchConfig.Morale.Shield)
     end
 
     return true
 end
 
+-- The King's own shots get the bonus too, so it can be cast with no pieces out
 function MonarchClass:Ultimate()
-    if #self:GetAllies() == 0 then return false end
-
     self.isUnyielding = true
 
     return true
@@ -80,19 +78,17 @@ function MonarchClass:GetAllyDamageBonus()
     return self.isUnyielding and MonarchConfig.Unyielding.Damage or 0
 end
 
--- Shields and Unyielding both last until the start of the Monarch's next turn
+-- Unyielding lasts until the start of the Monarch's next turn, shields until their turns run out
 function MonarchClass:OnPlayerTurnStart()
     self.isUnyielding = false
 
-    for id in pairs(self.Shielded) do
-        local piece = self.Match.Pieces[id]
-
-        if piece then
-            self:SetShield(piece, 0)
+    for unit, turns in pairs(self.Shielded) do
+        if turns <= 1 then
+            self:SetShield(unit, 0)
+        else
+            self.Shielded[unit] = turns - 1
         end
     end
-
-    self.Shielded = {}
 end
 
 function MonarchClass:GetState()

@@ -36,8 +36,13 @@ local function GetEnemies()
     return PieceController.GetTeamPieces("Black")
 end
 
+local function GetSpecialCost()
+    local state = board.GetTurnState()
+    return ClassConfig.GetSpecialCost(state and state.Class)
+end
+
 local function CanSpecial()
-    return board.CanAct(ActionCost.Special, "Special")
+    return board.CanAct(GetSpecialCost(), "Special")
 end
 
 local function CanUltimate()
@@ -301,7 +306,7 @@ function AbilityController.OnTileClicked(action, column, row)
     if not state or not state.Class then return false end
 
     if action == "Special" then
-        if not board.TryAct(ActionCost.Special, "Special") then return true end
+        if not board.TryAct(GetSpecialCost(), "Special") then return true end
 
         ClickSpecial(state.Class, column, row)
         return true
@@ -324,8 +329,7 @@ function AbilityController.OnSelected(action)
     if not state then return false end
 
     if action == "Special" then
-        if state.Class ~= "Monarch" or not board.TryAct(ActionCost.Special, "Special") then return false end
-        if #PieceController.GetTeamPieces("White") == 0 then return false end
+        if state.Class ~= "Monarch" or not board.TryAct(GetSpecialCost(), "Special") then return false end
 
         Send("Special", {})
         return true
@@ -338,7 +342,7 @@ function AbilityController.OnSelected(action)
         return true
     end
 
-    if state.Class == "Monarch" and #PieceController.GetTeamPieces("White") > 0 then
+    if state.Class == "Monarch" then
         Send("Ultimate", {})
         return true
     end
