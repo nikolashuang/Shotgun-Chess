@@ -45,7 +45,7 @@ PurchaseService.Init()
 if isDuelPlace then
     DuelPlaceService.Init(StartMatch)
 else
-    ExpeditionService.Init()
+    ExpeditionService.Init(StartMatch)
     DuelService.Init(StartMatch)
     DevService.Init()
     CrateService.Init()
@@ -66,6 +66,7 @@ BoardRemote.OnServerEvent:Connect(function(player, action, first, second, third)
     if action == "StartMatch" then
         if isDuelPlace or first ~= "Expedition" then return end
 
+        -- Co-op parties vote on fights instead; their matches are started for everyone by the Expedition
         local match = ExpeditionService.CreateMatch(player, second)
         if not match then return end
 
@@ -82,6 +83,9 @@ BoardRemote.OnServerEvent:Connect(function(player, action, first, second, third)
 
     local side = match:GetSide(player)
     if not side then return end
+
+    -- Co-op boards are bigger, so every action works on the size of its own match
+    match:UseBoard()
 
     -- The Black player sees the board turned around, so their input is turned back
     local isMirrored = side.Team == "Black"

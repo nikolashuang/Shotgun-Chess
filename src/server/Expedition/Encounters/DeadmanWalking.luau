@@ -7,31 +7,48 @@ local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionC
 
 local Config = ExpeditionConfig.Exclusives.DeadmanWalking
 
--- Cliffside Regional Encounter: the King crosses a narrow cliff path to the far end while two Sniper Bishops on the
+-- Cliffside Regional Encounter: the King crosses a narrow cliff path to the far end while Sniper Bishops on the
 -- board's edges mark path tiles each enemy turn and fire on them the next. Summoned Rooks and Queens can stun them
+-- Co-op: the path is one 2-wide lane per King on the bigger board, there's a sniper more than there are Kings (each
+-- aims at one King), and every King still standing has to reach the far end
 local DeadmanWalking = {}
 DeadmanWalking.__index = DeadmanWalking
 
-local function IsPath(column)
-    return table.find(Config.PATH_COLUMNS, column) ~= nil
+local LANE_WIDTH = #Config.PATH_COLUMNS
+
+-- The path's columns, centred on the board: one lane per King
+local function GetPathColumns(kings)
+    local width = LANE_WIDTH * kings
+    local first = Config.PATH_COLUMNS[1] + (BoardConfig.SIZE - BoardConfig.DEFAULT_SIZE) // 2 - LANE_WIDTH * (kings - 1) // 2
+    local columns = {}
+
+    for column = first, first + width - 1 do
+        table.insert(columns, column)
+    end
+
+    return columns
 end
 
--- A sniper on each edge, on different random rows every fight
-function DeadmanWalking.GetEnemies()
+-- Snipers alternate between the two edges, each on its own random row
+function DeadmanWalking.GetEnemies(run)
     local random = Random.new()
     local enemies = {}
     local rows = {}
+    local count = run.PartySize or 1
+    local extra = BoardConfig.SIZE - BoardConfig.DEFAULT_SIZE
 
-    for row = Config.SNIPER_ROWS[1], Config.SNIPER_ROWS[2] do
+    for row = Config.SNIPER_ROWS[1], Config.SNIPER_ROWS[2] + extra do
         table.insert(rows, row)
     end
 
     random:Shuffle(rows)
 
-    for index, column in ipairs(Config.SNIPER_COLUMNS) do
+    for index = 1, count + 1 do
+        local edge = Config.SNIPER_COLUMNS[(index - 1) % 2 + 1]
+
         table.insert(enemies, {
             Type = "SniperBishop",
-            Column = column,
+            Column = edge == 1 and 1 or BoardConfig.SIZE,
             Row = rows[index],
             MaxHealth = PieceConfig.Health.SniperBishop,
             DamageBonus = 0,
@@ -41,27 +58,41 @@ function DeadmanWalking.GetEnemies()
     return enemies
 end
 
-function DeadmanWalking.new()
+function DeadmanWalking.new(_, kings)
     local self = setmetatable({}, DeadmanWalking)
 
-    self.KingTile = Config.KING_TILE
+    kings = kings or 1
+
+    self.Path = GetPathColumns(kings)
+    -- Each King starts at the near end of his own lane
+    self.KingTiles = {}
+
+    for index = 1, kings do
+        table.insert(self.KingTiles, {self.Path[(index - 1) * LANE_WIDTH + 1], Config.KING_TILE[2]})
+    end
+
     self.Summonable = Config.SUMMONABLE
     -- Path tiles the snipers will fire on next enemy turn, as {Column, Row, SniperId}
     self.Marks = {}
-    self.WasPinned = false
+    -- King -> whether his last volley was a pin
+    self.WasPinned = {}
     self.Match = nil
     self.Random = Random.new()
 
     return self
 end
 
+function DeadmanWalking:IsPath(column)
+    return table.find(self.Path, column) ~= nil
+end
+
 function DeadmanWalking:CanKingEnter(_, column)
-    return IsPath(column)
+    return self:IsPath(column)
 end
 
 -- Summons land on the path too, never out on the cliff
 function DeadmanWalking:CanSummonAt(_, column)
-    return IsPath(column)
+    return self:IsPath(column)
 end
 
 function DeadmanWalking:GetSnipers(match)
@@ -78,6 +109,21 @@ function DeadmanWalking:GetSnipers(match)
     end)
 
     return snipers
+end
+
+-- Kings still standing, in a fixed order so each keeps the same snipers
+function DeadmanWalking:GetKings(match)
+    local kings = {}
+
+    for _, side in ipairs(match:GetStandingSides()) do
+        table.insert(kings, side.King)
+    end
+
+    table.sort(kings, function(a, b)
+        return (a.Id or 0) < (b.Id or 0)
+    end)
+
+    return kings
 end
 
 function DeadmanWalking:Setup(match)
@@ -100,43 +146,59 @@ local function HasMark(marks, column, row)
     return false
 end
 
--- A pinning volley: the first sniper covers the King's whole row, the second the row ahead, leaving only the tiles
--- behind him safe unless a sniper is stunned
-function DeadmanWalking:Pin(match, marks)
-    local king = match.King
+-- The path columns nearest the King, nearest first
+function DeadmanWalking:GetNearColumns(king)
+    local columns = table.clone(self.Path)
 
-    for index, sniper in ipairs(self:GetSnipers(match)) do
-        local row = king.Row + index - 1
+    table.sort(columns, function(a, b)
+        local distanceA, distanceB = math.abs(a - king.Column), math.abs(b - king.Column)
+        if distanceA ~= distanceB then return distanceA < distanceB end
+
+        return a < b
+    end)
+
+    return columns
+end
+
+-- A pinning volley: the King's first sniper covers his row, the second the row ahead, leaving only the tiles
+-- behind him safe unless a sniper is stunned
+function DeadmanWalking:Pin(match, king, snipers, marks)
+    local columns = self:GetNearColumns(king)
+
+    for index, sniper in ipairs(snipers) do
+        local row = king.Row + math.min(index, 2) - 1
 
         if not sniper:IsStunned() and BoardRules.IsOnBoard(king.Column, row) then
-            for shot, column in ipairs(Config.PATH_COLUMNS) do
+            for shot, column in ipairs(columns) do
                 if shot > Config.MARKS_PER_SNIPER then break end
                 table.insert(marks, {Column = column, Row = row, SniperId = sniper.Id})
             end
         end
     end
 
-    -- Warn the player, unless stuns left nothing to pin him with
+    -- Warn the players, unless stuns left nothing to pin him with
     if #marks > 0 then
-        match:SendAll("BossAbility", marks[1].SniperId, "Pinned Down")
+        match:SendAll("BossAbility", marks[#marks].SniperId, "Pinned Down")
     end
 end
 
--- Each sniper that isn't stunned marks path tiles near the King: the first always marks where he stands, the
--- other the rows ahead, so standing still or walking straight in is punished. Sometimes they pin him down instead
--- (see Pin). At least one tile he can step to (or his own) is always left safe
-function DeadmanWalking:Aim(match)
-    local king = match.King
-    local marks = {}
+-- One King's volley: his first sniper always marks where he stands, the others the rows ahead, so standing still or
+-- walking straight in is punished. Sometimes they pin him down instead (see Pin)
+function DeadmanWalking:AimAt(match, king, snipers, marks)
+    local isPinned = king.Row > 1 and not self.WasPinned[king] and self.Random:NextNumber() < Config.PIN_CHANCE
+    self.WasPinned[king] = isPinned
+
+    if isPinned then
+        self:Pin(match, king, snipers, marks)
+        return
+    end
+
     local near = {}
     local ahead = {}
 
-    local isPinned = king.Row > 1 and not self.WasPinned and self.Random:NextNumber() < Config.PIN_CHANCE
-    self.WasPinned = isPinned
-
     for row = king.Row - Config.MARK_BEHIND, king.Row + Config.MARK_AHEAD do
-        for _, column in ipairs(Config.PATH_COLUMNS) do
-            if BoardRules.IsOnBoard(column, row) then
+        for _, column in ipairs(self.Path) do
+            if math.abs(column - king.Column) <= 1 and BoardRules.IsOnBoard(column, row) then
                 local tile = {Column = column, Row = row}
                 table.insert(row > king.Row and ahead or near, tile)
             end
@@ -156,55 +218,77 @@ function DeadmanWalking:Aim(match)
         end
     end
 
-    if isPinned then
-        self:Pin(match, marks)
-    end
-
-    for index, sniper in ipairs(self:GetSnipers(match)) do
-        if not isPinned and not sniper:IsStunned() then
+    for index, sniper in ipairs(snipers) do
+        if not sniper:IsStunned() then
             for shot = 1, Config.MARKS_PER_SNIPER do
                 if index == 1 and shot == 1 then
-                    table.insert(marks, {Column = king.Column, Row = king.Row, SniperId = sniper.Id})
+                    if not HasMark(marks, king.Column, king.Row) then
+                        table.insert(marks, {Column = king.Column, Row = king.Row, SniperId = sniper.Id})
+                    end
                 else
                     Take(index == 1 and near or ahead, sniper)
                 end
             end
         end
     end
+end
 
-    -- Tiles the King can reach next turn: his own and the free path tiles around him
+-- At least one tile the King can reach next turn (or his own) is always left safe; returns whether a mark was lifted
+function DeadmanWalking:KeepEscape(match, king, marks)
     local reach = {{Column = king.Column, Row = king.Row}}
 
     for columnOffset = -1, 1 do
         for rowOffset = -1, 1 do
             local column, row = king.Column + columnOffset, king.Row + rowOffset
 
-            if (columnOffset ~= 0 or rowOffset ~= 0) and BoardRules.IsOnBoard(column, row) and IsPath(column)
+            if (columnOffset ~= 0 or rowOffset ~= 0) and BoardRules.IsOnBoard(column, row) and self:IsPath(column)
                 and not match:IsOccupied(column, row) then
                 table.insert(reach, {Column = column, Row = row})
             end
         end
     end
 
-    local isSafe = false
-
     for _, tile in ipairs(reach) do
-        if not HasMark(marks, tile.Column, tile.Row) then
-            isSafe = true
-        end
+        if not HasMark(marks, tile.Column, tile.Row) then return end
     end
 
     -- Every escape covered: lift the mark from one tile he can reach, never his own
-    if not isSafe then
-        for i = #marks, 1, -1 do
-            local mark = marks[i]
-            local isOwn = mark.Column == king.Column and mark.Row == king.Row
+    for i = #marks, 1, -1 do
+        local mark = marks[i]
+        local isOwn = mark.Column == king.Column and mark.Row == king.Row
 
-            if not isOwn and HasMark(reach, mark.Column, mark.Row) then
-                table.remove(marks, i)
-                break
+        if not isOwn and HasMark(reach, mark.Column, mark.Row) then
+            table.remove(marks, i)
+            return
+        end
+    end
+end
+
+-- Snipers are dealt out between the Kings still standing; each King's snipers aim at him
+function DeadmanWalking:Aim(match)
+    local kings = self:GetKings(match)
+    local snipers = self:GetSnipers(match)
+    local marks = {}
+
+    if #kings == 0 then
+        self.Marks = marks
+        return
+    end
+
+    for index, king in ipairs(kings) do
+        local own = {}
+
+        for sniperIndex, sniper in ipairs(snipers) do
+            if (sniperIndex - 1) % #kings + 1 == index then
+                table.insert(own, sniper)
             end
         end
+
+        self:AimAt(match, king, own, marks)
+    end
+
+    for _, king in ipairs(kings) do
+        self:KeepEscape(match, king, marks)
     end
 
     self.Marks = marks
@@ -251,10 +335,16 @@ function DeadmanWalking:OnEnemyTurn(match)
     match:SendTerrain()
 end
 
+-- Won once every King still standing has reached the far end
 function DeadmanWalking:CheckResult(match)
-    if match.King.Row >= BoardConfig.SIZE then return "Victory" end
+    local kings = self:GetKings(match)
+    if #kings == 0 then return nil end
 
-    return nil
+    for _, king in ipairs(kings) do
+        if king.Row < BoardConfig.SIZE then return nil end
+    end
+
+    return "Victory"
 end
 
 function DeadmanWalking:GetTerrain()
@@ -262,7 +352,7 @@ function DeadmanWalking:GetTerrain()
 
     for row = 1, BoardConfig.SIZE do
         for column = 1, BoardConfig.SIZE do
-            if not IsPath(column) then
+            if not self:IsPath(column) then
                 table.insert(tiles, {column, row, "Cliff"})
             elseif row == BoardConfig.SIZE then
                 table.insert(tiles, {column, row, "Goal"})

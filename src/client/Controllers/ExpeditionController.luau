@@ -15,6 +15,7 @@ local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local AtlasImage = require(script.Parent.Parent.UI.AtlasImage)
 local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
 local ProfileController = require(script.Parent.ProfileController)
+local PartyController = require(script.Parent.PartyController)
 
 local ExpeditionRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("ExpeditionRemote")
 
@@ -219,6 +220,7 @@ local legendEntryTemplate = nil
 local resultOverlay = nil
 local resultTitle = nil
 local resultRewards = nil
+local partyBar = nil
 
 local startMatch = nil
 local leaveMatch = nil
@@ -247,6 +249,11 @@ local ExpeditionController = {}
 
 local function GetRun()
     return previewRun or ProfileController.Data.Expedition
+end
+
+-- In a co-op party every choice on the map is a vote; the server starts fights for everyone once one wins
+local function IsParty()
+    return ProfileController.Data ~= nil and ProfileController.Data.InParty == true and not previewRun
 end
 
 local function GetTheme(run)
@@ -650,7 +657,9 @@ local function UpdateRunPanel(run)
     local upgrades = run.Upgrades
 
     runPanel.Region.Text = string.format("%s  -  %s", ACT_NAMES[run.Act], region.DisplayName)
-    runPanel.Mode.Text = run.Mode == "Elite" and "Elite Expedition" or "Expedition"
+    runPanel.Mode.Text = (IsParty() and "Co-op " or "") .. (run.Mode == "Elite" and "Elite Expedition" or "Expedition")
+    -- Abandoning a party's run means leaving the party
+    runPanel.AbandonButton.Label.Text = IsParty() and "Leave Party" or "Abandon"
 
     DrawKingCard(run)
     runPanel.Silver.Amount.Text = string.format("%d Silver", run.Silver)
@@ -806,6 +815,12 @@ end
 --BATTLES--
 
 local function StartBattle(nodeId)
+    -- A party votes on the fight; the board opens for everyone through PartyFight once it's decided
+    if IsParty() then
+        startMatch("Expedition", nodeId)
+        return
+    end
+
     isInBattle = true
     screen.Enabled = false
     hud.Enabled = true
@@ -1091,6 +1106,12 @@ local function ChooseEncounter(index)
         return
     end
 
+    -- A party votes on whether to fight; the vote can still change, so the panel stays as it is until one wins
+    if IsParty() and ExpeditionConfig.Coop.VOTED_ENCOUNTERS[encounterName] then
+        ExpeditionRemote:FireServer("Choose", encounterNode, choice, button:GetAttribute("Extra"))
+        return
+    end
+
     if choice == "Challenge" then
         isEncounterBusy = true
         mysteryPanel.Choices.Visible = false
@@ -1170,6 +1191,11 @@ local function GetRewardLines(summary)
         table.insert(lines, "Back to your last Rest Site")
     else
         table.insert(lines, "Expedition lost. Everything in the pouch is gone.")
+    end
+
+    -- A co-op party moves on once everyone has made their own choice here
+    if summary.Waiting then
+        table.insert(lines, "Waiting for the rest of the party.")
     end
 
     return lines
@@ -1451,6 +1477,84 @@ local function InitShovelCursor(screen)
     end)
 end
 
+--CO-OP VOTES--
+
+-- What a party vote is for, in words
+local function DescribeVote(key)
+    local parts = string.split(key, "|")
+    local kind = parts[1]
+    local run = GetRun()
+
+    if (kind == "Enter" or kind == "Fight") and run then
+        local node = ExpeditionRules.GetNode(run, parts[2]) or ExpeditionRules.GetNode(run, tonumber(parts[2]))
+        return node and ExpeditionConfig.TypeNames[node.Type] or kind
+    elseif kind == "Choose" then
+        for i = 1, MAX_CHOICES do
+            local button = mysteryPanel.Choices:FindFirstChild("Choice" .. i)
+
+            if button and button:GetAttribute("Choice") == parts[2] then
+                return button.Label.Text
+            end
+        end
+
+        return parts[2]
+    end
+
+    return kind
+end
+
+-- Who has voted for what, and how long the rest have left; or, once someone has made their own choice on the
+-- node, who the party is still waiting on
+local function UpdatePartyBar()
+    local state = PartyController.State
+    local isShown = state ~= nil and state.Started == true and IsParty()
+    partyBar.Visible = isShown
+
+    if not isShown then return end
+
+    if state.Waiting and #state.Waiting > 0 then
+        partyBar.Title.Text = "Waiting for the party"
+        partyBar.Votes.Text = "Still choosing: " .. table.concat(state.Waiting, ", ")
+        return
+    end
+
+    local keys = {}
+
+    for _, vote in ipairs(state.Votes) do
+        keys[vote.UserId] = vote.Key
+    end
+
+    local lines = {}
+
+    for _, member in ipairs(state.Members) do
+        local key = keys[member.UserId]
+        table.insert(lines, member.Name .. ": " .. (key and DescribeVote(key) or "..."))
+    end
+
+    partyBar.Votes.Text = table.concat(lines, "    ")
+
+    local left = state.VoteEnds and math.max(math.ceil(state.VoteEnds - workspace:GetServerTimeNow()), 0)
+    partyBar.Title.Text = left and string.format("Party vote - %ds left", left) or "Party vote"
+end
+
+-- The party's fight was decided: the board opens for everyone, from wherever they are
+local function OnPartyFight()
+    mysteryPanel.Visible = false
+    restPanel.Visible = false
+    treasurePanel.Visible = false
+    shopPanel.Visible = false
+
+    for _, gui in pairs(Players.LocalPlayer.PlayerGui:GetChildren()) do
+        if gui:IsA("ScreenGui") and gui.Name:sub(-6) == "Screen" then
+            gui.Enabled = false
+        end
+    end
+
+    isInBattle = true
+    menu.Enabled = false
+    hud.Enabled = true
+end
+
 function ExpeditionController.Play()
     local run = GetRun()
     if not run or not selectedNode then return end
@@ -1723,7 +1827,13 @@ function ExpeditionController.Init(startMatchCallback, leaveMatchCallback)
         end
 
         screen.Enabled = false
-        singleplayer.Enabled = true
+
+        -- A co-op party's map was opened from the Multiplayer screen
+        if PartyController.State then
+            playerGui.MultiplayerScreen.Enabled = true
+        else
+            singleplayer.Enabled = true
+        end
     end)
 
     ExpeditionRemote.OnClientEvent:Connect(function(action, data)
@@ -1732,6 +1842,8 @@ function ExpeditionController.Init(startMatchCallback, leaveMatchCallback)
         elseif action == "EncounterFight" then
             mysteryPanel.Visible = false
             StartBattle(data.Node)
+        elseif action == "PartyFight" then
+            OnPartyFight()
         elseif action == "Dig" then
             ShowDig(data)
         elseif action == "Result" then
@@ -1754,6 +1866,21 @@ function ExpeditionController.Init(startMatchCallback, leaveMatchCallback)
 
     InitDevMaps(root)
     InitDevEncounters(root)
+
+    partyBar = root:WaitForChild("PartyBar")
+    PartyController.OnChanged(UpdatePartyBar)
+    ProfileController.OnChanged(UpdatePartyBar)
+
+    -- The vote's countdown ticks while the bar is up
+    task.spawn(function()
+        while true do
+            task.wait(0.5)
+
+            if partyBar.Visible then
+                UpdatePartyBar()
+            end
+        end
+    end)
 
     canvas:GetPropertyChangedSignal("AbsoluteSize"):Connect(Redraw)
     ProfileController.OnChanged(Redraw)

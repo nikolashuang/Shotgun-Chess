@@ -4,8 +4,11 @@ local Players = game:GetService("Players")
 local ProgressionConfig = require(ReplicatedStorage.Shared.Player.ProgressionConfig)
 local DuelConfig = require(ReplicatedStorage.Shared.Duel.DuelConfig)
 local ArmoryArt = require(ReplicatedStorage.Shared.UI.ArmoryArt)
+local ExpeditionArt = require(ReplicatedStorage.Shared.Expedition.ExpeditionArt)
+local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 local DuelResult = require(script.Parent.Parent.UI.DuelResult)
 local SingleplayerController = require(script.Parent.SingleplayerController)
+local PartyController = require(script.Parent.PartyController)
 
 local DuelRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("DuelRemote")
 local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BoardRemote")
@@ -34,6 +37,7 @@ local VIEWS = {
     TeamView = {Title = "2v2", Parent = "ModeView"},
     ChallengeView = {Title = "Challenge", Parent = "DuelsView"},
     LobbyView = {Title = "2v2 Challenge", Parent = "TeamView"},
+    PartyView = {Title = "Co-op Expedition", Parent = "Hub"},
 }
 
 local screen = nil
@@ -52,6 +56,11 @@ local lobbyList = nil
 local lobbyEmptyLabel = nil
 local surrenderButton = nil
 local teammatePanel = nil
+local partyView = nil
+local partyList = nil
+local partyEmptyLabel = nil
+-- Whether the party's run had started at its last update, to open the map once when it starts
+local wasPartyStarted = false
 
 local currentView = "Hub"
 local isQueued = false
@@ -244,6 +253,138 @@ local function OnLobbyState(state)
     RefreshLobby()
 end
 
+--CO-OP EXPEDITION PARTY--
+
+local function IsInParty(player)
+    local state = PartyController.State
+    if not state then return false end
+
+    for _, member in ipairs(state.Members) do
+        if member.UserId == player.UserId then return true end
+    end
+
+    return false
+end
+
+local function GetPartyButtonText(player)
+    local state = PartyController.State
+
+    if notes[player] then return notes[player], false end
+    if IsInParty(player) then return "In Party", false end
+    if not PartyController.IsHost() then return "Host invites", false end
+    if #state.Members >= ExpeditionConfig.Coop.MAX_PLAYERS then return "Party full", false end
+    if player:GetAttribute("InMatch") then return "Busy", false end
+
+    return "Invite", true
+end
+
+local function RefreshParty()
+    local state = PartyController.State
+    if not partyView or not state then return end
+
+    local slots = partyView.SlotsPanel
+    local isHost = PartyController.IsHost()
+
+    for index = 1, ExpeditionConfig.Coop.MAX_PLAYERS do
+        local member = state.Members[index]
+        local slot = slots["Member" .. index .. "Slot"]
+
+        slot.Label.Text = member and (member.Name .. (member.IsHost and " (Host)" or "")) or "Empty"
+        slot.Label.TextTransparency = member and 0 or 0.5
+    end
+
+    slots.ModeButton.Label.Text = "Mode: " .. state.Mode
+    slots.ModeButton.Label.TextColor3 = isHost and TEXT_COLOR or MUTED_COLOR
+    slots.StartButton.Label.Text = state.Started and "Expedition under way" or isHost and "Start Expedition" or "Waiting for the host"
+    slots.StartButton.Label.TextColor3 = isHost and not state.Started and TEXT_COLOR or MUTED_COLOR
+
+    partyView.PlayersPanel.Title.Text = isHost and "Invite players" or "Only the host can invite"
+
+    for _, child in pairs(partyList:GetChildren()) do
+        if child:IsA("Frame") then
+            child:Destroy()
+        end
+    end
+
+    local count = 0
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player == Players.LocalPlayer then continue end
+
+        count += 1
+
+        local row = template:Clone()
+        row.Name = player.Name
+        row.LayoutOrder = count
+        row.NameLabel.Text = player.DisplayName
+        row.LevelLabel.Text = "Lv " .. (player:GetAttribute("Level") or ProgressionConfig.START_LEVEL)
+
+        local text, canInvite = GetPartyButtonText(player)
+        local button = row.ChallengeButton
+        button.Label.Text = text
+        button.Label.TextColor3 = canInvite and TEXT_COLOR or MUTED_COLOR
+
+        button.Activated:Connect(function()
+            if not PartyController.State or not select(2, GetPartyButtonText(player)) then return end
+
+            PartyController.Send("Invite", player)
+            notes[player] = "Sent"
+            RefreshParty()
+
+            task.delay(NOTE_TIME, function()
+                if notes[player] ~= "Sent" then return end
+
+                notes[player] = nil
+                RefreshParty()
+            end)
+        end)
+
+        row.Visible = true
+        row.Parent = partyList
+    end
+
+    partyEmptyLabel.Visible = count == 0
+end
+
+-- The run starting takes every member to the Expedition map, wherever they were (outside a match)
+local function OpenPartyRun()
+    if hud.Enabled then return end
+
+    local playerGui = Players.LocalPlayer.PlayerGui
+
+    for _, gui in pairs(playerGui:GetChildren()) do
+        if gui:IsA("ScreenGui") and gui.Name:sub(-6) == "Screen" then
+            gui.Enabled = false
+        end
+    end
+
+    menu.Enabled = false
+    playerGui.ExpeditionScreen.Enabled = true
+end
+
+local function OnPartyState(state)
+    local isStarted = state ~= nil and state.Started == true
+
+    if isStarted and not wasPartyStarted then
+        OpenPartyRun()
+    end
+
+    wasPartyStarted = isStarted
+
+    if not state then
+        if currentView == "PartyView" then
+            ShowView("Hub")
+        end
+        return
+    end
+
+    if screen.Enabled and currentView ~= "PartyView" and not isStarted then
+        ShowView("PartyView")
+    end
+
+    RefreshParty()
+end
+
 --CHALLENGES--
 
 local function GetButtonText(player)
@@ -268,6 +409,7 @@ end
 
 function MultiplayerController.Refresh()
     RefreshLobby()
+    RefreshParty()
 
     if not list then return end
 
@@ -322,6 +464,8 @@ local function ShowInvite(invite)
 
     if invite.Kind == "Lobby" then
         invitePanel.Message.Text = string.format("%s invites you to a 2v2 as %s!", invite.From.DisplayName, POSITION_TEXT[invite.Position])
+    elseif invite.Kind == "Party" then
+        invitePanel.Message.Text = invite.From .. " invites you to a co-op Expedition!"
     else
         invitePanel.Message.Text = invite.From.DisplayName .. " challenges you to a duel!"
     end
@@ -340,6 +484,8 @@ local function Respond(isAccepted)
 
     if pendingInvite.Kind == "Lobby" then
         DuelRemote:FireServer("LobbyRespond", pendingInvite.From, isAccepted)
+    elseif pendingInvite.Kind == "Party" then
+        PartyController.Send(isAccepted and "Accept" or "Decline")
     else
         DuelRemote:FireServer("Respond", pendingInvite.From, isAccepted)
     end
@@ -451,6 +597,56 @@ function MultiplayerController.Init()
     UpdateDuelsLock(duelsCard)
     Players.LocalPlayer:GetAttributeChangedSignal("Level"):Connect(function()
         UpdateDuelsLock(duelsCard)
+    end)
+
+    -- Co-op Expedition: up to four players run one Expedition together
+    partyView = root:WaitForChild("PartyView")
+    partyList = partyView:WaitForChild("PlayersPanel"):WaitForChild("List")
+    partyEmptyLabel = partyView.PlayersPanel:WaitForChild("EmptyLabel")
+
+    local expeditionCard = hub:WaitForChild("ExpeditionCard")
+    SingleplayerController.SetIsland(expeditionCard.Art.Image, 0, ExpeditionArt.IslandColumn.Cliffside)
+    BindHover(expeditionCard)
+
+    expeditionCard.Activated:Connect(function()
+        if PartyController.State then
+            ShowView("PartyView")
+            RefreshParty()
+            return
+        end
+
+        PartyController.Send("Create")
+    end)
+
+    local partySlots = partyView:WaitForChild("SlotsPanel")
+
+    partySlots:WaitForChild("ModeButton").Activated:Connect(function()
+        local state = PartyController.State
+        if not state or not PartyController.IsHost() then return end
+
+        local modes = ExpeditionConfig.MODES
+        local index = table.find(modes, state.Mode) or 1
+        PartyController.Send("SetMode", modes[index % #modes + 1])
+    end)
+
+    partySlots:WaitForChild("StartButton").Activated:Connect(function()
+        local state = PartyController.State
+
+        if state and state.Started then
+            OpenPartyRun()
+            return
+        end
+
+        PartyController.Send("Start")
+    end)
+
+    partySlots:WaitForChild("LeaveButton").Activated:Connect(function()
+        PartyController.Send("Leave")
+    end)
+
+    PartyController.OnChanged(OnPartyState)
+    PartyController.OnInvited(function(hostName)
+        ShowInvite({Kind = "Party", From = hostName})
     end)
 
     -- Co-op Siege is locked until the mode is built

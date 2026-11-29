@@ -5,7 +5,8 @@ local CombatConfig = require(ReplicatedStorage.Shared.Combat.CombatConfig)
 local EnergyConfig = CombatConfig.Energy
 
 -- One player's half of a match: their king, energy, ultimate, class and turn usage
--- Expedition matches have a single White side; duels have a White and a Black side, 2v2 two of each
+-- Expedition matches have a single White side (one per player in co-op); duels have a White and a Black side, 2v2 two
+-- of each
 local SideClass = {}
 
 SideClass.__index = SideClass
@@ -55,6 +56,12 @@ function SideClass.new(match, player, team, king, className)
     self.isOut = false
     self.isDisconnected = false
     self.wantsSurrender = false
+
+    -- Expedition: the player's Artifacts (name -> true), what they did this fight for the run to keep, and the run's
+    -- {Health, Damage} added to every piece this side summons
+    self.Artifacts = {}
+    self.ArtifactLog = {GuardianReady = false, GuardianUsed = false, TotemUsed = false, GluttonKills = 0}
+    self.SummonBonus = nil
 
     -- Practice AI sides only: AIConfig rating key and the piece it is saving energy for
     self.AIRating = nil

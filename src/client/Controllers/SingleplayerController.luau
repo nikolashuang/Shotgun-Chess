@@ -41,8 +41,9 @@ local function AddLock(art)
     end
 end
 
--- Multiplayer locks its co-op Siege card the same way
+-- Multiplayer locks its co-op Siege card the same way, and draws its co-op Expedition card from the islands too
 SingleplayerController.AddLock = AddLock
+SingleplayerController.SetIsland = SetIsland
 
 local init = false
 function SingleplayerController.Init(openSettings)

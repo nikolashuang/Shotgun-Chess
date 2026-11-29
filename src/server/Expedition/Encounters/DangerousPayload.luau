@@ -2,6 +2,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
+local ExpeditionRules = require(ReplicatedStorage.Shared.Expedition.ExpeditionRules)
 local EncounterRules = require(script.Parent.Parent.EncounterRules)
 
 local Config = ExpeditionConfig.Exclusives.DangerousPayload
@@ -9,24 +10,41 @@ local Config = ExpeditionConfig.Exclusives.DangerousPayload
 -- Outskirts Regional Encounter: a payload rolls up the board one row every few turns while an army of Rooks and Bishops hunts
 -- it with no care for themselves, and a new wave of them arrives every few rounds.
 -- Delivering it wins; losing it fails the encounter
+-- Co-op: the track runs up the middle of the bigger board and the Kings start on either side of the payload
 local DangerousPayload = {}
 DangerousPayload.__index = DangerousPayload
 
+local function GetPayloadTile()
+    return {BoardConfig.Shift(Config.PAYLOAD_TILE[1], Config.PAYLOAD_TILE[2])}
+end
+
 -- Rooks and Bishops bought with the allocation, kept off the payload's starting tile
 function DangerousPayload.GetEnemies(run)
-    return EncounterRules.Generate(run.Points, "Battle", nil, {
+    return EncounterRules.Generate(ExpeditionRules.GetAllocation(run), "Battle", nil, {
         Pool = Config.POOL,
-        Taken = {Config.PAYLOAD_TILE, Config.KING_TILE},
+        Taken = {GetPayloadTile()},
     })
 end
 
-function DangerousPayload.new(run)
+function DangerousPayload.new(run, kings)
     local self = setmetatable({}, DangerousPayload)
 
-    self.KingTile = Config.KING_TILE
+    self.PayloadTile = GetPayloadTile()
+
+    -- The first King starts where KING_TILE puts him beside the payload; the others alternate sides further out
+    local side = Config.KING_TILE[1] - Config.PAYLOAD_TILE[1]
+    self.KingTiles = {}
+
+    for index = 1, kings or 1 do
+        local step = (index + 1) // 2
+        local offset = index % 2 == 1 and side * step or -side * step
+
+        table.insert(self.KingTiles, {self.PayloadTile[1] + offset, self.PayloadTile[2]})
+    end
+
     self.Payload = nil
     self.isDelivered = false
-    self.WavePoints = math.max(math.floor(run.Points * Config.WAVE_SHARE), 3)
+    self.WavePoints = math.max(math.floor(ExpeditionRules.GetAllocation(run) * Config.WAVE_SHARE), 3)
     -- Enemy turns so far, for timing the waves
     self.Rounds = 0
     self.Random = Random.new()
@@ -42,7 +60,7 @@ function DangerousPayload:Hunt(piece)
 end
 
 function DangerousPayload:Setup(match)
-    local tile = Config.PAYLOAD_TILE
+    local tile = self.PayloadTile
 
     self.Payload = match:AddPiece("Payload", "White", tile[1], tile[2])
     self.Payload.isPriorityTarget = true
@@ -130,9 +148,9 @@ end
 -- The payload's track up its column, ending at the far row
 function DangerousPayload:GetTerrain()
     local tiles = {}
-    local column = Config.PAYLOAD_TILE[1]
+    local column = self.PayloadTile[1]
 
-    for row = Config.PAYLOAD_TILE[2], BoardConfig.SIZE do
+    for row = self.PayloadTile[2], BoardConfig.SIZE do
         table.insert(tiles, {column, row, row == BoardConfig.SIZE and "Goal" or "Track"})
     end
 

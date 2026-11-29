@@ -1,10 +1,26 @@
 -- Game version shown in the corner of every screen, and the patch notes on the main menu
 -- Bump the last number for each release (a day can have several), and the middle one (resetting the last) only for a huge update
 local PatchNotes = {
-    VERSION = "0.6.6",
+    VERSION = "0.6.7",
 
     -- Newest first
     Releases = {
+        {
+            Version = "0.6.7",
+            Date = "Nov 29",
+            Title = "Co-op Expeditions",
+            Notes = {
+                "Multiplayer is now open to everyone. Only Duels still need level 10.",
+                "New Expedition card on the Multiplayer screen: make a party, invite up to three friends from your server, pick Normal or Elite, and run an Expedition together.",
+                "Everyone fights on one board with team turns. The board grows with the party: 12x12 for two, 14x14 for three, 16x16 for four.",
+                "Enemy armies grow with the party too: 1.75x the points for two players, 2.5x for three and 3.25x for four.",
+                "The party votes on where to go on the map, and on whether to fight at Mysteries that lead to a battle (Ambush, Fallen Knight, Deadman Walking, Dangerous Payload, Haunted Mansion). Once someone votes, everyone else has 30 seconds.",
+                "Everything else is your own choice: your own Shop, your own Rest Site pick, your own Treasure Hunt, and your own deals with the Gunsmith, Doctor, Gambler and the rest. The party moves on once everyone is done.",
+                "Each player keeps their own Silver, pouch, health, upgrades and Artifacts.",
+                "A King who falls is out for the rest of that fight, but comes back at half health if the party wins. If every King falls, the party goes back to its last Rest Site together.",
+                "Deadman Walking, Dangerous Payload and the Haunted Mansion stretch to fit the bigger boards.",
+            },
+        },
         {
             Version = "0.6.6",
             Date = "Nov 29",

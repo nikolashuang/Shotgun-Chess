@@ -28,6 +28,9 @@
         },
         "CrateRemote": {
           "$className": "RemoteEvent"
+        },
+        "PartyRemote": {
+          "$className": "RemoteEvent"
         }
       }
     },

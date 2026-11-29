@@ -13,9 +13,17 @@ local function GetKey(column, row)
     return column .. "," .. row
 end
 
+-- Where the ambushed King stands: KING_TILE on the 10x10 board, the same middle spot on a bigger co-op board
+function EncounterRules.GetAmbushTile()
+    local tile = ExpeditionConfig.Mystery.Ambush.KING_TILE
+    local extra = (BoardConfig.SIZE - BoardConfig.DEFAULT_SIZE) // 2
+
+    return tile[1] + extra, tile[2] + extra
+end
+
 -- Tiles RING_MIN to RING_MAX steps from the King (counting diagonals as one), nearest ring first, each ring shuffled
 local function GetAmbushTiles(ambush, random)
-    local king = ambush.KING_TILE
+    local king = {EncounterRules.GetAmbushTile()}
     local tiles = {}
 
     for distance = ambush.RING_MIN, ambush.RING_MAX do
@@ -85,12 +93,12 @@ function EncounterRules.Generate(points, kind, random, settings)
 
     -- Elites and Bosses always field the Queen on her own tile, paid from the budget; the Boss King is free
     if kind == "Elite" or kind == "Boss" then
-        Place("Queen", EnemyConfig.QUEEN_TILE[1], EnemyConfig.QUEEN_TILE[2])
+        Place("Queen", BoardConfig.Shift(EnemyConfig.QUEEN_TILE[1], EnemyConfig.QUEEN_TILE[2]))
         points -= Points.Queen
     end
 
     if kind == "Boss" then
-        Place("King", EnemyConfig.KING_TILE[1], EnemyConfig.KING_TILE[2])
+        Place("King", BoardConfig.Shift(EnemyConfig.KING_TILE[1], EnemyConfig.KING_TILE[2]))
     end
 
     -- Hold back a couple of pawns, spend most of the rest on the region's majors, then fill with pawns
@@ -131,7 +139,10 @@ function EncounterRules.Generate(points, kind, random, settings)
             end
         end
     else
-        for row = EnemyConfig.FIRST_ROW, BoardConfig.SIZE do
+        -- The same back rows on a bigger co-op board
+        local firstRow = EnemyConfig.FIRST_ROW + BoardConfig.SIZE - BoardConfig.DEFAULT_SIZE
+
+        for row = firstRow, BoardConfig.SIZE do
             for column = 1, BoardConfig.SIZE do
                 if not taken[GetKey(column, row)] then
                     table.insert(free, {column, row})
@@ -155,8 +166,10 @@ function EncounterRules.Generate(points, kind, random, settings)
     end
 
     -- In an ambush the pawns take the tiles above the King, where their forward attacks reach him
+    local _, ambushRow = EncounterRules.GetAmbushTile()
+
     local function IsAboveKing(candidate)
-        return ambush ~= nil and candidate[2] > ambush.KING_TILE[2]
+        return ambush ~= nil and candidate[2] > ambushRow
     end
 
     -- Bishops alternate square colors so neither color is safe from them

@@ -84,8 +84,7 @@ function AIBoard.GetControlledTiles(context, pieceType, team, column, row, ignor
 end
 
 -- What the player's next turn allows: energy comes in at the start of it, and each action is once per turn
-local function GetPlayerActions(match, king)
-    local side = match.Sides.White
+local function GetPlayerActions(side, king)
     local weapon = king.Shotgun
     local energy = math.min(side.Energy + EnergyConfig.ENERGY_PER_TURN, side.MaxEnergy)
 
@@ -110,8 +109,10 @@ local function GetPlayerActions(match, king)
     return actions
 end
 
+-- In co-op the AI plays against the weakest King still standing; the other Kings are targets like any white piece
 function AIBoard.BuildContext(match)
-    local king = match.King
+    local focus = match:GetFocusSide()
+    local king = focus.King
 
     local context = {
         Match = match,
@@ -120,8 +121,8 @@ function AIBoard.BuildContext(match)
         PlayerHealth = king.Health,
         PlayerMaxHealth = king.MaxHealth,
         PlayerWeapon = king.Shotgun,
-        PlayerDamageBonus = (king.DamageBonus or 0) + (match.Sides.White.NextShotBonus or 0),
-        PlayerActions = GetPlayerActions(match, king),
+        PlayerDamageBonus = (king.DamageBonus or 0) + (focus.NextShotBonus or 0),
+        PlayerActions = GetPlayerActions(focus, king),
         KingWeapon = ShotgunRules.GetWeapon(ShotgunConfig.ENEMY_KING),
         EnemyKing = nil,
 
@@ -164,7 +165,7 @@ function AIBoard.BuildContext(match)
         end
     end
     -- The Stealth Cloth hides the King: nothing can aim at him this turn
-    if not match:IsKingHidden() then
+    if not match:IsKingHidden(king) then
         context.Targets[GetKey(king.Column, king.Row)] = context.PlayerKing
     end
     table.insert(context.Whites, context.PlayerKing)
@@ -172,6 +173,13 @@ function AIBoard.BuildContext(match)
     for _, piece in pairs(match.Pieces) do
         local key = GetKey(piece.Column, piece.Row)
         context.Occupied[key] = true
+
+        -- The focus King is already in as PlayerKing; a hidden co-op King can't be aimed at
+        if piece == king then continue end
+
+        if piece.Team == "White" and piece.Type == "King" and match:IsKingHidden(piece) then
+            continue
+        end
 
         if piece.Team == "White" then
             local target = {Piece = piece, Type = piece.Type, Column = piece.Column, Row = piece.Row}

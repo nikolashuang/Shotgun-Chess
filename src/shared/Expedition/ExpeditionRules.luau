@@ -126,9 +126,9 @@ function ExpeditionRules.GetClientRun(run)
     local copy = ExpeditionRules.CopyRun(run)
     copy.HasCheckpoint = run.Checkpoint ~= nil
 
-    local encounter = copy.Encounter
-    if encounter and encounter.Treasure then
-        encounter.Treasure = {Digs = encounter.Treasure.Digs}
+    -- The client never learns where the treasure is buried
+    if copy.Treasure then
+        copy.Treasure = {Node = copy.Treasure.Node, Digs = copy.Treasure.Digs}
     end
 
     return copy
@@ -192,11 +192,23 @@ function ExpeditionRules.IsBattle(nodeType)
 end
 
 -- Point budget for a battle of this kind at the run's current allocation
-function ExpeditionRules.GetPoints(run, nodeType)
-    if nodeType == "Elite" then return run.Points + EnemyConfig.ELITE_BONUS end
-    if nodeType == "Boss" then return run.Points + EnemyConfig.BOSS_BONUS end
+-- A co-op party's budgets are multiplied by its size (run.PartySize, nil when solo), rounded half up
+local function ScaleForParty(run, points)
+    local multiplier = ExpeditionConfig.Coop.BUDGET_MULTIPLIER[run.PartySize or 1] or 1
 
-    return run.Points
+    return math.floor(points * multiplier + 0.5)
+end
+
+-- The allocation Battles and encounter fights spend
+function ExpeditionRules.GetAllocation(run)
+    return ScaleForParty(run, run.Points)
+end
+
+function ExpeditionRules.GetPoints(run, nodeType)
+    if nodeType == "Elite" then return ScaleForParty(run, run.Points + EnemyConfig.ELITE_BONUS) end
+    if nodeType == "Boss" then return ScaleForParty(run, run.Points + EnemyConfig.BOSS_BONUS) end
+
+    return ExpeditionRules.GetAllocation(run)
 end
 
 -- Max health of an enemy piece in this Act, rounded up

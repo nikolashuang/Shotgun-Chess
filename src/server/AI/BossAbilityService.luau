@@ -28,10 +28,10 @@ local function GetAllies(match)
     return allies
 end
 
--- The player's king or a white piece on the tile
+-- A player's king or a white piece on the tile
 local function GetWhiteAt(match, column, row)
-    local king = match.King
-    if king:IsAlive() and king.Column == column and king.Row == row then return king end
+    local kingSide = match:GetWhiteKingAt(column, row)
+    if kingSide then return kingSide.King end
 
     local piece = match:GetPieceAt(column, row)
     return piece and piece.Team == "White" and piece or nil
@@ -368,7 +368,7 @@ function Classes.Hunter.Use(boss, kind, payload)
     if #targets == 0 then return false end
 
     for _, unit in ipairs(targets) do
-        match:StunPiece(unit, unit == match.King and strike.KingStunTurns or strike.StunTurns, "Bolas")
+        match:StunPiece(unit, match:GetKingSide(unit) and strike.KingStunTurns or strike.StunTurns, "Bolas")
     end
 
     return true
@@ -440,9 +440,11 @@ function Classes.Outlaw.GetHitBonus(boss, column, row)
     local target = GetWhiteAt(match, column, row)
     if not target then return 0 end
 
-    local king = match.King
+    for _, side in ipairs(match:GetStandingSides()) do
+        local king = side.King
 
-    if target ~= king and king:IsAlive() and BoardRules.GetDistance(column, row, king.Column, king.Row) <= 1 then return 0 end
+        if target ~= king and BoardRules.GetDistance(column, row, king.Column, king.Row) <= 1 then return 0 end
+    end
 
     for _, piece in pairs(match.Pieces) do
         if piece ~= target and piece.Team == "White" and BoardRules.GetDistance(column, row, piece.Column, piece.Row) <= 1 then
@@ -512,7 +514,7 @@ end
 function Classes.Outlaw.Prepare(boss)
     local match = boss.Match
     local king = boss.King
-    local player = match.King
+    local player = match:GetFocusSide().King
 
     local context = AIBoard.BuildContext(match)
     context.KingWeapon = BossAbilityService.GetKingWeapon(boss)

@@ -23,7 +23,7 @@ local CHEST_OUTLINE = Color3.fromHex("332A35")
 
 -- Sniper marks pulse over the tiles about to be shelled, each in the color of the sniper shooting it, which wears a
 -- ring of the same color
-local SNIPER_COLORS = {Color3.fromHex("FF6A2E"), Color3.fromHex("B87CFF")}
+local SNIPER_COLORS = {Color3.fromHex("FF6A2E"), Color3.fromHex("B87CFF"), Color3.fromHex("2EC4B6"), Color3.fromHex("FFD23F"), Color3.fromHex("FF5DA2")}
 local STUNNED_COLOR = Color3.fromHex("8A8290")
 local MARK_TRANSPARENCY = {0.15, 0.55}
 local MARK_PULSE = TweenInfo.new(0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
@@ -48,6 +48,8 @@ local markLayer = nil
 local darkLayer = nil
 local darkFrames = {}
 local kingColumn, kingRow = nil, nil
+-- Returns {column, row} for every other King that lights the dark (co-op teammates)
+local getLightSources = nil
 
 -- Regional Encounter boards: cliffs, walls, goals, chests, sniper marks and darkness
 local TerrainController = {}
@@ -182,10 +184,25 @@ end
 
 local function UpdateDarkness()
     local range = terrain.LightRange
+    local sources = {}
+
+    if kingColumn then
+        table.insert(sources, {kingColumn, kingRow})
+    end
+
+    if range and getLightSources then
+        for _, source in ipairs(getLightSources()) do
+            table.insert(sources, source)
+        end
+    end
 
     for key, frame in pairs(darkFrames) do
         local column, row = key // 100, key % 100
-        local distance = kingColumn and BoardRules.GetDistance(kingColumn, kingRow, column, row) or math.huge
+        local distance = math.huge
+
+        for _, source in ipairs(sources) do
+            distance = math.min(distance, BoardRules.GetDistance(source[1], source[2], column, row))
+        end
 
         -- The way out always glows, so the player knows where to head
         if not range or distance < range or tileKinds[key] == "Goal" then
@@ -251,10 +268,24 @@ function TerrainController.GetSummonable()
     return terrain.Summonable
 end
 
-function TerrainController.Init(boardFrame)
-    board = boardFrame
-    markLayer = NewLayer("Marks", MARK_Z)
-    darkLayer = NewLayer("Darkness", DARK_Z)
+function TerrainController.SetLightSources(getter)
+    getLightSources = getter
+end
+
+-- Another King moved: the dark follows him too
+function TerrainController.UpdateLight()
+    if terrain.LightRange then
+        UpdateDarkness()
+    end
+end
+
+-- The board changed size: the dark is laid out again over the new tiles
+function TerrainController.Resize()
+    for _, frame in pairs(darkFrames) do
+        frame:Destroy()
+    end
+
+    darkFrames = {}
 
     for column = 1, BoardConfig.SIZE do
         for row = 1, BoardConfig.SIZE do
@@ -264,6 +295,16 @@ function TerrainController.Init(boardFrame)
             darkFrames[GetKey(column, row)] = frame
         end
     end
+
+    UpdateDarkness()
+end
+
+function TerrainController.Init(boardFrame)
+    board = boardFrame
+    markLayer = NewLayer("Marks", MARK_Z)
+    darkLayer = NewLayer("Darkness", DARK_Z)
+
+    TerrainController.Resize()
 end
 
 return TerrainController

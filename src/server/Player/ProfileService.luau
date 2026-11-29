@@ -194,7 +194,9 @@ function ProfileService.Sync(player)
     ProfileRemote:FireClient(player, "Profile", {
         Shotguns = data.Shotguns,
         Classes = data.Classes,
-        Expedition = ExpeditionRules.GetClientRun(data.Expedition),
+        -- A co-op party's run shows in place of the player's own while it's under way (it's never saved)
+        Expedition = ExpeditionRules.GetClientRun(profile.PartyRun or data.Expedition),
+        InParty = profile.PartyRun ~= nil,
         Settings = data.Settings,
         Keybinds = data.Keybinds,
         Skins = data.Skins,

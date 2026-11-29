@@ -76,9 +76,8 @@ function MatchClass.new(player, shotgunName, className, enemies, aiRating)
     -- "Victory", "Failed" or nil in place of the usual win check, and GetTerrain() for the client's board
     self.Rules = nil
 
-    -- Expedition Artifacts the player holds (name -> true), and what they did this fight for the run to keep
-    self.Artifacts = {}
-    self.ArtifactLog = {GuardianReady = false, GuardianUsed = false, TotemUsed = false, GluttonKills = 0}
+    -- Board size; shared rules read it from BoardConfig, so the match sets it there whenever it runs (UseBoard)
+    self.Size = BoardConfig.DEFAULT_SIZE
 
     -- Black pieces that died this battle, for Necromancers to raise: {Type, Column, Row, MaxHealth, DamageBonus}
     self.Fallen = {}
@@ -108,6 +107,8 @@ function MatchClass.new(player, shotgunName, className, enemies, aiRating)
 
     self.isDuel = false
     self.isTeamDuel = false
+    -- Co-op Expedition: several White players against the AI, every King a board piece
+    self.isCoop = false
     self.isActive = true
 
     local side = self:AddSide(player, "White", BoardConfig.KING_START_COLUMN, BoardConfig.KING_START_ROW, shotgunName, className)
@@ -156,13 +157,91 @@ function MatchClass.newTeamDuel(whites, blacks)
     return self
 end
 
--- Duel kings are board pieces too, so shots, commands and traps can reach them
-function MatchClass:AddDuelKing(side)
-    side.Clock = DuelConfig.CLOCK
+-- Co-op Expedition: members is a list of {Player, Shotgun, Class}, the first being the White side
+-- The team acts together and the enemy turn starts once every King still standing has ended his turn
+-- A King that falls is out for the rest of the fight
+function MatchClass.newCoop(members, enemies, aiRating, size)
+    local first = members[1]
+    local self = MatchClass.new(first.Player, first.Shotgun, first.Class, enemies, aiRating)
 
+    self.isCoop = true
+    self.Size = size
+
+    for i = 2, #members do
+        local member = members[i]
+        self:AddSide(member.Player, "White", BoardConfig.KING_START_COLUMN, BoardConfig.KING_START_ROW, member.Shotgun, member.Class, "White" .. i)
+    end
+
+    for _, side in pairs(self.Sides) do
+        self:AddKingPiece(side)
+    end
+
+    return self
+end
+
+-- Kings that are board pieces (duels, co-op) can be reached by shots, commands and traps like any piece
+function MatchClass:AddKingPiece(side)
     side.King.Id = self.NextPieceId
     self.NextPieceId += 1
     self.Pieces[side.King.Id] = side.King
+end
+
+function MatchClass:AddDuelKing(side)
+    side.Clock = DuelConfig.CLOCK
+    self:AddKingPiece(side)
+end
+
+-- Shared board rules read BoardConfig.SIZE, so the match sets its own size before anything it runs
+function MatchClass:UseBoard()
+    BoardConfig.SIZE = self.Size
+end
+
+-- The White side whose King stands on the tile, if he's still in the fight
+function MatchClass:GetWhiteKingAt(column, row)
+    for _, side in ipairs(self:GetTeamSides("White")) do
+        local king = side.King
+
+        if not side.isOut and king:IsAlive() and king.Column == column and king.Row == row then return side end
+    end
+
+    return nil
+end
+
+-- White sides still in the fight
+function MatchClass:GetStandingSides()
+    local sides = {}
+
+    for _, side in ipairs(self:GetTeamSides("White")) do
+        if not side.isOut and side.King:IsAlive() then
+            table.insert(sides, side)
+        end
+    end
+
+    return sides
+end
+
+-- The King the enemy AI plays against: the weakest one still standing (the only one outside co-op)
+function MatchClass:GetFocusSide()
+    if not self.isCoop then return self.Sides.White end
+
+    local focus = nil
+
+    for _, side in ipairs(self:GetStandingSides()) do
+        if not focus or side.King.Health < focus.King.Health then
+            focus = side
+        end
+    end
+
+    return focus or self.Sides.White
+end
+
+-- Whether any White King's ability (Hunter traps) stops an enemy piece on its way
+function MatchClass:InterceptWhite(piece, column, row)
+    for _, side in ipairs(self:GetTeamSides("White")) do
+        if self:CallAbility(side, "InterceptPath", piece, column, row) then return true end
+    end
+
+    return false
 end
 
 -- key defaults to the team; the second player on a 2v2 team gets its own key
@@ -317,7 +396,7 @@ function MatchClass:GetTurnState(side)
         HasMoved = side.HasMoved,
         UsedActions = side.UsedActions,
         MoveCost = self:GetMoveCost(side),
-        CommandTilesPerEnergy = self:GetCommandTilesPerEnergy(),
+        CommandTilesPerEnergy = self:GetCommandTilesPerEnergy(side),
         ShotgunTuning = side.King.Tuning,
         Class = side.ClassName,
         Shotgun = side.King.ShotgunName,
@@ -332,8 +411,10 @@ function MatchClass:GetTurnState(side)
         KingStunned = side.King:IsStunned(),
         NextShotBonus = side.NextShotBonus,
         DamageBonus = side.King.DamageBonus,
-        SummonDamageBonus = self.SummonBonus and self.SummonBonus.Damage or 0,
-        SummonHealthBonus = self.SummonBonus and self.SummonBonus.Health or 0,
+        SummonDamageBonus = side.SummonBonus and side.SummonBonus.Damage or 0,
+        SummonHealthBonus = side.SummonBonus and side.SummonBonus.Health or 0,
+        BoardSize = self.Size,
+        Coop = self.isCoop,
         Ability = self:CallAbility(side, "GetState"),
         Clock = self:GetClock(side),
         EnemyClock = self:GetRivalClock(side),
@@ -370,6 +451,7 @@ end
 
 -- countdown (seconds) shows the board first and only starts the turns and clocks once it runs out
 function MatchClass:Start(countdown)
+    self:UseBoard()
     self:Setup()
 
     if not countdown then
@@ -389,6 +471,7 @@ function MatchClass:Start(countdown)
         end
 
         if not self.isActive then return end
+        self:UseBoard()
 
         self.CountdownLeft = nil
         self.Phase = "PlayerTurn"
@@ -397,7 +480,7 @@ function MatchClass:Start(countdown)
 end
 
 function MatchClass:Setup()
-    self:SendAll("MatchStarted")
+    self:SendAll("MatchStarted", self.Size)
 
     for _, side in pairs(self.Sides) do
         local king = side.King
@@ -483,6 +566,18 @@ end
 function MatchClass:Leave(player)
     local side = self:GetSide(player)
 
+    -- A co-op player leaving mid-fight falls like a dead King; the rest fight on
+    if self.isCoop and self.isActive and side then
+        self:UseBoard()
+        side.isDisconnected = true
+        side.King.Health = 0
+        self:KnockOut(side)
+
+        if self:CheckDefeat() then return end
+        self:CheckCoopTurnDone()
+        return
+    end
+
     if self.isTeamDuel and self.isActive and side then
         self:Disconnect(side)
         return
@@ -526,7 +621,8 @@ function MatchClass:KnockOut(side)
         self:SendOthers(side, "PieceDamaged", king.Id, 0)
     end
 
-    local teammate = self:GetTeammate(side)
+    -- 2v2: the out player's summons go to their teammate (co-op summons of a fallen King just stay where they are)
+    local teammate = not self.isCoop and self:GetTeammate(side)
     if teammate then
         teammate:Send("TeammatePiecesFreed")
     end
@@ -575,7 +671,8 @@ end
 
 -- Walls count as occupied, so nothing can stand on or slide through them
 function MatchClass:IsOccupied(column, row)
-    if self.King.Column == column and self.King.Row == row then return true end
+    -- The campaign King isn't one of the pieces; duel and co-op Kings are
+    if not self.King.Id and self.King.Column == column and self.King.Row == row then return true end
     if self:IsWall(column, row) then return true end
 
     return self:GetPieceAt(column, row) ~= nil
@@ -601,9 +698,9 @@ function MatchClass:AddPiece(pieceType, team, column, row, health, owner, classN
     end
 
     -- Summoned pieces carry the run's summon upgrades
-    if owner and self.SummonBonus then
-        piece.MaxHealth += self.SummonBonus.Health
-        piece.DamageBonus += self.SummonBonus.Damage
+    if owner and owner.SummonBonus then
+        piece.MaxHealth += owner.SummonBonus.Health
+        piece.DamageBonus += owner.SummonBonus.Damage
     end
 
     piece.Health = health or piece.MaxHealth
@@ -739,7 +836,7 @@ end
 function MatchClass:SpendEnergy(side, cost, action)
     side.Energy -= cost
 
-    if not self:IsRepeatable(action) then
+    if not self:IsRepeatable(action, side) then
         side.UsedActions[action] = true
     end
 end
@@ -747,7 +844,7 @@ end
 -- Smoke belongs to the side being attacked; AI attacks (no attacker) are against White
 -- Chance any attack (shot pellet, knife swing or piece attack) lands on the tile; lower inside the Bandit's smoke
 function MatchClass:GetHitChance(column, row, attacker)
-    local defenders = attacker and self:GetOpponents(attacker) or {self.Sides.White}
+    local defenders = attacker and self:GetOpponents(attacker) or self:GetTeamSides("White")
     local chance = 1
 
     for _, defender in ipairs(defenders) do
@@ -814,7 +911,7 @@ function MatchClass:ClearEndedStuns()
     -- The campaign king isn't one of the pieces
     local king = self.King
 
-    if not self.isDuel and king.isStunShown and not king:IsStunned() then
+    if not king.Id and king.isStunShown and not king:IsStunned() then
         king.isStunShown = false
         self.Sides.White:Send("KingStunned", false)
     end
@@ -836,18 +933,23 @@ end
 
 --ARTIFACTS--
 
+-- Artifacts belong to a side: each co-op player has his own. Outside co-op it's the White side
 -- names is the run's Artifact list; state carries what the run remembers between fights
-function MatchClass:SetArtifacts(names, state)
+function MatchClass:SetArtifacts(names, state, side)
+    side = side or self.Sides.White
+
     for _, name in ipairs(names) do
-        self.Artifacts[name] = true
+        side.Artifacts[name] = true
     end
 
-    self.ArtifactLog.GuardianReady = state.GuardianReady
-    self.ArtifactLog.GluttonKills = state.GluttonKills
+    side.ArtifactLog.GuardianReady = state.GuardianReady
+    side.ArtifactLog.GluttonKills = state.GluttonKills
 end
 
-function MatchClass:HasArtifact(name)
-    return self.Artifacts[name] == true
+function MatchClass:HasArtifact(name, side)
+    side = side or self.Sides.White
+
+    return side ~= nil and side.Artifacts[name] == true
 end
 
 -- Shows the Artifact's name over the board when it does something
@@ -856,56 +958,56 @@ function MatchClass:ShowArtifact(name)
 end
 
 -- Artifacts that change the King and his shotgun, once the run's health and upgrades are on him
-function MatchClass:ApplyKingArtifacts()
-    local king = self.King
+function MatchClass:ApplyKingArtifacts(side)
+    side = side or self.Sides.White
+    local king = side.King
 
-    if self:HasArtifact("Bandolier") then
+    if self:HasArtifact("Bandolier", side) then
         king:SetAmmoBonus(king.AmmoBonus + ArtifactPool.Bandolier.AMMO)
     end
 
-    if self:HasArtifact("HandcraftedScope") then
+    if self:HasArtifact("HandcraftedScope", side) then
         local scope = ArtifactPool.HandcraftedScope
         king:SetTuning({Range = scope.RANGE, Arc = scope.ARC_DEGREES})
     end
 
-    if self:HasArtifact("ShackledDoll") then
+    if self:HasArtifact("ShackledDoll", side) then
         king.DamageBonus += ArtifactPool.ShackledDoll.DAMAGE
     end
 
     -- Shots and summons are the player's damage sources; both show the extra point in their previews
-    if self:HasArtifact("DoubleEdgedDoll") then
+    if self:HasArtifact("DoubleEdgedDoll", side) then
         local dealt = ArtifactPool.DoubleEdgedDoll.DEALT
         king.DamageBonus += dealt
 
-        if self.SummonBonus then
-            self.SummonBonus.Damage += dealt
+        if side.SummonBonus then
+            side.SummonBonus.Damage += dealt
         end
     end
 
-    if self:HasArtifact("MagicEmblem") then
+    if self:HasArtifact("MagicEmblem", side) then
         king.LastingShield = ArtifactPool.MagicEmblem.SHIELD
     end
 
-    if self:HasArtifact("GluttonousDoll") then
+    if self:HasArtifact("GluttonousDoll", side) then
         king.HealingScale = ArtifactPool.GluttonousDoll.HEALING
     end
 end
 
 -- The first turn's Artifacts, once its energy is in
 function MatchClass:ApplyStartArtifacts()
-    local side = self.Sides.White
-    if not side then return end
+    for _, side in ipairs(self:GetTeamSides("White")) do
+        if self:HasArtifact("EnchantedBead", side) then
+            side:AddEnergy(ArtifactPool.EnchantedBead.ENERGY)
+        end
 
-    if self:HasArtifact("EnchantedBead") then
-        side:AddEnergy(ArtifactPool.EnchantedBead.ENERGY)
-    end
+        if self:HasArtifact("WornCleats", side) then
+            side.FreeMoves = 1
+        end
 
-    if self:HasArtifact("WornCleats") then
-        side.FreeMoves = 1
-    end
-
-    if (side.King.LastingShield or 0) > 0 then
-        self:SendShield(side.King)
+        if (side.King.LastingShield or 0) > 0 then
+            self:SendShield(side.King)
+        end
     end
 end
 
@@ -919,35 +1021,35 @@ function MatchClass:ApplyTurnArtifacts(side)
     end
 
     local watch = ArtifactPool.PristinePocketWatch
-    if self:HasArtifact("PristinePocketWatch") and side.TurnsTaken % watch.EVERY == 0 then
+    if self:HasArtifact("PristinePocketWatch", side) and side.TurnsTaken % watch.EVERY == 0 then
         side:AddEnergy(watch.ENERGY)
         self:ShowArtifact("PristinePocketWatch")
     end
 
     -- The Stealth Cloth wears off once the King's next turn starts
     local king = side.King
-    if king.HiddenTurn and not self:IsKingHidden() then
+    if king.HiddenTurn and not self:IsKingHidden(king) then
         king.HiddenTurn = nil
         side:Send("KingHidden", false)
     end
 end
 
-function MatchClass:IsRepeatable(action)
+function MatchClass:IsRepeatable(action, side)
     local artifact = REPEAT_ARTIFACTS[action]
 
-    return artifact ~= nil and self:HasArtifact(artifact)
+    return artifact ~= nil and self:HasArtifact(artifact, side)
 end
 
 -- Worn Cleats make the first move free; the Shackled Doll makes every other one dearer
 function MatchClass:GetMoveCost(side)
     if (side.FreeMoves or 0) > 0 then return 0 end
-    if self:HasArtifact("ShackledDoll") then return ArtifactPool.ShackledDoll.MOVE_COST end
+    if self:HasArtifact("ShackledDoll", side) then return ArtifactPool.ShackledDoll.MOVE_COST end
 
     return ActionCost.Move
 end
 
-function MatchClass:GetMaxMoves()
-    return self:HasArtifact("WingedBoots") and ArtifactPool.WingedBoots.MOVES or 1
+function MatchClass:GetMaxMoves(side)
+    return self:HasArtifact("WingedBoots", side) and ArtifactPool.WingedBoots.MOVES or 1
 end
 
 -- The move is used up once the King has taken all his steps for the turn
@@ -959,25 +1061,25 @@ function MatchClass:SpendMove(side, cost)
         side.FreeMoves -= 1
     end
 
-    if side.MovesMade >= self:GetMaxMoves() then
+    if side.MovesMade >= self:GetMaxMoves(side) then
         side.HasMoved = true
         side.UsedActions.Move = true
     end
 end
 
-function MatchClass:GetCommandTilesPerEnergy()
-    if self:HasArtifact("BellowingTrumpet") then return ArtifactPool.BellowingTrumpet.TILES_PER_ENERGY end
+function MatchClass:GetCommandTilesPerEnergy(side)
+    if self:HasArtifact("BellowingTrumpet", side) then return ArtifactPool.BellowingTrumpet.TILES_PER_ENERGY end
 
     return CombatConfig.COMMAND_TILES_PER_ENERGY
 end
 
 -- The Guardian Token and Totem step in when a hit would kill the King; returns the damage he still takes
-function MatchClass:SaveKing(amount)
-    local king = self.King
-    local log = self.ArtifactLog
+function MatchClass:SaveKing(side, amount)
+    local king = side.King
+    local log = side.ArtifactLog
     if amount < king.Health then return amount end
 
-    if self:HasArtifact("GuardianToken") and log.GuardianReady then
+    if self:HasArtifact("GuardianToken", side) and log.GuardianReady then
         log.GuardianReady = false
         log.GuardianUsed = true
         king.LastingShield = (king.LastingShield or 0) + ArtifactPool.GuardianToken.SHIELD
@@ -987,12 +1089,12 @@ function MatchClass:SaveKing(amount)
         if amount < king.Health then return amount end
     end
 
-    if self:HasArtifact("GuardianTotem") and not log.TotemUsed then
+    if self:HasArtifact("GuardianTotem", side) and not log.TotemUsed then
         local totem = ArtifactPool.GuardianTotem
 
         log.TotemUsed = true
         king.Health = math.max(math.ceil(king.MaxHealth * totem.HEALTH_SHARE), 1)
-        self.Sides.White.BonusEnergy += totem.ENERGY
+        side.BonusEnergy += totem.ENERGY
         self:ShowArtifact("GuardianTotem")
 
         return 0
@@ -1001,17 +1103,17 @@ function MatchClass:SaveKing(amount)
     return amount
 end
 
--- Minsky's Straw Doll: a hit is split between the King and his summons, at least MIN_SHARE each. The one hit always
--- takes a share and the rest land on random allies; the Fallen Knight fights on his own, so he's left out
-function MatchClass:ShareDamage(target, amount)
+-- Minsky's Straw Doll: a hit is split between the side's King and his summons, at least MIN_SHARE each. The one hit
+-- always takes a share and the rest land on random allies; the Fallen Knight fights on his own, so he's left out
+function MatchClass:ShareDamage(side, target, amount)
     local others = {}
 
-    if target ~= self.King then
-        table.insert(others, self.King)
+    if target ~= side.King and side.King:IsAlive() then
+        table.insert(others, side.King)
     end
 
     for _, piece in pairs(self.Pieces) do
-        if piece.Team == "White" and piece.Owner and piece ~= target then
+        if piece.Team == "White" and piece.Owner == side and piece ~= target then
             table.insert(others, piece)
         end
     end
@@ -1037,15 +1139,15 @@ end
 function MatchClass:OnPlayerKill(attacker, piece, isKingHit)
     if attacker.Team ~= "White" then return end
 
-    if isKingHit and self:HasArtifact("StealthCloth") then
+    if isKingHit and self:HasArtifact("StealthCloth", attacker) then
         attacker.King.HiddenTurn = self.Turn
         attacker:Send("KingHidden", true)
     end
 
-    if piece.isRaised or not self:HasArtifact("GluttonousDoll") then return end
+    if piece.isRaised or not self:HasArtifact("GluttonousDoll", attacker) then return end
 
     local doll = ArtifactPool.GluttonousDoll
-    local log = self.ArtifactLog
+    local log = attacker.ArtifactLog
     log.GluttonKills += 1
 
     if log.GluttonKills < doll.KILLS then return end
@@ -1055,14 +1157,17 @@ function MatchClass:OnPlayerKill(attacker, piece, isKingHit)
     attacker.King.Health += doll.HEALTH
 end
 
-function MatchClass:IsKingHidden()
-    return self.King.HiddenTurn ~= nil and self.King.HiddenTurn == self.Turn
+-- king defaults to the White side's
+function MatchClass:IsKingHidden(king)
+    king = king or self.King
+
+    return king.HiddenTurn ~= nil and king.HiddenTurn == self.Turn
 end
 
 -- Badge of Honor: the player's Pawn reaching the last row waits for them to pick what it becomes
 function MatchClass:CheckPromotion(side, piece)
     if piece.Type ~= "Pawn" or piece.Team ~= "White" then return end
-    if not self:HasArtifact("BadgeOfHonor") then return end
+    if not self:HasArtifact("BadgeOfHonor", side) then return end
     if piece.Row ~= BoardConfig.SIZE or not self.Pieces[piece.Id] then return end
 
     piece.isPromoting = true
@@ -1078,7 +1183,7 @@ function MatchClass:Promote(side, pieceId, pieceType)
 
     piece.isPromoting = nil
     piece.Type = pieceType
-    piece.MaxHealth = PieceConfig.Health[pieceType] + (self.SummonBonus and self.SummonBonus.Health or 0)
+    piece.MaxHealth = PieceConfig.Health[pieceType] + (side.SummonBonus and side.SummonBonus.Health or 0)
     piece.Health = piece.MaxHealth
 
     self:SendAll("PiecePromoted", piece.Id, pieceType, piece.Health, piece.MaxHealth, piece:GetDamage())
@@ -1138,10 +1243,34 @@ function MatchClass:End(result)
     end
 end
 
+-- Co-op: a fallen King is out for the rest of the fight, and the fight is lost once every King has fallen
 function MatchClass:CheckDefeat()
-    if self.King:IsAlive() then return false end
+    if self.isCoop then
+        for _, side in ipairs(self:GetTeamSides("White")) do
+            if not side.isOut and not side.King:IsAlive() then
+                self:KnockOut(side)
+            end
+        end
+
+        if self:HasStandingKing() then return false end
+    elseif self.King:IsAlive() then
+        return false
+    end
 
     self:End("Defeat")
+
+    return true
+end
+
+-- Co-op: the enemies move once every King still standing has ended his turn (or is losing it to a stun)
+function MatchClass:CheckCoopTurnDone()
+    if not self.isCoop or not self.isActive or self.Phase ~= "PlayerTurn" then return false end
+
+    for _, side in ipairs(self:GetTeamSides("White")) do
+        if self:IsSideTurn(side) or side.isSkipping then return false end
+    end
+
+    self:StartEnemyTurn()
 
     return true
 end
@@ -1193,6 +1322,7 @@ function MatchClass:FinishEvent()
     -- A boss Hunter's trap can finish the player's king on their own turn
     if not self.isDuel and self:CheckDefeat() then return end
     if self:CheckTeamTurnDone() then return end
+    if self:CheckCoopTurnDone() then return end
 
     -- A King that walks into a trap loses the rest of this turn (and the next one, see EndTeamTurn)
     for _, side in ipairs(self:GetTeamSides(self.ActiveTeam)) do
@@ -1222,8 +1352,17 @@ function MatchClass:CheckStunSkip(side)
         if not self.isActive then return end
         if self.Turn ~= turn then return end
 
+        self:UseBoard()
+
         if self.isDuel then
             self:EndDuelTurn(side)
+        elseif self.isCoop then
+            side.isSkipping = false
+            side.hasEndedTurn = true
+
+            if not self:CheckCoopTurnDone() then
+                self:SendTurnState()
+            end
         else
             side.isSkipping = false
             self:StartEnemyTurn()
@@ -1254,11 +1393,11 @@ function MatchClass:Move(side, column, row)
         end
 
         if not PieceRules.IsValidMove(moveType, side.Team, king.Column, king.Row, column, row, IsBlocked) then return end
-        if self.Rules and self.Rules.CanKingEnter and not self.Rules:CanKingEnter(self, column, row) then return end
+        if self.Rules and self.Rules.CanKingEnter and not self.Rules:CanKingEnter(self, column, row, side) then return end
 
         king:SetTile(column, row)
     else
-        if self.Rules and self.Rules.CanKingEnter and not self.Rules:CanKingEnter(self, column, row) then return end
+        if self.Rules and self.Rules.CanKingEnter and not self.Rules:CanKingEnter(self, column, row, side) then return end
         if not king:MoveTo(column, row) then return end
     end
 
@@ -1271,7 +1410,7 @@ function MatchClass:Move(side, column, row)
     self:OnUnitMoved(king)
 
     if self.Rules and self.Rules.OnKingMoved then
-        self.Rules:OnKingMoved(self)
+        self.Rules:OnKingMoved(self, side)
     end
 
     self:FinishEvent()
@@ -1486,7 +1625,7 @@ function MatchClass:Command(side, pieceId, column, row)
         return self:IsOccupied(blockColumn, blockRow)
     end
 
-    local cost = BoardRules.GetCommandCost(piece.Column, piece.Row, column, row, self:GetCommandTilesPerEnergy())
+    local cost = BoardRules.GetCommandCost(piece.Column, piece.Row, column, row, self:GetCommandTilesPerEnergy(side))
 
     -- Commanding onto an enemy attacks it; like a chess capture, a kill moves the attacker onto the enemy's square,
     -- otherwise it stays on its own
@@ -1571,6 +1710,12 @@ function MatchClass:EndTurn(side)
 
     if self.isDuel then
         self:EndDuelTurn(side)
+    elseif self.isCoop then
+        side.hasEndedTurn = true
+
+        if not self:CheckCoopTurnDone() then
+            self:SendTurnState()
+        end
     else
         self:StartEnemyTurn()
     end
@@ -1696,9 +1841,12 @@ function MatchClass:StartEnemyTurn()
 
     -- The player's king shakes off a stun once per enemy turn, but not on the turn it was stunned (a trap stepped on
     -- during the player's turn costs the rest of that turn and the next)
-    local king = self.King
-    if king:IsStunned() and king.StunnedOnTurn ~= self.Turn then
-        king:TickStun()
+    for _, side in ipairs(self:GetStandingSides()) do
+        local king = side.King
+
+        if king:IsStunned() and king.StunnedOnTurn ~= self.Turn then
+            king:TickStun()
+        end
     end
 
     self:TickBleed("Black")
@@ -1725,6 +1873,7 @@ function MatchClass:StartEnemyTurn()
             if not self.isActive then return end
             if self.Turn ~= turn then return end
 
+            self:UseBoard()
             self:StartPlayerTurn()
         end)
         return
@@ -1744,6 +1893,7 @@ function MatchClass:StartEnemyTurn()
         if not self.isActive then return end
         if self.Turn ~= turn then return end
 
+        self:UseBoard()
         self:RunEnemyPlans(plans)
 
         for _, piece in pairs(self.Pieces) do
@@ -1764,6 +1914,7 @@ function MatchClass:StartEnemyTurn()
             if not self.isActive then return end
             if self.Turn ~= turn then return end
 
+            self:UseBoard()
             self:StartPlayerTurn()
         end)
     end)
@@ -1933,8 +2084,6 @@ end
 
 -- Every plan was made against the same board, so attacks resolve first and then everyone moves at once
 function MatchClass:RunEnemyPlans(plans)
-    local white = self.Sides.White
-
     if self.Boss then
         BossAbilityService.Use(self.Boss, plans.Boss, "Before")
     end
@@ -1953,7 +2102,7 @@ function MatchClass:RunEnemyPlans(plans)
         local piece = self.Pieces[plan.PieceId]
 
         if piece and plan.Type == "Move" and not self:IsOccupied(plan.Column, plan.Row)
-            and not self:CallAbility(white, "InterceptPath", piece, plan.Column, plan.Row) then
+            and not self:InterceptWhite(piece, plan.Column, plan.Row) then
             piece.Column = plan.Column
             piece.Row = plan.Row
 
@@ -1971,86 +2120,109 @@ function MatchClass:RunEnemyPlans(plans)
     self:ClearEndedStuns()
 end
 
--- Damages the player's king or a white piece on the tile; returns the health left, or nil if nothing was there
+-- Damages a White King or a white piece on the tile; returns the health left and the piece's Id (nil for a campaign
+-- King, who isn't one of the pieces), or nil if nothing was there. Co-op Kings are pieces, so everyone is shown the
+-- hit here; their own player sees it through the King's own events
 function MatchClass:DamageWhiteTile(column, row, amount)
-    local king = self.King
-    local target = nil
+    local kingSide = self:GetWhiteKingAt(column, row)
+    local target = kingSide and kingSide.King
 
-    if king.Column == column and king.Row == row then
-        target = king
-    else
+    if not target then
         target = self:GetPieceAt(column, row)
         if not target or target.Team ~= "White" then return nil end
     end
 
-    if self:HasArtifact("StrawDoll") then
-        self:ShareDamage(target, amount)
+    -- The Straw Doll belongs to the King hit, or the player who summoned the piece
+    local owner = kingSide or target.Owner or self.Sides.White
+
+    if self:HasArtifact("StrawDoll", owner) then
+        self:ShareDamage(owner, target, amount)
     else
         self:HurtWhite(target, amount)
     end
 
-    if target == king then return king.Health, nil end
+    if kingSide and target.Id then
+        self:ShowDamage(target)
+    end
 
     return target.Health, target.Id
 end
 
+-- The side whose King the unit is, if it's a King
+function MatchClass:GetKingSide(unit)
+    for _, side in ipairs(self:GetTeamSides("White")) do
+        if side.King == unit then return side end
+    end
+
+    return nil
+end
+
 function MatchClass:HurtWhite(unit, amount)
-    if unit == self.King then
-        self:HurtKing(amount)
+    local side = self:GetKingSide(unit)
+
+    if side then
+        self:HurtKing(side, amount)
     else
         self:DamagePiece(unit, amount)
     end
 end
 
--- Every enemy hit on the player's King goes through here, so the Expedition's Artifacts can step in
-function MatchClass:HurtKing(amount)
-    if amount > 0 and self:HasArtifact("DoubleEdgedDoll") then
+-- Every enemy hit on a player's King goes through here, so the Expedition's Artifacts can step in
+function MatchClass:HurtKing(side, amount)
+    local king = side.King
+
+    if amount > 0 and self:HasArtifact("DoubleEdgedDoll", side) then
         amount += ArtifactPool.DoubleEdgedDoll.TAKEN
     end
 
-    amount = self:AbsorbShield(self.King, amount)
-    amount = self:SaveKing(amount)
+    amount = self:AbsorbShield(king, amount)
+    amount = self:SaveKing(side, amount)
 
-    self.King:TakeDamage(amount)
+    king:TakeDamage(amount)
+end
+
+function MatchClass:HasStandingKing()
+    return #self:GetStandingSides() > 0
 end
 
 function MatchClass:EnemyAttack(piece, column, row)
-    if not self.King:IsAlive() then return end
+    if not self:HasStandingKing() then return end
+
+    local kingSide = self:GetWhiteKingAt(column, row)
+
     -- The Stealth Cloth hides the King from attacks
-    if self:IsKingHidden() and self.King.Column == column and self.King.Row == row then return end
-    if self:CallAbility(self.Sides.White, "InterceptPath", piece, column, row) then return end
+    if kingSide and self:IsKingHidden(kingSide.King) then return end
+    if self:InterceptWhite(piece, column, row) then return end
+
+    local target = kingSide and kingSide.King or self:GetPieceAt(column, row)
+    if not target or target.Team ~= "White" then return end
 
     -- Attacks into smoke can miss: the piece lunges but nothing is hurt
     if not self:RollHit(column, row) then
-        if self.King.Column == column and self.King.Row == row then
-            self:SendAll("KingAttacked", piece.Id, self.King.Health)
-        else
-            local target = self:GetPieceAt(column, row)
-            if target and target.Team == "White" then
-                self:SendAll("PieceAttacked", piece.Id, target.Id, target.Health, false)
-            end
-        end
+        self:SendAttack(piece, target, false)
         return
     end
 
     local damage = piece:GetDamage() + BossAbilityService.GetDamageBonus(self.Boss)
-    local health, targetId = self:DamageWhiteTile(column, row, damage)
-    if not health then return end
 
-    if not targetId then
-        self:SendAll("KingAttacked", piece.Id, health)
-        return
+    -- Hurt here rather than through DamageWhiteTile, so the hit is shown once, with the lunge
+    local owner = kingSide or target.Owner or self.Sides.White
+
+    if self:HasArtifact("StrawDoll", owner) then
+        self:ShareDamage(owner, target, damage)
+    else
+        self:HurtWhite(target, damage)
     end
 
-    -- Killing a summoned piece captures its square, like the player's own captures
-    local isCapture = health <= 0
+    -- Killing a summoned piece captures its square, like the player's own captures; Kings are never captured
+    local isCapture = not kingSide and target.Health <= 0
 
     if isCapture then
         piece.Column = column
         piece.Row = row
     end
 
-    self:SendAll("PieceAttacked", piece.Id, targetId, health, isCapture)
+    self:SendAttack(piece, target, isCapture)
 
     if isCapture then
         self:OnUnitMoved(piece)
@@ -2095,13 +2267,14 @@ function MatchClass:TryPromote(piece)
 end
 
 function MatchClass:EnemyShoot(piece, aimX, aimY)
-    if not self.King:IsAlive() then return end
+    if not self:HasStandingKing() then return end
 
     local weapon = BossAbilityService.GetKingWeapon(self.Boss)
     local originX, originY = ShotgunRules.GetKingOrigin(piece.Column, piece.Row)
 
     local function IsWhiteTile(column, row)
-        if self.King.Column == column and self.King.Row == row then return not self:IsKingHidden() end
+        local kingSide = self:GetWhiteKingAt(column, row)
+        if kingSide then return not self:IsKingHidden(kingSide.King) end
 
         local target = self:GetPieceAt(column, row)
         return target ~= nil and target.Team == "White"
@@ -2147,26 +2320,42 @@ function MatchClass:TickBleed(team)
     end
 end
 
+-- Every King still standing starts his turn together (co-op has several)
 function MatchClass:StartPlayerTurn()
-    local white = self.Sides.White
+    local whites = self:GetStandingSides()
 
-    self:CallAbility(white, "OnEnemyTurnEnd")
+    for _, white in ipairs(whites) do
+        self:CallAbility(white, "OnEnemyTurnEnd")
+    end
 
     self.Phase = "PlayerTurn"
     self.Turn += 1
-    white.HasMoved = false
-    white.MovesMade = 0
-    white.UsedActions = {}
-    white.isSkipping = false
 
-    self:CallAbility(white, "OnPlayerTurnStart")
+    for _, white in ipairs(whites) do
+        white.HasMoved = false
+        white.MovesMade = 0
+        white.UsedActions = {}
+        white.isSkipping = false
+        white.hasEndedTurn = false
 
-    white:GainEnergy()
-    self:ApplyTurnArtifacts(white)
+        self:CallAbility(white, "OnPlayerTurnStart")
+
+        white:GainEnergy()
+        self:ApplyTurnArtifacts(white)
+    end
+
     self:TickBleed("White")
 
     -- A king stunned by a boss Hunter's trap or bolas loses this turn
-    if self:CheckStunSkip(white) then return end
+    local isSkipping = false
+
+    for _, white in ipairs(whites) do
+        if self:CheckStunSkip(white) then
+            isSkipping = true
+        end
+    end
+
+    if isSkipping and not self.isCoop then return end
 
     self:SendTurnState()
 end

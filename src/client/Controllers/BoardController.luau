@@ -10,6 +10,7 @@ local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local CombatConfig = require(ReplicatedStorage.Shared.Combat.CombatConfig)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local PieceRigClass = require(script.Parent.Parent.UI.PieceRigClass)
+local BoardGridController = require(script.Parent.BoardGridController)
 local PieceController = require(script.Parent.PieceController)
 local AbilityController = require(script.Parent.AbilityController)
 local BoardEffectsController = require(script.Parent.BoardEffectsController)
@@ -1020,6 +1021,7 @@ function BoardController.Init(actionPanelController)
     ShotgunController.Init(board, GetKingTile, IsEnemyTile)
     ShotgunController.OnPreviewChanged = OnShotPreviewChanged
     BoardEffectsController.Init(board, GetKingTile)
+    BoardGridController.Init(board, BindTile)
     BoardSkinController.Init(board)
 
     AbilityController.Init({
@@ -1053,6 +1055,19 @@ function BoardController.Init(actionPanelController)
 
     TerrainController.Init(board)
 
+    -- Co-op Expeditions light the haunted dark around every King on the team, not just the player's own
+    TerrainController.SetLightSources(function()
+        local sources = {}
+
+        for _, piece in ipairs(PieceController.GetTeamPieces("White")) do
+            if piece.Type == "King" then
+                table.insert(sources, {piece.Rig.Column, piece.Rig.Row})
+            end
+        end
+
+        return sources
+    end)
+
     BoardRemote.OnClientEvent:Connect(function(action, ...)
         if action == "MatchStarted" then
             teammatePieces = {}
@@ -1060,6 +1075,17 @@ function BoardController.Init(actionPanelController)
             BoardEffectsController.Clear()
             TerrainController.Clear()
             SummonPanelController.SetAllowed(nil)
+
+            -- Co-op Expeditions play on a bigger board; the King is rebuilt for the new tile size
+            if BoardGridController.SetSize((...) or BoardConfig.DEFAULT_SIZE) then
+                BoardSkinController.Paint(board, Players.LocalPlayer:GetAttribute("BoardSkin"))
+                TerrainController.Resize()
+
+                if kingRig then
+                    kingRig:Destroy()
+                    kingRig = nil
+                end
+            end
 
             -- The king rig carries over between matches, so a stun from the last one comes off
             if kingRig then
@@ -1078,6 +1104,7 @@ function BoardController.Init(actionPanelController)
             BoardController.RefreshPreview()
         elseif action == "PieceMoved" then
             PieceController.Move(...)
+            TerrainController.UpdateLight()
             BoardController.RefreshPreview()
         elseif action == "PiecePromoted" then
             PieceController.Promote(...)

@@ -326,6 +326,25 @@ local ExpeditionConfig = {
 
     -- The Fallen Knight companion starts each battle this many columns right of the King
     COMPANION_OFFSET = 1,
+
+    --CO-OP--
+
+    -- Up to 4 players run an Expedition together from a Multiplayer lobby, fighting on one board with team turns
+    Coop = {
+        MAX_PLAYERS = 4,
+        -- The board grows by this many tiles each way for every player past the first (10, 12, 14, 16)
+        BOARD_GROWTH = 2,
+        -- Every enemy budget (start, growth, Elite and Boss) is multiplied by the party size's entry, rounded half up
+        BUDGET_MULTIPLIER = {1, 1.75, 2.5, 3.25},
+        -- A King who fell in a won fight comes back with this share of his max health, rounded up
+        REVIVE_HEALTH = 0.5,
+        -- The party votes on map nodes and on these Mysteries, which can end in a fight (fight or walk away); every
+        -- other choice (Rest Sites, Shops, Treasure Hunts, the other Mysteries) each player makes for themselves, and
+        -- the party moves on once everyone is done
+        VOTED_ENCOUNTERS = {Ambush = true, FallenKnight = true, DeadmanWalking = true, DangerousPayload = true, HauntedMansion = true},
+        -- Once someone has voted, the rest have this long before the votes cast decide
+        VOTE_TIME = 30,
+    },
 }
 
 return ExpeditionConfig

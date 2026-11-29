@@ -1,11 +1,13 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
+local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
 local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 local ExpeditionRules = require(ReplicatedStorage.Shared.Expedition.ExpeditionRules)
 local EncounterRules = require(script.Parent.EncounterRules)
+local ExpeditionParty = require(script.Parent.ExpeditionParty)
 
 -- Regional Encounters with their own board rules, each run by its own module
 local Encounters = {
@@ -25,12 +27,26 @@ local ExpeditionRemote = ReplicatedStorage.Remotes.ExpeditionRemote
 local MysteryConfig = ExpeditionConfig.Mystery
 local TreasureConfig = MysteryConfig.Treasure
 local ArtifactConfig = ExpeditionConfig.Artifacts
+local CoopConfig = ExpeditionConfig.Coop
 
 local REST_CHOICES = {"Rest", "GunMaintenance"}
 
+-- Run fields a co-op party shares, kept on the lead's run and handed to everyone else's: the map, progress, the
+-- encounter open and the Fallen Knight. Everything else (health, Silver, pouch, upgrades, Artifacts, Shop stock,
+-- Treasure Hunts) is each player's own
+local SHARED = {
+    "Mode", "Act", "Regions", "Seeds", "Path", "Points", "PartySize", "UsedExclusives", "LastMystery", "Encounter",
+    "Companion", "DevBattle", "DevEncounter", "DevMinsky",
+}
+
 -- Expedition runs: starting and abandoning them, what each node does, checkpoints, and paying out the pouch
+-- Co-op parties (ExpeditionParty) play one run together: they vote on the map and on fights, and make every other
+-- choice each for themselves
 -- Combat itself is handled by MatchClass, which reports back through OnEnd
 local ExpeditionService = {}
+
+-- Set by main to register each player's match
+local onMatchCreated = nil
 
 local function GetData(player)
     local profile = ProfileService.Get(player)
@@ -38,10 +54,27 @@ local function GetData(player)
     return profile and profile.Data
 end
 
+-- The run the player is playing: their share of their party's while one is under way, otherwise their own
 local function GetRun(player)
-    local data = GetData(player)
+    local profile = ProfileService.Get(player)
+    if not profile then return nil end
 
-    return data and data.Expedition
+    return profile.PartyRun or profile.Data.Expedition
+end
+
+-- Puts a run in place for the player: their saved one, or their share of the party's; nil clears it
+local function StoreRun(player, party, run)
+    local profile = ProfileService.Get(player)
+
+    if party then
+        party.Runs[player] = run
+
+        if profile then
+            profile.PartyRun = run
+        end
+    elseif profile then
+        profile.Data.Expedition = run
+    end
 end
 
 -- Every step of a run is written to the DataStore soon after, so leaving (or a crash) never loses it
@@ -65,6 +98,66 @@ end
 local function Changed(player)
     ProfileService.Sync(player)
     SaveSoon(player)
+end
+
+--GROUPS--
+
+-- Who a step of a run is for: one player on their own, or every member of a co-op party
+-- Lead is the first player's run, which holds the shared fields
+local function GetGroup(player)
+    local party = ExpeditionParty.GetStarted(player)
+
+    if not party then
+        local run = GetRun(player)
+
+        return run and {Players = {player}, Runs = {[player] = run}, Lead = run} or nil
+    end
+
+    local group = {Players = {}, Runs = {}, Party = party}
+
+    for _, member in ipairs(party.Members) do
+        local run = party.Runs and party.Runs[member]
+
+        if run then
+            table.insert(group.Players, member)
+            group.Runs[member] = run
+        end
+    end
+
+    group.Lead = group.Runs[group.Players[1]]
+
+    return group.Lead and group or nil
+end
+
+-- Hands the lead's shared fields to the rest of the party
+local function Share(group)
+    if not group.Party then return end
+
+    local lead = group.Lead
+
+    for _, run in pairs(group.Runs) do
+        if run ~= lead then
+            for _, key in ipairs(SHARED) do
+                run[key] = lead[key]
+            end
+        end
+    end
+end
+
+local function ChangedGroup(group)
+    Share(group)
+
+    for _, player in ipairs(group.Players) do
+        Changed(player)
+    end
+end
+
+-- The party's run is over; it goes back to its lobby
+local function EndGroup(group)
+    if not group.Party then return end
+
+    group.Party.Runs = {}
+    ExpeditionParty.EndRun(group.Party)
 end
 
 --POUCH AND ARTIFACTS--
@@ -163,10 +256,20 @@ local function NewSummary(run, nodeId, nodeType)
     }
 end
 
+-- One summary per player, each counting their own rewards
+local function NewSummaries(group, nodeId, nodeType)
+    local summaries = {}
+
+    for _, player in ipairs(group.Players) do
+        summaries[player] = NewSummary(group.Runs[player], nodeId, nodeType)
+    end
+
+    return summaries
+end
+
 -- The run is over: Act III beaten pays out the pouch, everything else is lost with the run
-local function EndRun(player, summary)
-    local data = GetData(player)
-    local run = data.Expedition
+local function EndRun(player, group, summary)
+    local run = group.Runs[player]
 
     if summary.ExpeditionComplete then
         local gold, exp = ProfileService.AddEarned(player, run.Gold, run.Exp)
@@ -174,71 +277,115 @@ local function EndRun(player, summary)
         summary.PaidExp = exp
     end
 
-    data.Expedition = nil
+    StoreRun(player, group.Party, nil)
 end
 
 -- Beating a Boss opens the next Act's map, or completes the Expedition after Act III
-local function FinishAct(player, run, summary)
-    summary.ActComplete = true
+local function FinishAct(group, summaries)
+    local lead = group.Lead
 
-    if run.Act >= #ExpeditionConfig.Acts then
-        summary.ExpeditionComplete = true
-        EndRun(player, summary)
+    for _, summary in pairs(summaries) do
+        summary.ActComplete = true
+    end
+
+    if lead.Act >= #ExpeditionConfig.Acts then
+        for player, summary in pairs(summaries) do
+            summary.ExpeditionComplete = true
+            EndRun(player, group, summary)
+        end
+
+        EndGroup(group)
         return
     end
 
-    run.Act += 1
-    run.Path = {}
-    run.Points = ExpeditionRules.GetStartPoints(run.Mode, run.Act)
+    lead.Act += 1
+    lead.Path = {}
+    lead.Points = ExpeditionRules.GetStartPoints(lead.Mode, lead.Act)
+    Share(group)
+
     -- The checkpoint stays: dying in the new Act still goes back to the last Rest Site
-    summary.NextRegion = run.Regions[run.Act]
+    for _, summary in pairs(summaries) do
+        summary.NextRegion = lead.Regions[lead.Act]
+    end
 end
 
 -- Moves the run onto the node and closes whatever was open there
-local function CompleteNode(player, run, nodeId, summary)
-    table.insert(run.Path, nodeId)
-    run.Encounter = nil
+local function CompleteNode(group, nodeId, summaries)
+    local lead = group.Lead
 
-    summary.Silver = summary.Silver or 0
-    summary.PouchGold = run.Gold
-    summary.PouchExp = run.Exp
-    summary.PouchSilver = run.Silver
+    table.insert(lead.Path, nodeId)
+    lead.Encounter = nil
+    Share(group)
 
-    local node = ExpeditionRules.GetNode(run, nodeId)
+    for player, summary in pairs(summaries) do
+        local run = group.Runs[player]
 
-    if node and node.Type == "Boss" then
-        FinishAct(player, run, summary)
+        summary.Silver = summary.Silver or 0
+        summary.PouchGold = run.Gold
+        summary.PouchExp = run.Exp
+        summary.PouchSilver = run.Silver
     end
 
-    Changed(player)
+    local node = ExpeditionRules.GetNode(lead, nodeId)
 
-    return summary
+    if node and node.Type == "Boss" then
+        FinishAct(group, summaries)
+    end
+
+    ChangedGroup(group)
+
+    return summaries
 end
 
-local function SendResult(player, summary)
-    ExpeditionRemote:FireClient(player, "Result", summary)
+local function SendResults(summaries)
+    for player, summary in pairs(summaries) do
+        ExpeditionRemote:FireClient(player, "Result", summary)
+    end
 end
 
 -- Losing a fight, or an encounter's penalty killing the King
--- Normal goes back to the last Rest Site; Elite (or no checkpoint yet) ends the run
-local function FailRun(player, nodeId)
-    local data = GetData(player)
-    local run = data.Expedition
-    local summary = {Victory = false, Node = nodeId, Mode = run.Mode}
+-- Normal goes back to the last Rest Site; Elite (or no checkpoint yet) ends the run. A party goes back together,
+-- only once everyone has a checkpoint to go back to
+local function FailRun(group, nodeId)
+    local canRewind = group.Lead.Mode == "Normal"
 
-    local rewound = run.Mode == "Normal" and ExpeditionRules.Rewind(run) or nil
-
-    if rewound then
-        data.Expedition = rewound
-        summary.Checkpoint = true
-    else
-        data.Expedition = nil
-        summary.RunLost = true
+    for _, run in pairs(group.Runs) do
+        if not run.Checkpoint then
+            canRewind = false
+        end
     end
 
-    Changed(player)
+    local summaries = {}
 
-    return summary
+    for _, player in ipairs(group.Players) do
+        local run = group.Runs[player]
+        local summary = {Victory = false, Node = nodeId, Mode = run.Mode}
+
+        if canRewind then
+            local rewound = ExpeditionRules.Rewind(run)
+            StoreRun(player, group.Party, rewound)
+            group.Runs[player] = rewound
+            summary.Checkpoint = true
+        else
+            StoreRun(player, group.Party, nil)
+            summary.RunLost = true
+        end
+
+        summaries[player] = summary
+    end
+
+    if canRewind then
+        group.Lead = group.Runs[group.Players[1]]
+        Share(group)
+    else
+        EndGroup(group)
+    end
+
+    for _, player in ipairs(group.Players) do
+        Changed(player)
+    end
+
+    return summaries
 end
 
 --BATTLES--
@@ -259,11 +406,12 @@ local function ScaleEnemies(enemies, act, extra)
     return enemies
 end
 
-local function GetBattleEnemies(run, node)
+-- taken lists tiles kept free for the Kings
+local function GetBattleEnemies(run, node, taken)
     local region = ExpeditionRules.GetRegion(run)
     local points = ExpeditionRules.GetPoints(run, node.Type)
     local kind = node.Type == "Battle" and "Battle" or node.Type
-    local enemies = EncounterRules.Generate(points, kind, nil, {Pool = region.EnemyPool})
+    local enemies = EncounterRules.Generate(points, kind, nil, {Pool = region.EnemyPool, Taken = taken})
 
     -- The region's boss King fights with its class
     for _, enemy in ipairs(enemies) do
@@ -275,25 +423,30 @@ local function GetBattleEnemies(run, node)
     return ScaleEnemies(enemies, run.Act)
 end
 
-local function GetEncounterEnemies(run)
+local function GetEncounterEnemies(run, taken)
     local encounter = run.Encounter
     local region = ExpeditionRules.GetRegion(run)
 
     if encounter.Name == "Ambush" then
-        local enemies = EncounterRules.Generate(run.Points, "Battle", nil, {Pool = region.EnemyPool, Ambush = MysteryConfig.Ambush})
+        local enemies = EncounterRules.Generate(ExpeditionRules.GetAllocation(run), "Battle", nil, {Pool = region.EnemyPool, Ambush = MysteryConfig.Ambush, Taken = taken})
 
         return ScaleEnemies(enemies, run.Act)
     elseif encounter.Name == "FallenKnight" then
         local knight = ExpeditionConfig.Exclusives.FallenKnight
-        local points = math.max(run.Points - knight.POINTS, 0)
-        local enemies = EncounterRules.Generate(points, "Battle", nil, {Pool = knight.POOL, Taken = {knight.TILE}})
+        local knightColumn, knightRow = BoardConfig.Shift(knight.TILE[1], knight.TILE[2])
+        local points = math.max(ExpeditionRules.GetAllocation(run) - knight.POINTS, 0)
+
+        local kept = table.clone(taken or {})
+        table.insert(kept, {knightColumn, knightRow})
+
+        local enemies = EncounterRules.Generate(points, "Battle", nil, {Pool = knight.POOL, Taken = kept})
 
         ScaleEnemies(enemies, run.Act, knight.ArmyBonus)
 
         table.insert(enemies, 1, {
             Type = "FallenKnight",
-            Column = knight.TILE[1],
-            Row = knight.TILE[2],
+            Column = knightColumn,
+            Row = knightRow,
             MaxHealth = PieceConfig.Health.FallenKnight,
             DamageBonus = 0,
         })
@@ -306,7 +459,8 @@ local function GetEncounterEnemies(run)
     return nil
 end
 
--- Pays out what the King picked up during a Regional Encounter (the Haunted Mansion's chests)
+-- Pays out what the Kings picked up during a Regional Encounter (the Haunted Mansion's chests); in co-op every
+-- player gets each chest
 local function PayCollected(run, rules, summary)
     for _, chest in ipairs(rules and rules.Collected or {}) do
         if chest == "Gold" then
@@ -329,185 +483,324 @@ local function PayCollected(run, rules, summary)
     end
 end
 
--- A Regional Encounter lost without the King dying (the payload destroyed): no reward, the run goes on
-local function FailEncounter(player, run, nodeId, node)
-    local summary = NewSummary(run, nodeId, node.Type)
-    summary.Encounter = run.Encounter.Name
-    summary.Failed = true
+-- A Regional Encounter lost without the Kings dying (the payload destroyed): no reward, the run goes on
+local function FailEncounter(group, nodeId, node)
+    local summaries = NewSummaries(group, nodeId, node.Type)
 
-    return CompleteNode(player, run, nodeId, summary)
-end
-
--- What winning gives: battles raise the allocation (Elites also drop an Artifact), encounter fights pay out
--- and never raise it, and the Fallen Knight joins the run
-local function CompleteFight(player, run, nodeId, node, isEncounter, rules)
-    local summary = NewSummary(run, nodeId, node.Type)
-
-    if isEncounter then
-        summary.Encounter = run.Encounter.Name
-        AddReward(run, "EncounterFight", summary)
-        PayCollected(run, rules, summary)
-
-        if run.Encounter.Name == "FallenKnight" then
-            local health = PieceConfig.Health.FallenKnight
-            run.Companion = {Health = health, MaxHealth = health}
-            summary.Companion = true
-        end
-
-        return CompleteNode(player, run, nodeId, summary)
+    for _, summary in pairs(summaries) do
+        summary.Encounter = group.Lead.Encounter.Name
+        summary.Failed = true
     end
 
-    AddReward(run, node.Type, summary)
+    return CompleteNode(group, nodeId, summaries)
+end
+
+-- What winning gives: battles raise the allocation (Elites also drop an Artifact for everyone), encounter fights
+-- pay out and never raise it, and the Fallen Knight joins the run
+local function CompleteFight(group, nodeId, node, isEncounter, rules)
+    local lead = group.Lead
+    local summaries = NewSummaries(group, nodeId, node.Type)
+
+    if isEncounter then
+        local name = lead.Encounter.Name
+
+        for player, summary in pairs(summaries) do
+            local run = group.Runs[player]
+
+            summary.Encounter = name
+            AddReward(run, "EncounterFight", summary)
+            PayCollected(run, rules, summary)
+        end
+
+        if name == "FallenKnight" then
+            local health = PieceConfig.Health.FallenKnight
+            lead.Companion = {Health = health, MaxHealth = health}
+
+            for _, summary in pairs(summaries) do
+                summary.Companion = true
+            end
+        end
+
+        return CompleteNode(group, nodeId, summaries)
+    end
+
+    for player, summary in pairs(summaries) do
+        AddReward(group.Runs[player], node.Type, summary)
+    end
 
     if node.Type == "Battle" or node.Type == "Elite" then
-        run.Points += ExpeditionConfig.Enemies.POINTS_PER_BATTLE
+        lead.Points += ExpeditionConfig.Enemies.POINTS_PER_BATTLE
     end
 
     if node.Type == "Elite" then
-        summary.Artifact = GiveArtifact(run)
-        summary.ArtifactPending = run.PendingArtifact ~= nil
+        for player, summary in pairs(summaries) do
+            local run = group.Runs[player]
+
+            summary.Artifact = GiveArtifact(run)
+            summary.ArtifactPending = run.PendingArtifact ~= nil
+        end
     end
 
-    return CompleteNode(player, run, nodeId, summary)
+    return CompleteNode(group, nodeId, summaries)
+end
+
+-- Kings start side by side on one row around the column given (one King stands on it)
+local function GetKingTiles(count, column, row)
+    local tiles = {}
+    local first = column - (count - 1) // 2
+
+    for i = 1, count do
+        table.insert(tiles, {first + i - 1, row})
+    end
+
+    return tiles
 end
 
 -- A battle node the run can move to, or the node whose encounter has a fight waiting
-function ExpeditionService.CreateMatch(player, nodeId)
-    local run = GetRun(player)
-    if not run then return nil end
-    if run.PendingArtifact then return nil end
-
+local function GetFight(run, nodeId)
     local node = ExpeditionRules.GetNode(run, nodeId)
     if not node then return nil end
 
     local isEncounter = run.Encounter ~= nil and run.Encounter.Node == nodeId and run.Encounter.Fight == true
+    if isEncounter then return node, true end
+
+    if ExpeditionRules.GetNodeState(run, nodeId) ~= "Available" then return nil end
+
+    -- The dev panel can start any kind of battle on whatever node comes next
+    if run.DevBattle then return {Type = run.DevBattle}, false end
+    if not ExpeditionRules.IsBattle(node.Type) then return nil end
+
+    return node, false
+end
+
+-- Builds the fight for everyone in the group: one King per player on a board that grows with the party
+local function BuildMatch(group, nodeId)
+    local run = group.Lead
+    if not group.Party and run.PendingArtifact then return nil end
+
+    local node, isEncounter = GetFight(run, nodeId)
+    if not node then return nil end
+
+    if not isEncounter and run.DevBattle then
+        run.DevBattle = nil
+        Share(group)
+    end
+
+    local count = #group.Players
+    local size = BoardConfig.DEFAULT_SIZE + CoopConfig.BOARD_GROWTH * (count - 1)
+
+    -- Enemy and King tiles are laid out for this board
+    BoardConfig.SIZE = size
+
+    local encounterModule = isEncounter and Encounters[run.Encounter.Name]
+    local rules = encounterModule and encounterModule.new(run, count) or nil
+
+    -- Ambushed mid-road: the Kings start in the middle of the board with the army all around them
+    local kingColumn, kingRow = BoardConfig.Shift(BoardConfig.KING_START_COLUMN, BoardConfig.KING_START_ROW)
+
+    if isEncounter and run.Encounter.Name == "Ambush" then
+        kingColumn, kingRow = EncounterRules.GetAmbushTile()
+    end
+
+    -- Regional Encounters start the Kings where their board needs them
+    local tiles = rules and rules.KingTiles or GetKingTiles(count, kingColumn, kingRow)
+
     local enemies = nil
 
     if isEncounter then
-        enemies = GetEncounterEnemies(run)
-    elseif ExpeditionRules.GetNodeState(run, nodeId) == "Available" then
-        -- The dev panel can start any kind of battle on whatever node comes next
-        if run.DevBattle then
-            node = {Type = run.DevBattle}
-            run.DevBattle = nil
-        end
-
-        if ExpeditionRules.IsBattle(node.Type) then
-            enemies = GetBattleEnemies(run, node)
-        end
+        enemies = GetEncounterEnemies(run, tiles)
+    elseif ExpeditionRules.IsBattle(node.Type) then
+        enemies = GetBattleEnemies(run, node, tiles)
     end
 
     if not enemies then return nil end
 
     local act = run.Act
-    local upgrades = run.Upgrades
-    local shotgun, class = LoadoutService.GetLoadout(player)
-    local match = MatchClass.new(player, shotgun, class, enemies, ExpeditionConfig.AI_RATING)
+    local members = {}
 
-    local encounterModule = isEncounter and Encounters[run.Encounter.Name]
-    if encounterModule then
-        match.Rules = encounterModule.new(run)
+    for _, player in ipairs(group.Players) do
+        local shotgun, class = LoadoutService.GetLoadout(player)
+        table.insert(members, {Player = player, Shotgun = shotgun, Class = class})
     end
 
+    local match = nil
+
+    if group.Party then
+        match = MatchClass.newCoop(members, enemies, ExpeditionConfig.AI_RATING, size)
+    else
+        match = MatchClass.new(members[1].Player, members[1].Shotgun, members[1].Class, enemies, ExpeditionConfig.AI_RATING)
+    end
+
+    match.Rules = rules
     match.RegionAI = ExpeditionRules.GetRegion(run)
-    match.SummonBonus = {Health = upgrades.SummonHealth, Damage = upgrades.SummonDamage}
-    match:SetArtifacts(run.Artifacts, {
-        GuardianReady = (run.GuardianCooldown or 0) <= 0,
-        GluttonKills = run.GluttonKills or 0,
-    })
     match.ScaleEnemy = function(pieceType)
         return ExpeditionRules.GetEnemyHealth(pieceType, act), ExpeditionRules.GetEnemyDamageBonus(pieceType, act)
     end
 
-    -- The King carries his health and upgrades from battle to battle
-    local king = match.King
-    local side = match.Sides.White
+    -- Each King carries his own health, upgrades and Artifacts from battle to battle
+    local sides = {}
 
-    king.MaxHealth = run.MaxHealth
-    king.Health = run.Health
-    king.DamageBonus = upgrades.Damage
-    king:SetAmmoBonus(ExpeditionRules.GetAmmoBonus(run, shotgun))
-    match:ApplyKingArtifacts()
+    for i, member in ipairs(members) do
+        local memberRun = group.Runs[member.Player]
+        local upgrades = memberRun.Upgrades
+        local side = match:GetSide(member.Player)
+        local king = side.King
 
-    side.UltimateCharge = upgrades.StartCharge
-    side.MaxEnergy = math.max(side.MaxEnergy + upgrades.Energy, 1)
+        side.SummonBonus = {Health = upgrades.SummonHealth, Damage = upgrades.SummonDamage}
+        match:SetArtifacts(memberRun.Artifacts, {
+            GuardianReady = (memberRun.GuardianCooldown or 0) <= 0,
+            GluttonKills = memberRun.GluttonKills or 0,
+        }, side)
 
-    -- Ambushed mid-road: the King starts in the middle of the board with the army all around him
-    if isEncounter and run.Encounter.Name == "Ambush" then
-        king.Column, king.Row = MysteryConfig.Ambush.KING_TILE[1], MysteryConfig.Ambush.KING_TILE[2]
+        king.MaxHealth = memberRun.MaxHealth
+        king.Health = memberRun.Health
+        king.DamageBonus = upgrades.Damage
+        king:SetAmmoBonus(ExpeditionRules.GetAmmoBonus(memberRun, member.Shotgun))
+        match:ApplyKingArtifacts(side)
+
+        side.UltimateCharge = upgrades.StartCharge
+        side.MaxEnergy = math.max(side.MaxEnergy + upgrades.Energy, 1)
+
+        king.Column, king.Row = tiles[i][1], tiles[i][2]
+        sides[member.Player] = side
     end
 
-    -- Regional Encounters start the King where their board needs him
-    if match.Rules and match.Rules.KingTile then
-        king.Column, king.Row = match.Rules.KingTile[1], match.Rules.KingTile[2]
-    end
-
-    -- So does the Fallen Knight, who starts beside the King
+    -- The Fallen Knight starts beside the first King
     if run.Companion then
+        local firstKing = sides[members[1].Player].King
+
         match.CompanionStart = {
             Type = "FallenKnight",
-            Column = king.Column + ExpeditionConfig.COMPANION_OFFSET,
-            Row = king.Row,
+            Column = firstKing.Column + ExpeditionConfig.COMPANION_OFFSET + (count - 1) // 2 + (count - 1) % 2,
+            Row = firstKing.Row,
             Health = run.Companion.Health,
         }
     end
 
     match.OnEnd = function(result)
-        -- The run may have been abandoned or replaced while the fight went on
-        if GetRun(player) ~= run then return end
+        -- Players who left (or whose run was abandoned or replaced) while the fight went on are left out
+        local live = nil
 
-        local summary = nil
+        for _, player in ipairs(group.Players) do
+            if GetRun(player) == group.Runs[player] then
+                live = GetGroup(player)
+                break
+            end
+        end
+
+        if not live then return end
+
+        for _, player in ipairs(table.clone(live.Players)) do
+            if not sides[player] or live.Runs[player] ~= group.Runs[player] then
+                table.remove(live.Players, table.find(live.Players, player))
+                live.Runs[player] = nil
+            end
+        end
+
+        if #live.Players == 0 then return end
+        live.Lead = live.Runs[live.Players[1]]
+
+        local summaries = nil
 
         if result == "Victory" or result == "Failed" then
-            -- A failed encounter still ends with the King alive, but without the after-battle heal
-            local heal = result == "Victory" and ExpeditionRules.GetHealing(run, upgrades.HealAfterBattle) or 0
-            -- The Gluttonous Doll raises max health mid-fight
-            run.MaxHealth = king.MaxHealth
-            run.Health = math.min(king.Health + heal, run.MaxHealth)
+            for _, player in ipairs(live.Players) do
+                local memberRun = live.Runs[player]
+                local side = sides[player]
+                local king = side.King
+                local log = side.ArtifactLog
 
-            local log = match.ArtifactLog
-            run.GluttonKills = log.GluttonKills
+                -- A failed encounter still ends with the Kings alive, but without the after-battle heal
+                local heal = result == "Victory" and ExpeditionRules.GetHealing(memberRun, memberRun.Upgrades.HealAfterBattle) or 0
+                -- The Gluttonous Doll raises max health mid-fight
+                memberRun.MaxHealth = king.MaxHealth
 
-            -- The Guardian Token recharges over Battles and Elites won
-            if result == "Victory" and not isEncounter and (node.Type == "Battle" or node.Type == "Elite") then
-                run.GuardianCooldown = math.max((run.GuardianCooldown or 0) - 1, 0)
+                if king.Health <= 0 then
+                    -- Fell in the fight, but the party fought on: back on his feet
+                    memberRun.Health = math.max(math.ceil(memberRun.MaxHealth * CoopConfig.REVIVE_HEALTH), 1)
+                else
+                    memberRun.Health = math.min(king.Health + heal, memberRun.MaxHealth)
+                end
+
+                memberRun.GluttonKills = log.GluttonKills
+
+                -- The Guardian Token recharges over Battles and Elites won
+                if result == "Victory" and not isEncounter and (node.Type == "Battle" or node.Type == "Elite") then
+                    memberRun.GuardianCooldown = math.max((memberRun.GuardianCooldown or 0) - 1, 0)
+                end
+
+                if log.GuardianUsed then
+                    memberRun.GuardianCooldown = ArtifactConfig.Pool.GuardianToken.COOLDOWN
+                end
+
+                -- The Guardian Totem shatters once it has saved the King
+                local totem = table.find(memberRun.Artifacts, "GuardianTotem")
+                if log.TotemUsed and totem then
+                    table.remove(memberRun.Artifacts, totem)
+                end
             end
 
-            if log.GuardianUsed then
-                run.GuardianCooldown = ArtifactConfig.Pool.GuardianToken.COOLDOWN
-            end
+            local lead = live.Lead
 
-            -- The Guardian Totem shatters once it has saved the King
-            local totem = table.find(run.Artifacts, "GuardianTotem")
-            if log.TotemUsed and totem then
-                table.remove(run.Artifacts, totem)
-            end
-
-            if run.Companion then
+            if lead.Companion then
                 local companion = match.Companion
-                run.Companion.Health = companion and companion:IsAlive() and companion.Health or 0
+                lead.Companion.Health = companion and companion:IsAlive() and companion.Health or 0
 
-                if run.Companion.Health <= 0 then
-                    run.Companion = nil
+                if lead.Companion.Health <= 0 then
+                    lead.Companion = nil
                 end
             end
 
             if result == "Victory" then
-                summary = CompleteFight(player, run, nodeId, node, isEncounter, match.Rules)
+                summaries = CompleteFight(live, nodeId, node, isEncounter, match.Rules)
             else
-                summary = FailEncounter(player, run, nodeId, node)
+                summaries = FailEncounter(live, nodeId, node)
             end
         else
-            summary = FailRun(player, nodeId)
+            summaries = FailRun(live, nodeId)
         end
 
-        SendResult(player, summary)
+        SendResults(summaries)
     end
 
     return match
 end
 
+-- Solo: the player's fight starts from their own client. A party votes on it instead (see StartPartyFight)
+function ExpeditionService.CreateMatch(player, nodeId)
+    local group = GetGroup(player)
+    if not group then return nil end
+
+    if group.Party then
+        if GetFight(group.Lead, nodeId) then
+            ExpeditionParty.Vote(player, "Fight|" .. tostring(nodeId), "Fight", nodeId)
+        end
+
+        return nil
+    end
+
+    return BuildMatch(group, nodeId)
+end
+
+-- Every member is put on the board together
+local function StartPartyFight(group, nodeId)
+    local match = BuildMatch(group, nodeId)
+    if not match then return end
+
+    for _, player in ipairs(group.Players) do
+        ExpeditionRemote:FireClient(player, "PartyFight", {Node = nodeId})
+        onMatchCreated(player, match)
+    end
+
+    match:Start()
+end
+
 --ENCOUNTERS--
+
+-- A party votes on where to go and on Mysteries that can end in a fight (fight or walk away); everything else
+-- (Rest Sites, Shops, Treasure Hunts, the other Mysteries) each player settles for themselves
+local function IsVotedEncounter(name)
+    return CoopConfig.VOTED_ENCOUNTERS[name] == true
+end
 
 local function SendEncounter(player, run)
     local encounter = run.Encounter
@@ -519,10 +812,12 @@ local function SendEncounter(player, run)
         Fight = encounter.Fight,
     }
 
-    if encounter.Treasure then
-        data.Digs = encounter.Treasure.Digs
+    -- Each player digs their own Treasure Hunt
+    if encounter.Name == "Treasure" and run.Treasure then
+        data.Digs = run.Treasure.Digs
     end
 
+    -- and shops their own Shop
     if encounter.Kind == "Shop" then
         local key = run.Act .. "." .. encounter.Node
         data.Stock = run.Shops[key]
@@ -530,6 +825,12 @@ local function SendEncounter(player, run)
     end
 
     ExpeditionRemote:FireClient(player, "Encounter", data)
+end
+
+local function SendEncounterAll(group)
+    for _, player in ipairs(group.Players) do
+        SendEncounter(player, group.Runs[player])
+    end
 end
 
 local function NewShopStock(run, isMinsky)
@@ -548,7 +849,9 @@ local function NewShopStock(run, isMinsky)
 end
 
 -- Rolls what waits on the node; kept in the run so leaving and coming back can't reroll it
-local function OpenEncounter(player, run, nodeId, node)
+-- Shops and Treasure Hunts are rolled for each player on their own run
+local function OpenEncounter(group, nodeId, node)
+    local run = group.Lead
     local random = Random.new()
     local encounter = {Node = nodeId, Kind = node.Type}
 
@@ -558,14 +861,17 @@ local function OpenEncounter(player, run, nodeId, node)
         encounter.Name = "Shop"
 
         local key = run.Act .. "." .. nodeId
+        local isDevMinsky = run.DevMinsky == true
+        run.DevMinsky = nil
 
-        if not run.Shops[key] then
-            -- Sometimes the shopkeeper is Minsky, selling only his Cursed Dolls
-            local isMinsky = random:NextNumber() < ExpeditionConfig.Shop.MINSKY_CHANCE or run.DevMinsky == true
-            run.DevMinsky = nil
-            run.MinskyShops = run.MinskyShops or {}
-            run.MinskyShops[key] = isMinsky or nil
-            run.Shops[key] = NewShopStock(run, isMinsky)
+        for _, memberRun in pairs(group.Runs) do
+            if not memberRun.Shops[key] then
+                -- Sometimes the shopkeeper is Minsky, selling only his Cursed Dolls
+                local isMinsky = random:NextNumber() < ExpeditionConfig.Shop.MINSKY_CHANCE or isDevMinsky
+                memberRun.MinskyShops = memberRun.MinskyShops or {}
+                memberRun.MinskyShops[key] = isMinsky or nil
+                memberRun.Shops[key] = NewShopStock(memberRun, isMinsky)
+            end
         end
     else
         local name, isExclusive = ExpeditionRules.RollMystery(run, random)
@@ -587,11 +893,14 @@ local function OpenEncounter(player, run, nodeId, node)
         encounter.Name = name
 
         if name == "Treasure" then
-            encounter.Treasure = {
-                Column = random:NextInteger(1, TreasureConfig.SIZE),
-                Row = random:NextInteger(1, TreasureConfig.SIZE),
-                Digs = {},
-            }
+            for _, memberRun in pairs(group.Runs) do
+                memberRun.Treasure = {
+                    Node = nodeId,
+                    Column = random:NextInteger(1, TreasureConfig.SIZE),
+                    Row = random:NextInteger(1, TreasureConfig.SIZE),
+                    Digs = {},
+                }
+            end
         end
     end
 
@@ -602,14 +911,17 @@ local function OpenEncounter(player, run, nodeId, node)
         encounter.Fight = true
     end
 
-    Changed(player)
-    SendEncounter(player, run)
+    ChangedGroup(group)
+    SendEncounterAll(group)
 end
 
 -- Entering a non-battle node, or coming back to the one left open
 local function Enter(player, nodeId)
-    local run = GetRun(player)
-    if not run or run.PendingArtifact then return end
+    local group = GetGroup(player)
+    if not group then return end
+
+    local run = group.Lead
+    if not group.Party and run.PendingArtifact then return end
 
     local node = ExpeditionRules.GetNode(run, nodeId)
     if not node or ExpeditionRules.IsBattle(node.Type) then return end
@@ -617,29 +929,87 @@ local function Enter(player, nodeId)
     local state = ExpeditionRules.GetNodeState(run, nodeId)
 
     if state == "Current" then
+        local own = GetRun(player)
+
+        -- Done here already: waiting for the rest of the party
+        if own.NodeDone == nodeId then return end
+
         ProfileService.Sync(player)
-        SendEncounter(player, run)
+        SendEncounter(player, own)
         return
     end
 
     if state ~= "Available" then return end
 
-    OpenEncounter(player, run, nodeId, node)
+    if group.Party then
+        ExpeditionParty.Vote(player, "Enter|" .. tostring(nodeId), "Enter", nodeId)
+        return
+    end
+
+    OpenEncounter(group, nodeId, node)
 end
 
-local function GetOpenEncounter(player, nodeId)
-    local run = GetRun(player)
-    if not run then return nil end
-
+local function GetOpenEncounter(group, nodeId)
+    local run = group.Lead
     local encounter = run.Encounter
     if not encounter or encounter.Node ~= nodeId then return nil end
 
     return run, encounter
 end
 
+-- The node closes once every party member has made their own choice there
+local function CheckNodeDone(group, nodeId)
+    for _, run in pairs(group.Runs) do
+        if run.NodeDone ~= nodeId then return end
+    end
+
+    for _, run in pairs(group.Runs) do
+        run.NodeDone = nil
+    end
+
+    ExpeditionParty.ClearDone(group.Party)
+    CompleteNode(group, nodeId, {})
+end
+
+-- A player finished their own choice on the node: solo moves on at once, a party member waits for the others
+local function FinishOwn(group, player, nodeId, summary)
+    if not group.Party then
+        SendResults(CompleteNode(group, nodeId, {[player] = summary}))
+        return
+    end
+
+    local run = group.Runs[player]
+    run.NodeDone = nodeId
+
+    summary.Silver = summary.Silver or 0
+    summary.PouchGold = run.Gold
+    summary.PouchExp = run.Exp
+    summary.PouchSilver = run.Silver
+    summary.Waiting = true
+
+    Changed(player)
+    ExpeditionRemote:FireClient(player, "Result", summary)
+
+    ExpeditionParty.SetDone(group.Party, player)
+    CheckNodeDone(group, nodeId)
+end
+
+-- Returns the player's run and the encounter open on the node, if they haven't finished there yet
+local function GetOwnEncounter(group, player, nodeId)
+    local _, encounter = GetOpenEncounter(group, nodeId)
+    if not encounter then return nil end
+
+    local run = group.Runs[player]
+    if not run or run.NodeDone == nodeId then return nil end
+
+    return run, encounter
+end
+
 -- The checkpoint is taken before the choice, so dying brings the player back here to choose again
-local function Rest(player, run, encounter, choice)
+local function Rest(group, player, encounter, choice)
     if not table.find(REST_CHOICES, choice) then return end
+
+    local run = group.Runs[player]
 
     if run.Mode == "Normal" then
         run.Checkpoint = ExpeditionRules.CopyRun(run)
@@ -654,20 +1024,25 @@ local function Rest(player, run, encounter, choice)
         run.Health += heal
         summary.Healed = heal
 
+        -- The party's Fallen Knight rests once, with whoever rests first
         local companion = run.Companion
-        if companion then
+        local restKey = run.Act .. "." .. encounter.Node
+
+        if companion and companion.RestedAt ~= restKey then
             companion.Health += math.ceil((companion.MaxHealth - companion.Health) * ExpeditionConfig.Rest.HEAL_MISSING)
+            companion.RestedAt = group.Party and restKey or nil
         end
     else
         run.Upgrades.Ammo += 1
     end
 
     AddReward(run, "Rest", summary)
-    SendResult(player, CompleteNode(player, run, encounter.Node, summary))
+    FinishOwn(group, player, encounter.Node, summary)
 end
 
--- Applies a Mystery choice; returns false when the choice isn't allowed
-local function ApplyChoice(player, run, encounter, choice, extra, summary)
+-- Applies a Mystery choice to one player's run; returns false when the choice isn't allowed for them
+-- roll is the Gambler's coin flip
+local function ApplyChoice(run, encounter, choice, extra, summary, roll)
     local name = encounter.Name
     local upgrades = run.Upgrades
 
@@ -718,7 +1093,7 @@ local function ApplyChoice(player, run, encounter, choice, extra, summary)
         run.Health -= MysteryConfig.Ambush.DAMAGE
     elseif name == "Gambler" and choice == "Wager" then
         local wager = MysteryConfig.Gambler.WAGER
-        local isWin = Random.new():NextNumber() < MysteryConfig.Gambler.WIN_CHANCE
+        local isWin = roll < MysteryConfig.Gambler.WIN_CHANCE
 
         -- CanChoose has already checked extra is "Gold" or "Silver" and the run can cover it
         run[extra] += isWin and wager or -wager
@@ -730,23 +1105,83 @@ local function ApplyChoice(player, run, encounter, choice, extra, summary)
     return true
 end
 
-local function Choose(player, nodeId, choice, extra)
+-- A Mystery choice the party may vote for: allowed for the voter, and Break Through only when it kills no one
+local function CanVoteChoice(group, player, nodeId, choice, extra)
+    if typeof(choice) ~= "string" then return false end
+
+    local run, encounter = GetOpenEncounter(group, nodeId)
+    if not run then return false end
+    if encounter.Kind ~= "Mystery" or encounter.Fight then return false end
+
+    if encounter.Name == "Ambush" and choice == "Endure" then
+        for _, memberRun in pairs(group.Runs) do
+            if not ExpeditionRules.CanChoose(memberRun, encounter.Name, choice, extra) then return false end
+        end
+
+        return true
+    end
+
+    return ExpeditionRules.CanChoose(group.Runs[player], encounter.Name, choice, extra)
+end
+
+-- A party's decided vote on a Mystery that can end in a fight: the fight starts for everyone, or the choice (walk
+-- away, Break Through) applies to every member
+local function ChooseTogether(group, nodeId, choice, extra)
+    local run, encounter = GetOpenEncounter(group, nodeId)
+    if not run or encounter.Kind ~= "Mystery" or encounter.Fight then return end
+
+    if choice == "Challenge" then
+        if not ExpeditionRules.CanChoose(run, encounter.Name, choice) then return end
+
+        encounter.Fight = true
+        ChangedGroup(group)
+        StartPartyFight(group, nodeId)
+        return
+    end
+
+    local summaries = {}
+    local isApplied = false
+
+    for _, player in ipairs(group.Players) do
+        local memberRun = group.Runs[player]
+        local summary = NewSummary(memberRun, nodeId, encounter.Kind)
+        summary.Encounter = encounter.Name
+        summary.Choice = choice
+
+        if ApplyChoice(memberRun, encounter, choice, extra, summary, 0) then
+            isApplied = true
+        end
+
+        summaries[player] = summary
+    end
+
+    if not isApplied then return end
+
+    for player, summary in pairs(summaries) do
+        AddReward(group.Runs[player], "Encounter", summary)
+    end
+
+    SendResults(CompleteNode(group, nodeId, summaries))
+end
+
+-- One player's own choice at a Rest Site or a Mystery without a fight (and a solo player's every choice)
+local function ChooseOwn(group, player, nodeId, choice, extra)
     if typeof(choice) ~= "string" then return end
 
-    local run, encounter = GetOpenEncounter(player, nodeId)
+    local run, encounter = GetOwnEncounter(group, player, nodeId)
     if not run then return end
 
     if encounter.Kind == "Rest" then
-        Rest(player, run, encounter, choice)
+        Rest(group, player, encounter, choice)
         return
     end
 
     if encounter.Kind ~= "Mystery" then return end
-    if encounter.Fight or encounter.Treasure then return end
+    if encounter.Fight or encounter.Name == "Treasure" then return end
 
-    -- Fights start a match on this node; the result arrives when it ends
+    -- Solo fights start a match on this node; the result arrives when it ends
     if choice == "Challenge" then
-        if not ExpeditionRules.CanChoose(run, encounter.Name, choice) then return end
+        if group.Party or not ExpeditionRules.CanChoose(run, encounter.Name, choice) then return end
 
         encounter.Fight = true
         Changed(player)
@@ -758,24 +1193,25 @@ local function Choose(player, nodeId, choice, extra)
     summary.Encounter = encounter.Name
     summary.Choice = choice
 
-    if not ApplyChoice(player, run, encounter, choice, extra, summary) then return end
+    if not ApplyChoice(run, encounter, choice, extra, summary, Random.new():NextNumber()) then return end
 
     AddReward(run, "Encounter", summary)
-    SendResult(player, CompleteNode(player, run, nodeId, summary))
+    FinishOwn(group, player, nodeId, summary)
 end
 
 local function IsTile(value)
     return typeof(value) == "number" and value % 1 == 0 and value >= 1 and value <= TreasureConfig.SIZE
 end
 
-local function Dig(player, nodeId, column, row)
+-- Every player digs their own Treasure Hunt
+local function Dig(group, player, nodeId, column, row)
     if not IsTile(column) or not IsTile(row) then return end
 
-    local run, encounter = GetOpenEncounter(player, nodeId)
-    if not run then return end
+    local run, encounter = GetOwnEncounter(group, player, nodeId)
+    if not run or encounter.Name ~= "Treasure" then return end
 
-    local treasure = encounter.Treasure
-    if not treasure then return end
+    local treasure = run.Treasure
+    if not treasure or treasure.Node ~= nodeId then return end
 
     for _, dug in ipairs(treasure.Digs) do
         if dug[1] == column and dug[2] == row then return end
@@ -816,13 +1252,15 @@ local function Dig(player, nodeId, column, row)
     summary.Silver = silver
     AddReward(run, "Encounter", summary)
 
-    SendResult(player, CompleteNode(player, run, nodeId, summary))
+    run.Treasure = nil
+    FinishOwn(group, player, nodeId, summary)
 end
 
-local function Buy(player, nodeId, index)
+-- Every player has their own Shop stock and buys with their own Silver
+local function Buy(group, player, nodeId, index)
     if typeof(index) ~= "number" then return end
 
-    local run, encounter = GetOpenEncounter(player, nodeId)
+    local run, encounter = GetOwnEncounter(group, player, nodeId)
     if not run or encounter.Kind ~= "Shop" or run.PendingArtifact then return end
 
     local stock = run.Shops[run.Act .. "." .. nodeId]
@@ -839,18 +1277,36 @@ local function Buy(player, nodeId, index)
     SendEncounter(player, run)
 end
 
-local function LeaveShop(player, nodeId)
-    local run, encounter = GetOpenEncounter(player, nodeId)
+local function LeaveShop(group, player, nodeId)
+    local run, encounter = GetOwnEncounter(group, player, nodeId)
     if not run or encounter.Kind ~= "Shop" or run.PendingArtifact then return end
 
-    local summary = NewSummary(run, nodeId, "Shop")
-    SendResult(player, CompleteNode(player, run, nodeId, summary))
+    FinishOwn(group, player, nodeId, NewSummary(run, nodeId, "Shop"))
+end
+
+-- A party's map vote or fight-or-walk-away vote is decided: do what won, if it's still possible
+local function OnVoteWon(party, action, first, second, third)
+    local group = GetGroup(party.Members[1])
+    if not group then return end
+
+    if action == "Enter" then
+        local node = ExpeditionRules.GetNode(group.Lead, first)
+
+        if node and not ExpeditionRules.IsBattle(node.Type) and ExpeditionRules.GetNodeState(group.Lead, first) == "Available" then
+            OpenEncounter(group, first, node)
+        end
+    elseif action == "Fight" then
+        StartPartyFight(group, first)
+    elseif action == "Choose" then
+        ChooseTogether(group, first, second, third)
+    end
 end
 
 --STARTING AND ABANDONING--
 
 local function Start(player, mode)
     if not table.find(ExpeditionConfig.MODES, mode) then return end
+    if ExpeditionParty.GetStarted(player) then return end
 
     local data = GetData(player)
     if not data or data.Expedition then return end
@@ -861,8 +1317,64 @@ local function Start(player, mode)
     ExpeditionRemote:FireClient(player, "Started")
 end
 
--- Abandoning forfeits everything in the pouch
+-- The party's host started: everyone gets their own run on the same maps (a co-op run is never saved)
+local function StartParty(party)
+    local random = Random.new()
+    local lead = ExpeditionRules.NewRun(party.Mode, random)
+    lead.PartySize = #party.Members
+
+    party.Runs = {}
+
+    for i, member in ipairs(party.Members) do
+        StoreRun(member, party, i == 1 and lead or ExpeditionRules.NewRun(party.Mode, random))
+    end
+
+    local group = GetGroup(party.Members[1])
+    if not group then return end
+
+    ChangedGroup(group)
+
+    for _, member in ipairs(group.Players) do
+        ExpeditionRemote:FireClient(member, "Started")
+    end
+end
+
+-- A player left a party mid-run: their share is dropped, and the enemies are sized for whoever is left
+local function OnPartyLeft(party, player)
+    local profile = ProfileService.Get(player)
+    if profile then
+        profile.PartyRun = nil
+    end
+
+    if party.Runs then
+        party.Runs[player] = nil
+    end
+
+    if player.Parent then
+        Changed(player)
+    end
+
+    local group = #party.Members > 0 and GetGroup(party.Members[1])
+    if not group then return end
+
+    group.Lead.PartySize = #group.Players
+    ChangedGroup(group)
+
+    -- The others may only have been waiting on them
+    local encounter = group.Lead.Encounter
+    if encounter then
+        CheckNodeDone(group, encounter.Node)
+    end
+end
+
+-- Abandoning forfeits everything in the pouch; in a party it means leaving it
 local function Abandon(player)
+    if ExpeditionParty.GetStarted(player) then
+        ExpeditionParty.Leave(player)
+        ExpeditionRemote:FireClient(player, "Abandoned")
+        return
+    end
+
     local data = GetData(player)
     if not data or not data.Expedition then return end
 
@@ -879,8 +1391,9 @@ local function IsMysteryName(name)
     return table.find(MysteryConfig.ENCOUNTERS, name) ~= nil or ExpeditionConfig.Exclusives[name] ~= nil
 end
 
--- Dev panel: opens any encounter right away on the next node, dropping whatever was left open
-local function DevOpen(player, run, value)
+-- Dev panel: opens any encounter right away on the next node, dropping whatever was left open (for the whole party)
+local function DevOpen(group, value)
+    local run = group.Lead
     local isMystery = IsMysteryName(value)
     if not isMystery and not DEV_NODE_TYPES[value] then return end
 
@@ -900,15 +1413,20 @@ local function DevOpen(player, run, value)
 
     if ExpeditionRules.IsBattle(value) then
         run.DevBattle = value
-        Changed(player)
-        ExpeditionRemote:FireClient(player, "EncounterFight", {Node = nodeId})
+        ChangedGroup(group)
+
+        if group.Party then
+            StartPartyFight(group, nodeId)
+        else
+            ExpeditionRemote:FireClient(group.Players[1], "EncounterFight", {Node = nodeId})
+        end
     elseif isMystery then
         run.DevEncounter = value
-        OpenEncounter(player, run, nodeId, {Type = "Mystery"})
+        OpenEncounter(group, nodeId, {Type = "Mystery"})
     else
         -- Minsky's Market is a Shop that always rolls as his
         run.DevMinsky = value == "MinskyMarket" or nil
-        OpenEncounter(player, run, nodeId, {Type = value == "MinskyMarket" and "Shop" or value})
+        OpenEncounter(group, nodeId, {Type = value == "MinskyMarket" and "Shop" or value})
     end
 end
 
@@ -917,22 +1435,26 @@ end
 local function DevAction(player, action, value)
     if not DevConfig.IsDev(player) then return end
 
-    local run = GetRun(player)
-    if not run then return end
+    local group = GetGroup(player)
+    if not group then return end
+
+    local run = group.Lead
 
     if action == "DevOpen" then
-        DevOpen(player, run, value)
+        DevOpen(group, value)
         return
     elseif action == "DevEncounter" then
         if not IsMysteryName(value) then return end
 
         run.DevEncounter = value
     elseif action == "DevArtifact" then
-        -- Grants an Artifact, or empties the slots with "Clear"
+        -- Grants an Artifact to the dev's own run, or empties its slots with "Clear"
+        local own = GetRun(player)
+
         if value == "Clear" then
-            run.Artifacts = {}
-        elseif ArtifactConfig.Pool[value] and not ExpeditionRules.HasArtifact(run, value) then
-            GiveArtifact(run, value)
+            own.Artifacts = {}
+        elseif ArtifactConfig.Pool[value] and not ExpeditionRules.HasArtifact(own, value) then
+            GiveArtifact(own, value)
         end
     elseif action == "DevAct" then
         if not ExpeditionConfig.Acts[value] then return end
@@ -943,13 +1465,16 @@ local function DevAction(player, action, value)
         run.Points = ExpeditionRules.GetStartPoints(run.Mode, value)
     end
 
-    Changed(player)
+    ChangedGroup(group)
 end
 
 local init = false
-function ExpeditionService.Init()
+function ExpeditionService.Init(startMatch)
     if init then return end
     init = true
+
+    onMatchCreated = startMatch
+    ExpeditionParty.Init(StartParty, OnVoteWon, OnPartyLeft)
 
     ExpeditionRemote.OnServerEvent:Connect(function(player, action, first, second, third)
         if action == "Start" then
@@ -959,13 +1484,31 @@ function ExpeditionService.Init()
         elseif action == "Enter" then
             Enter(player, first)
         elseif action == "Choose" then
-            Choose(player, first, second, third)
-        elseif action == "Dig" then
-            Dig(player, first, second, third)
-        elseif action == "Buy" then
-            Buy(player, first, second)
-        elseif action == "LeaveShop" then
-            LeaveShop(player, first)
+            local group = GetGroup(player)
+            if not group then return end
+
+            local _, encounter = GetOpenEncounter(group, first)
+            if not encounter then return end
+
+            -- A party votes on whether to fight; every other choice is the player's own
+            if group.Party and encounter.Kind == "Mystery" and IsVotedEncounter(encounter.Name) then
+                if not CanVoteChoice(group, player, first, second, third) then return end
+
+                ExpeditionParty.Vote(player, "Choose|" .. tostring(second) .. "|" .. tostring(third), "Choose", first, second, third)
+            else
+                ChooseOwn(group, player, first, second, third)
+            end
+        elseif action == "Dig" or action == "Buy" or action == "LeaveShop" then
+            local group = GetGroup(player)
+            if not group then return end
+
+            if action == "Dig" then
+                Dig(group, player, first, second, third)
+            elseif action == "Buy" then
+                Buy(group, player, first, second)
+            else
+                LeaveShop(group, player, first)
+            end
         elseif action == "Artifact" then
             ResolveArtifact(player, first, second)
         elseif action == "DevEncounter" or action == "DevOpen" or action == "DevAct" or action == "DevArtifact" then
