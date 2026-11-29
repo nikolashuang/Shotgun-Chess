@@ -332,6 +332,8 @@ local ExpeditionConfig = {
     -- Up to 4 players run an Expedition together from a Multiplayer lobby, fighting on one board with team turns
     Coop = {
         MAX_PLAYERS = 4,
+        -- A co-op run can't start with fewer (solo runs are on the Singleplayer screen)
+        MIN_PLAYERS = 2,
         -- The board grows by this many tiles each way for every player past the first (10, 12, 14, 16)
         BOARD_GROWTH = 2,
         -- Every enemy budget (start, growth, Elite and Boss) is multiplied by the party size's entry, rounded half up

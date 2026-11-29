@@ -173,6 +173,7 @@ end
 local function Start(player)
     local party = partyOf[player]
     if not party or party.Host ~= player or party.isStarted then return end
+    if #party.Members < CoopConfig.MIN_PLAYERS then return end
 
     party.isStarted = true
     ExpeditionParty.ClearVotes(party)

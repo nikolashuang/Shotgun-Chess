@@ -17,6 +17,7 @@ local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local ProfileController = require(script.Parent.ProfileController)
 local PartyController = require(script.Parent.PartyController)
+local ScreenPages = require(script.Parent.Parent.UI.ScreenPages)
 
 local ExpeditionRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("ExpeditionRemote")
 
@@ -194,6 +195,8 @@ local legendPaper = nil
 local info = nil
 local rewards = nil
 local playButton = nil
+-- Whether the node last shown on the play card can be entered (or voted for) by clicking it
+local isSelectedPlayable = false
 local runPanel = nil
 local artifactPrompt = nil
 local noticePanel = nil
@@ -222,6 +225,8 @@ local resultOverlay = nil
 local resultTitle = nil
 local resultRewards = nil
 local partyBar = nil
+-- The vote countdown on the Mystery screen, for Mysteries the party votes on (fight or walk away)
+local mysteryVoteBar = nil
 
 local startMatch = nil
 local leaveMatch = nil
@@ -518,14 +523,15 @@ local function SelectNode(nodeId)
         rewards.Silver.Amount.Text = tostring(silver)
         rewards.Exp.Amount.Text = tostring(exp)
     end
-    playButton.Visible = (state == "Available" or state == "Current") and not run.PendingArtifact and not previewRun
+    -- Clicking the node itself goes in (or votes for it), so the play card only says what a click does
+    isSelectedPlayable = (state == "Available" or state == "Current") and not run.PendingArtifact and not previewRun
+    playButton.Visible = false
 
-    if ExpeditionRules.IsBattle(node.Type) then
-        playButton.Label.Text = "Fight"
-    elseif state == "Current" then
-        playButton.Label.Text = "Return"
-    else
-        playButton.Label.Text = "Enter"
+    if isSelectedPlayable then
+        local action = ExpeditionRules.IsBattle(node.Type) and "fight" or state == "Current" and "return" or "enter"
+        local isVote = IsParty() and state ~= "Current"
+
+        info.Text ..= "\nClick to " .. (isVote and "vote to " or "") .. action
     end
 end
 
@@ -566,14 +572,17 @@ local function NewNodeButton(run, theme, nodeId, node, state)
     button.Visible = true
     button.Parent = nodeLayer
 
-    button.Activated:Connect(function()
-        -- A second click on a selected open node goes in
-        if selectedNode == nodeId and playButton.Visible then
-            ExpeditionController.Play()
-            return
-        end
-
+    -- Hovering a node shows what it is; clicking an open one goes straight in, or casts the party's vote for it
+    button.MouseEnter:Connect(function()
         SelectNode(nodeId)
+    end)
+
+    button.Activated:Connect(function()
+        SelectNode(nodeId)
+
+        if isSelectedPlayable then
+            ExpeditionController.Play()
+        end
     end)
 
     nodeButtons[nodeId] = button
@@ -758,9 +767,10 @@ local function SetVoteIcons(button, userIds, isNode)
         row = Instance.new("Frame")
         row.Name = "VoteIcons"
         row.BackgroundTransparency = 1
-        row.AnchorPoint = Vector2.new(0.5, 0)
-        row.Position = UDim2.fromScale(0.5, 1.02)
-        row.Size = isNode and UDim2.fromScale(2, 0.45) or UDim2.fromScale(1, 0.55)
+        -- Under a map node; above a choice button, whose note sits underneath it
+        row.AnchorPoint = Vector2.new(0.5, isNode and 0 or 1)
+        row.Position = UDim2.fromScale(0.5, isNode and 1.02 or -0.06)
+        row.Size = isNode and UDim2.fromScale(2.6, 0.62) or UDim2.fromScale(1, 0.55)
         row.ZIndex = button.ZIndex + 2
         row.Interactable = false
 
@@ -1605,12 +1615,28 @@ end
 
 -- Who has voted for what, and how long the rest have left; or, once someone has made their own choice on the
 -- node, who the party is still waiting on
+-- The Mystery screen covers the map, so a fight-or-walk-away vote shows its own countdown there
+local function UpdateMysteryVoteBar(state)
+    if not mysteryVoteBar then return end
+
+    local isVote = state ~= nil and state.Started == true and IsParty() and mysteryPanel.Visible
+        and not mysteryPanel.CloseButton.Visible and ExpeditionConfig.Coop.VOTED_ENCOUNTERS[encounterName] == true
+    mysteryVoteBar.Visible = isVote
+
+    if not isVote then return end
+
+    local left = state.VoteEnds and math.max(math.ceil(state.VoteEnds - workspace:GetServerTimeNow()), 0)
+    mysteryVoteBar.Title.Text = left and string.format("Party vote - %ds left", left) or "Party vote"
+    mysteryVoteBar.Votes.Text = string.format("%d of %d voted", #state.Votes, #state.Members)
+end
+
 local function UpdatePartyBar()
     local state = PartyController.State
     local isShown = state ~= nil and state.Started == true and IsParty()
     partyBar.Visible = isShown
 
     DrawVoteIcons()
+    UpdateMysteryVoteBar(state)
 
     if not isShown then return end
 
@@ -1634,14 +1660,9 @@ local function OnPartyFight()
     treasurePanel.Visible = false
     shopPanel.Visible = false
 
-    for _, gui in pairs(Players.LocalPlayer.PlayerGui:GetChildren()) do
-        if gui:IsA("ScreenGui") and gui.Name:sub(-6) == "Screen" then
-            gui.Enabled = false
-        end
-    end
+    ScreenPages.Show(nil)
 
     isInBattle = true
-    menu.Enabled = false
     hud.Enabled = true
 end
 
@@ -1958,6 +1979,7 @@ function ExpeditionController.Init(startMatchCallback, leaveMatchCallback)
     InitDevEncounters(root)
 
     partyBar = root:WaitForChild("PartyBar")
+    mysteryVoteBar = mysteryPanel:FindFirstChild("VoteBar")
     PartyController.OnChanged(UpdatePartyBar)
     ProfileController.OnChanged(UpdatePartyBar)
 
@@ -1966,7 +1988,7 @@ function ExpeditionController.Init(startMatchCallback, leaveMatchCallback)
         while true do
             task.wait(0.5)
 
-            if partyBar.Visible then
+            if partyBar.Visible or (mysteryVoteBar and mysteryVoteBar.Visible) then
                 UpdatePartyBar()
             end
         end

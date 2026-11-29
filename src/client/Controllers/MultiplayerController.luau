@@ -9,6 +9,7 @@ local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionC
 local DuelResult = require(script.Parent.Parent.UI.DuelResult)
 local SingleplayerController = require(script.Parent.SingleplayerController)
 local PartyController = require(script.Parent.PartyController)
+local ScreenPages = require(script.Parent.Parent.UI.ScreenPages)
 
 local DuelRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("DuelRemote")
 local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BoardRemote")
@@ -61,6 +62,8 @@ local partyList = nil
 local partyEmptyLabel = nil
 -- Whether the party's run had started at its last update, to open the map once when it starts
 local wasPartyStarted = false
+-- Whether the player was in a party at its last update, to open the party screen once when they join one
+local wasInParty = false
 
 local currentView = "Hub"
 local isQueued = false
@@ -295,8 +298,19 @@ local function RefreshParty()
 
     slots.ModeButton.Label.Text = "Mode: " .. state.Mode
     slots.ModeButton.Label.TextColor3 = isHost and TEXT_COLOR or MUTED_COLOR
-    slots.StartButton.Label.Text = state.Started and "Expedition under way" or isHost and "Start Expedition" or "Waiting for the host"
-    slots.StartButton.Label.TextColor3 = isHost and not state.Started and TEXT_COLOR or MUTED_COLOR
+    -- The host starts once a second player has joined; once under way, Start takes anyone back to the run
+    local hasPlayers = #state.Members >= ExpeditionConfig.Coop.MIN_PLAYERS
+    local canStart = state.Started or (isHost and hasPlayers)
+
+    if state.Started or canStart then
+        slots.StartButton.Label.Text = "Start"
+    elseif isHost then
+        slots.StartButton.Label.Text = string.format("Start (needs %d players)", ExpeditionConfig.Coop.MIN_PLAYERS)
+    else
+        slots.StartButton.Label.Text = "Waiting for the host"
+    end
+
+    slots.StartButton.Label.TextColor3 = canStart and TEXT_COLOR or MUTED_COLOR
 
     partyView.PlayersPanel.Title.Text = isHost and "Invite players" or "Only the host can invite"
 
@@ -350,26 +364,29 @@ end
 local function OpenPartyRun()
     if hud.Enabled then return end
 
-    local playerGui = Players.LocalPlayer.PlayerGui
+    ScreenPages.Show("ExpeditionScreen")
+end
 
-    for _, gui in pairs(playerGui:GetChildren()) do
-        if gui:IsA("ScreenGui") and gui.Name:sub(-6) == "Screen" then
-            gui.Enabled = false
-        end
-    end
+-- Joining a party (making one, or accepting an invite) takes the player to its screen from wherever they are
+local function OpenPartyView()
+    if hud.Enabled then return end
 
-    menu.Enabled = false
-    playerGui.ExpeditionScreen.Enabled = true
+    ScreenPages.Show("MultiplayerScreen")
+    ShowView("PartyView")
 end
 
 local function OnPartyState(state)
     local isStarted = state ~= nil and state.Started == true
+    local isJoining = state ~= nil and not wasInParty
 
     if isStarted and not wasPartyStarted then
         OpenPartyRun()
+    elseif isJoining and not isStarted then
+        OpenPartyView()
     end
 
     wasPartyStarted = isStarted
+    wasInParty = state ~= nil
 
     if not state then
         if currentView == "PartyView" then
@@ -521,13 +538,7 @@ local function OnDuelStarted()
     surrenderButton.Label.Text = "Surrender"
     teammatePanel.Visible = false
 
-    for _, gui in pairs(Players.LocalPlayer.PlayerGui:GetChildren()) do
-        if gui:IsA("ScreenGui") and gui.Name:sub(-6) == "Screen" then
-            gui.Enabled = false
-        end
-    end
-
-    menu.Enabled = false
+    ScreenPages.Show(nil)
     hud.Enabled = true
 end
 
@@ -727,10 +738,15 @@ function MultiplayerController.Init()
         Respond(false)
     end)
 
-    -- Opening the screen starts at the hub; leaving it leaves the queue
+    -- Opening the screen starts at the hub (or the party, while in one that hasn't set off); leaving it leaves the queue
     screen:GetPropertyChangedSignal("Enabled"):Connect(function()
         if screen.Enabled then
-            ShowView("Hub")
+            local party = PartyController.State
+            ShowView(party and not party.Started and "PartyView" or "Hub")
+
+            if party then
+                RefreshParty()
+            end
         elseif not hud.Enabled then
             if isQueued then
                 DuelRemote:FireServer("LeaveQueue")

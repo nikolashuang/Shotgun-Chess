@@ -1,23 +1,28 @@
 -- Game version shown in the corner of every screen, and the patch notes on the main menu
 -- Bump the last number for each release (a day can have several), and the middle one (resetting the last) only for a huge update
 local PatchNotes = {
-    VERSION = "0.6.8",
+    VERSION = "0.7.1",
 
     -- Newest first
     Releases = {
         {
-            Version = "0.6.8",
+            Version = "0.7.1",
             Date = "Nov 29",
             Title = "Co-op Fixes and Ability Names",
             Notes = {
                 "Fixed co-op votes breaking the game when two players voted at nearly the same time. Votes are now counted one at a time, late ones are ignored, and no one can vote during a fight.",
+                "Fixed Mystery encounters and Rest Sites not opening their choice screen in co-op (and after a duel).",
+                "Accepting a co-op Expedition invite now takes you straight to the party screen.",
+                "Expedition map nodes: hover to see what a node is, click to go straight in (or cast your vote in co-op). No more extra Fight or Enter button.",
+                "Co-op Expeditions now need at least 2 players to start.",
                 "Party votes now show each player's avatar under the node or choice they voted for.",
+                "Mysteries the party votes on (fight or walk away) now show the vote countdown on their own screen.",
                 "The info card and the Expedition map now show which class you have equipped.",
                 "The Special and Ultimate buttons now show your class's ability names. Hover over one to see what it does.",
             },
         },
         {
-            Version = "0.6.7",
+            Version = "0.7.0",
             Date = "Nov 29",
             Title = "Co-op Expeditions",
             Notes = {
