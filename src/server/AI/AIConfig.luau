@@ -33,6 +33,8 @@ local AIConfig = {
         Pawn = {Advance = 600, Attack = 500, Defend = 0, Evade = 0, Position = 0, Teamwork = 0},
         -- Stay behind the army and keep raising it; Advance walks toward the fallen while a raise is ready
         Necromancer = {Evade = 600, Defend = 300, Attack = 400, Position = 300, Teamwork = 400, Advance = 350},
+        -- Stays beside the army to rally it forward; only attacks when no ally is near
+        Regent = {Teamwork = 600, Position = 450, Defend = 400, Evade = 400, Attack = 350, Advance = 200},
     },
 
     -- How much each piece is worth to its side: what losing it costs, and what killing it is worth
@@ -46,6 +48,7 @@ local AIConfig = {
         FallenRook = 5,
         FallenKnight = 4,
         Necromancer = 7,
+        Regent = 4,
         Queen = 9,
         King = 20,
     },

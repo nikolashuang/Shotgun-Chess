@@ -33,6 +33,7 @@ local MOVES = {
     FallenBishop = "Slides diagonally",
     FallenRook = "Slides in straight lines",
     Necromancer = "Slides like a Rook, raises the fallen",
+    Regent = "Jumps like a Knight, rallies allies",
     SniperBishop = "Never moves, shoots marked tiles",
     Ghost = "Up to 2 tiles straight, through walls",
     Zombie = "Steps 1 tile every other turn",
@@ -77,8 +78,8 @@ local function FormatNumber(value)
 end
 
 -- Damage at each tile of range, close to far, as the server works it out
-local function GetGunDamage(shotgunName, className, bonus)
-    local weapon = ShotgunRules.GetWeapon(shotgunName, className)
+local function GetGunDamage(shotgunName, className, bonus, tuning)
+    local weapon = ShotgunRules.GetWeapon(shotgunName, className, tuning)
     if not weapon then return "" end
 
     local damages = {}
@@ -111,7 +112,7 @@ local function GetPlayerKing()
         -- The player knows what their own King can do
         HideMoves = true,
         Name = state and state.Class and string.format("%s King", GetClassName(state.Class)) or "King",
-        Damage = state and state.Shotgun and GetGunDamage(state.Shotgun, state.Class, state.DamageBonus or 0) .. " dmg" or "",
+        Damage = state and state.Shotgun and GetGunDamage(state.Shotgun, state.Class, state.DamageBonus or 0, state.ShotgunTuning) .. " dmg" or "",
     }
 end
 

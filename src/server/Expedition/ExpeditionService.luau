@@ -71,6 +71,8 @@ end
 
 local function AddReward(run, kind, summary)
     local gold, exp, silver = ExpeditionRules.GetReward(run, kind)
+    gold = ExpeditionRules.GetEarned(run, "Gold", gold)
+    silver = ExpeditionRules.GetEarned(run, "Silver", silver)
 
     run.Gold += gold
     run.Exp += exp
@@ -81,12 +83,12 @@ local function AddReward(run, kind, summary)
     summary.Silver = (summary.Silver or 0) + silver
 end
 
--- Artifacts not held yet, so none is found twice
-local function GetArtifactOptions(run)
+-- Artifacts not held yet, so none is found twice; cursed lists Minsky's Cursed Dolls instead of the normal pool
+local function GetArtifactOptions(run, cursed)
     local options = {}
 
-    for name in pairs(ArtifactConfig.Pool) do
-        if not table.find(run.Artifacts, name) then
+    for name, artifact in pairs(ArtifactConfig.Pool) do
+        if not table.find(run.Artifacts, name) and (artifact.Cursed == true) == (cursed == true) then
             table.insert(options, name)
         end
     end
@@ -94,6 +96,21 @@ local function GetArtifactOptions(run)
     table.sort(options)
 
     return options
+end
+
+-- Artifacts that do something the moment they're picked up
+local function AddArtifact(run, name, slot)
+    if slot then
+        run.Artifacts[slot] = name
+    else
+        table.insert(run.Artifacts, name)
+    end
+
+    if name == "RoyalBloodVial" then
+        local health = ArtifactConfig.Pool.RoyalBloodVial.HEALTH
+        run.MaxHealth += health
+        run.Health += health
+    end
 end
 
 -- With a free slot it goes straight in; holding the max, the player picks one to replace or declines it
@@ -107,7 +124,7 @@ local function GiveArtifact(run, name)
     end
 
     if ExpeditionRules.HasArtifactRoom(run) then
-        table.insert(run.Artifacts, name)
+        AddArtifact(run, name)
     else
         run.PendingArtifact = name
     end
@@ -123,7 +140,7 @@ local function ResolveArtifact(player, choice, slot)
         if typeof(slot) ~= "number" or not run.Artifacts[slot] then return end
 
         -- Discarded Artifacts are gone for good
-        run.Artifacts[slot] = run.PendingArtifact
+        AddArtifact(run, run.PendingArtifact, slot)
     elseif choice ~= "Decline" then
         return
     end
@@ -293,7 +310,7 @@ end
 local function PayCollected(run, rules, summary)
     for _, chest in ipairs(rules and rules.Collected or {}) do
         if chest == "Gold" then
-            local gold = ExpeditionConfig.Exclusives.HauntedMansion.CHEST_GOLD
+            local gold = ExpeditionRules.GetEarned(run, "Gold", ExpeditionConfig.Exclusives.HauntedMansion.CHEST_GOLD)
             run.Gold += gold
             summary.Gold += gold
         elseif chest == "Artifact" then
@@ -304,7 +321,7 @@ local function PayCollected(run, rules, summary)
                 summary.Artifact = artifact
                 summary.ArtifactPending = run.PendingArtifact ~= nil
             else
-                local silver = ExpeditionConfig.Exclusives.HauntedMansion.ARTIFACT_SILVER
+                local silver = ExpeditionRules.GetEarned(run, "Silver", ExpeditionConfig.Exclusives.HauntedMansion.ARTIFACT_SILVER)
                 run.Silver += silver
                 summary.Silver += silver
             end
@@ -394,6 +411,10 @@ function ExpeditionService.CreateMatch(player, nodeId)
 
     match.RegionAI = ExpeditionRules.GetRegion(run)
     match.SummonBonus = {Health = upgrades.SummonHealth, Damage = upgrades.SummonDamage}
+    match:SetArtifacts(run.Artifacts, {
+        GuardianReady = (run.GuardianCooldown or 0) <= 0,
+        GluttonKills = run.GluttonKills or 0,
+    })
     match.ScaleEnemy = function(pieceType)
         return ExpeditionRules.GetEnemyHealth(pieceType, act), ExpeditionRules.GetEnemyDamageBonus(pieceType, act)
     end
@@ -406,6 +427,7 @@ function ExpeditionService.CreateMatch(player, nodeId)
     king.Health = run.Health
     king.DamageBonus = upgrades.Damage
     king:SetAmmoBonus(ExpeditionRules.GetAmmoBonus(run, shotgun))
+    match:ApplyKingArtifacts()
 
     side.UltimateCharge = upgrades.StartCharge
     side.MaxEnergy = math.max(side.MaxEnergy + upgrades.Energy, 1)
@@ -438,8 +460,28 @@ function ExpeditionService.CreateMatch(player, nodeId)
 
         if result == "Victory" or result == "Failed" then
             -- A failed encounter still ends with the King alive, but without the after-battle heal
-            local heal = result == "Victory" and upgrades.HealAfterBattle or 0
+            local heal = result == "Victory" and ExpeditionRules.GetHealing(run, upgrades.HealAfterBattle) or 0
+            -- The Gluttonous Doll raises max health mid-fight
+            run.MaxHealth = king.MaxHealth
             run.Health = math.min(king.Health + heal, run.MaxHealth)
+
+            local log = match.ArtifactLog
+            run.GluttonKills = log.GluttonKills
+
+            -- The Guardian Token recharges over Battles and Elites won
+            if result == "Victory" and not isEncounter and (node.Type == "Battle" or node.Type == "Elite") then
+                run.GuardianCooldown = math.max((run.GuardianCooldown or 0) - 1, 0)
+            end
+
+            if log.GuardianUsed then
+                run.GuardianCooldown = ArtifactConfig.Pool.GuardianToken.COOLDOWN
+            end
+
+            -- The Guardian Totem shatters once it has saved the King
+            local totem = table.find(run.Artifacts, "GuardianTotem")
+            if log.TotemUsed and totem then
+                table.remove(run.Artifacts, totem)
+            end
 
             if run.Companion then
                 local companion = match.Companion
@@ -482,14 +524,16 @@ local function SendEncounter(player, run)
     end
 
     if encounter.Kind == "Shop" then
-        data.Stock = run.Shops[run.Act .. "." .. encounter.Node]
+        local key = run.Act .. "." .. encounter.Node
+        data.Stock = run.Shops[key]
+        data.Minsky = run.MinskyShops ~= nil and run.MinskyShops[key] == true
     end
 
     ExpeditionRemote:FireClient(player, "Encounter", data)
 end
 
-local function NewShopStock(run)
-    local options = GetArtifactOptions(run)
+local function NewShopStock(run, isMinsky)
+    local options = GetArtifactOptions(run, isMinsky)
     local random = Random.new()
     random:Shuffle(options)
 
@@ -514,7 +558,15 @@ local function OpenEncounter(player, run, nodeId, node)
         encounter.Name = "Shop"
 
         local key = run.Act .. "." .. nodeId
-        run.Shops[key] = run.Shops[key] or NewShopStock(run)
+
+        if not run.Shops[key] then
+            -- Sometimes the shopkeeper is Minsky, selling only his Cursed Dolls
+            local isMinsky = random:NextNumber() < ExpeditionConfig.Shop.MINSKY_CHANCE or run.DevMinsky == true
+            run.DevMinsky = nil
+            run.MinskyShops = run.MinskyShops or {}
+            run.MinskyShops[key] = isMinsky or nil
+            run.Shops[key] = NewShopStock(run, isMinsky)
+        end
     else
         local name, isExclusive = ExpeditionRules.RollMystery(run, random)
 
@@ -642,7 +694,7 @@ local function ApplyChoice(player, run, encounter, choice, extra, summary)
         end
     elseif name == "Doctor" then
         if choice == "Treatment" then
-            run.Health = run.MaxHealth
+            run.Health += ExpeditionRules.GetHealing(run, run.MaxHealth - run.Health)
         else
             run.MaxHealth += MysteryConfig.Doctor.VITALITY
             run.Health += MysteryConfig.Doctor.VITALITY
@@ -759,7 +811,7 @@ local function Dig(player, nodeId, column, row)
     summary.Encounter = "Treasure"
     summary.Found = isFound
 
-    local silver = ExpeditionRules.GetTreasureSilver(isFound and #treasure.Digs or nil)
+    local silver = ExpeditionRules.GetEarned(run, "Silver", ExpeditionRules.GetTreasureSilver(isFound and #treasure.Digs or nil))
     run.Silver += silver
     summary.Silver = silver
     AddReward(run, "Encounter", summary)
@@ -821,7 +873,7 @@ local function Abandon(player)
 end
 
 -- Node types the dev panel can open besides the Mysteries and Regional Encounters
-local DEV_NODE_TYPES = {Battle = true, Elite = true, Boss = true, Rest = true, Shop = true}
+local DEV_NODE_TYPES = {Battle = true, Elite = true, Boss = true, Rest = true, Shop = true, MinskyMarket = true}
 
 local function IsMysteryName(name)
     return table.find(MysteryConfig.ENCOUNTERS, name) ~= nil or ExpeditionConfig.Exclusives[name] ~= nil
@@ -854,12 +906,14 @@ local function DevOpen(player, run, value)
         run.DevEncounter = value
         OpenEncounter(player, run, nodeId, {Type = "Mystery"})
     else
-        OpenEncounter(player, run, nodeId, {Type = value})
+        -- Minsky's Market is a Shop that always rolls as his
+        run.DevMinsky = value == "MinskyMarket" or nil
+        OpenEncounter(player, run, nodeId, {Type = value == "MinskyMarket" and "Shop" or value})
     end
 end
 
--- Developer shortcuts for testing: pin the next encounter, open one right away on the next node, or jump to an
--- Act's map
+-- Developer shortcuts for testing: pin the next encounter, open one right away on the next node, jump to an Act's
+-- map, or hand out an Artifact
 local function DevAction(player, action, value)
     if not DevConfig.IsDev(player) then return end
 
@@ -873,6 +927,13 @@ local function DevAction(player, action, value)
         if not IsMysteryName(value) then return end
 
         run.DevEncounter = value
+    elseif action == "DevArtifact" then
+        -- Grants an Artifact, or empties the slots with "Clear"
+        if value == "Clear" then
+            run.Artifacts = {}
+        elseif ArtifactConfig.Pool[value] and not ExpeditionRules.HasArtifact(run, value) then
+            GiveArtifact(run, value)
+        end
     elseif action == "DevAct" then
         if not ExpeditionConfig.Acts[value] then return end
 
@@ -907,7 +968,7 @@ function ExpeditionService.Init()
             LeaveShop(player, first)
         elseif action == "Artifact" then
             ResolveArtifact(player, first, second)
-        elseif action == "DevEncounter" or action == "DevOpen" or action == "DevAct" then
+        elseif action == "DevEncounter" or action == "DevOpen" or action == "DevAct" or action == "DevArtifact" then
             DevAction(player, action, first)
         end
     end)

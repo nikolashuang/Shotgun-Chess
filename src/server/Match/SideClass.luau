@@ -27,8 +27,15 @@ function SideClass.new(match, player, team, king, className)
     self.Ability = nil
 
     self.HasMoved = false
+    -- Steps taken this turn (Winged Boots allow two), and free ones left (Worn Cleats)
+    self.MovesMade = 0
+    self.FreeMoves = 0
     -- Each action can be used once per turn
     self.UsedActions = {}
+
+    -- Turns this side has started, counting the first, and energy owed on the next one (Guardian Totem)
+    self.TurnsTaken = 1
+    self.BonusEnergy = 0
 
     self.Energy = EnergyConfig.START_ENERGY
     -- Lowered by Expedition upgrades (Blessing of Power's cost)

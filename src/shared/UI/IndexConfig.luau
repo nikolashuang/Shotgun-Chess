@@ -18,6 +18,8 @@ local IndexConfig = {
             Notes = "Slides any distance in any direction. Guards every Elite and Boss Battle."},
         {Id = "Necromancer", Name = "Necromancer", Piece = "Necromancer", Where = "Gravehollow",
             Notes = "Slides like a Rook. Raises a fallen ally within 3 tiles at half health instead of acting (3 turn cooldown, twice per battle). Can't raise Kings, Queens or other Necromancers."},
+        {Id = "Regent", Name = "Regent", Piece = "Regent", Where = "King's Throne",
+            Notes = "Jumps like a Knight. Instead of attacking, rallies every ally around him: a 1 health shield for a turn and +1 damage. Only attacks when no ally is near."},
         {Id = "FallenKnight", Name = "Fallen Knight", Piece = "FallenKnight", Where = "Gravehollow: Fallen Knight",
             Notes = "Moves and strikes like both a King and a Knight. Beat him and he joins your Expedition."},
         {Id = "FallenPawn", Name = "Fallen Pawn", Piece = "FallenPawn", Where = "Not in the Expedition yet",

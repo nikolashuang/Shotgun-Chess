@@ -18,6 +18,8 @@ end
 local STEPS = {
     Ghost = GHOST,
     Zombie = KING,
+    -- King's Throne's Knight variant jumps like a Knight
+    Regent = KNIGHT,
 }
 
 local SLIDES = {

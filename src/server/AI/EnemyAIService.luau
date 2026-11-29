@@ -563,7 +563,8 @@ local function GetOptions(context, piece)
 
     if piece.Type == "King" then
         AddShots(context, piece, options)
-    else
+    elseif not piece.isRallying then
+        -- A Regent that rallied this turn has spent its action and can only move
         -- Attacks resolve before anyone moves, so their lines are checked against the board at the start of the turn
         local function IsBlocked(column, row)
             return context.StartOccupied[GetKey(column, row)] == true

@@ -69,7 +69,7 @@ local ExpeditionConfig = {
     --ENEMIES--
 
     Enemies = {
-        Points = {Pawn = 1, Knight = 3, Bishop = 3, Rook = 5, Queen = 9, King = 0, Necromancer = 7, FallenBishop = 3, FallenRook = 5},
+        Points = {Pawn = 1, Knight = 3, Bishop = 3, Rook = 5, Queen = 9, King = 0, Necromancer = 7, Regent = 4, FallenBishop = 3, FallenRook = 5},
 
         ELITE_BONUS = 6,
         BOSS_BONUS = 12,
@@ -87,16 +87,18 @@ local ExpeditionConfig = {
         KING_TILE = {6, 10},
 
         -- Most of a unique piece one encounter can field
-        MaxCount = {Queen = 1, Necromancer = 2},
+        MaxCount = {Queen = 1, Necromancer = 2, Regent = 2},
     },
 
     -- Enemies get stronger every Act; Act I uses the base stats
     Scaling = {
-        -- Compounded per Act from the base, rounded up
-        HEALTH_PER_ACT = 0.25,
-        DamagePerAct = {Pawn = 1, Knight = 2, Bishop = 2, Rook = 2, Queen = 2, King = 0, FallenBishop = 2, FallenRook = 2},
+        -- Share of base health added in each Act, rounded up
+        HealthByAct = {0, 0.2, 0.4},
+        -- Damage added in each Act; Kings get the health only
+        DamageByAct = {0, 1, 2},
+        NO_DAMAGE = {King = true},
         -- Variants with their own stats are never scaled
-        FIXED = {Necromancer = true, FallenKnight = true, SniperBishop = true, Ghost = true, Zombie = true},
+        FIXED = {Necromancer = true, Regent = true, FallenKnight = true, SniperBishop = true, Ghost = true, Zombie = true},
     },
 
     -- Enemy AI rating for every Expedition battle (a key of AIConfig.Ratings)
@@ -112,14 +114,48 @@ local ExpeditionConfig = {
         AmmoByShotgun = {DoubleBarrel = 2},
     },
 
+    -- name -> {DisplayName, Description, Price, Cursed, tuning}; prices are placeholders until the Shop is tuned
+    -- Cursed Dolls are only sold at Minsky's Market and never dropped
     Artifacts = {
         MAX = 5,
-        -- Artifact designs and prices are still to be made; name -> {DisplayName, Description, Price}
-        Pool = {},
+        Pool = {
+            EnchantedBead = {DisplayName = "Enchanted Bead", Description = "Begin each combat with +1 energy.", Price = 50, ENERGY = 1},
+            HornFlute = {DisplayName = "Horn Flute", Description = "Command more than once per turn.", Price = 70},
+            GuardianToken = {DisplayName = "Guardian Token", Description = "When a hit would kill you, gain a 7 health shield first. Recharges after 3 Battles.",
+                Price = 80, SHIELD = 7, COOLDOWN = 3},
+            GuardianTotem = {DisplayName = "Guardian Totem", Description = "When a hit would kill you, revive at 50% health with +1 energy next turn. Shatters after one use.",
+                Price = 80, HEALTH_SHARE = 0.5, ENERGY = 1},
+            HandcraftedScope = {DisplayName = "Handcrafted Scope", Description = "Shotgun +1 range and a tighter spread.", Price = 60, RANGE = 1, ARC_DEGREES = 14},
+            CalvaryDrape = {DisplayName = "Calvary Drape", Description = "Summon more than once per turn.", Price = 70},
+            Bandolier = {DisplayName = "Bandolier", Description = "Carry +1 ammo.", Price = 40, AMMO = 1},
+            MagicEmblem = {DisplayName = "Magic Emblem", Description = "Start each combat with a 2 health shield that lasts until broken.", Price = 50, SHIELD = 2},
+            StealthCloth = {DisplayName = "Stealth Cloth", Description = "Your kills turn you invisible for a turn. Summons' kills don't count.", Price = 60},
+            KingsPillow = {DisplayName = "King's Pillow", Description = "Resting heals 15% more.", Price = 40, HEAL_MISSING = 0.15},
+            BellowingTrumpet = {DisplayName = "Bellowing Trumpet", Description = "Commands cost 1 energy per 3 tiles.", Price = 60, TILES_PER_ENERGY = 3},
+            BadgeOfHonor = {DisplayName = "Badge of Honor", Description = "Your Pawns promote to a Knight or Bishop on the last row.", Price = 50,
+                PROMOTIONS = {"Knight", "Bishop"}},
+            WingedBoots = {DisplayName = "Winged Boots", Description = "Move twice per turn.", Price = 70, MOVES = 2},
+            SilverHorseshoe = {DisplayName = "Silver Horseshoe", Description = "Gain 25% more Silver.", Price = 50, SILVER = 0.25},
+            GoldenToad = {DisplayName = "Golden Toad", Description = "Gain 10% more Gold.", Price = 40, GOLD = 0.1},
+            PristinePocketWatch = {DisplayName = "Pristine Pocket Watch", Description = "Gain +1 energy every 3 turns.", Price = 60, EVERY = 3, ENERGY = 1},
+            RoyalBloodVial = {DisplayName = "Royal Blood Vial", Description = "+3 max health when picked up.", Price = 50, HEALTH = 3},
+            WornCleats = {DisplayName = "Worn Cleats", Description = "Your first move each combat is free.", Price = 40},
+
+            DoubleEdgedDoll = {DisplayName = "Minsky's Double Edged Doll", Description = "Take +1 damage from every hit. Deal +1 damage with your shots and summons.",
+                Price = 50, Cursed = true, TAKEN = 1, DEALT = 1},
+            StrawDoll = {DisplayName = "Minsky's Straw Doll", Description = "Damage to your King or summons is shared between them, at least 2 each.",
+                Price = 50, Cursed = true, MIN_SHARE = 2},
+            GluttonousDoll = {DisplayName = "Minsky's Gluttonous Doll", Description = "+1 max health every 3 kills. All healing is reduced by 75%.",
+                Price = 50, Cursed = true, KILLS = 3, HEALTH = 1, HEALING = 0.25},
+            ShackledDoll = {DisplayName = "Minsky's Shackled Doll", Description = "Moving costs 2 energy. +2 shotgun damage.",
+                Price = 50, Cursed = true, MOVE_COST = 2, DAMAGE = 2},
+        },
     },
 
     Shop = {
         INVENTORY_SIZE = 3,
+        -- Chance a Shop is Minsky's Market, which only sells Cursed Dolls
+        MINSKY_CHANCE = 0.2,
     },
 
     -- Mystery encounters, rolled on entry and never the same one twice in a row
@@ -241,7 +277,7 @@ local ExpeditionConfig = {
             DisplayName = "King's Throne",
             Act = 1,
             BossClass = "Monarch",
-            EnemyPool = {"Pawn", "Knight", "Bishop", "Rook"},
+            EnemyPool = {"Pawn", "Knight", "Bishop", "Rook", "Regent"},
             Exclusives = {},
             AIWeights = {Defend = 1.3, Teamwork = 1.15, Attack = 0.9},
             Risk = 1.25,

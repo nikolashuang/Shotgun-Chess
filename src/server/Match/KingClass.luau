@@ -25,7 +25,12 @@ function KingClass.new(player, column, row, shotgunName, className, team)
     self.Health = 15
 
     self.ShotgunName = shotgunName
+    self.ClassName = className
     self.Shotgun = ShotgunRules.GetWeapon(shotgunName, className)
+    -- Expedition Artifacts that change the shotgun's reach: {Range, Arc}
+    self.Tuning = nil
+    -- Share of every heal the King actually gets (the Gluttonous Doll cuts it)
+    self.HealingScale = 1
     -- Expedition Gun Maintenance; set with SetAmmoBonus so the King starts full
     self.AmmoBonus = 0
     self.Ammo = self.Shotgun.MaxAmmo
@@ -62,7 +67,13 @@ function KingClass:IsAlive()
 end
 
 function KingClass:Heal(amount)
+    amount = math.floor(amount * self.HealingScale)
     self.Health = math.min(self.Health + amount, self.MaxHealth)
+end
+
+function KingClass:SetTuning(tuning)
+    self.Tuning = tuning
+    self.Shotgun = ShotgunRules.GetWeapon(self.ShotgunName, self.ClassName, tuning)
 end
 
 -- Places the king without checking king movement (abilities that move it their own way)

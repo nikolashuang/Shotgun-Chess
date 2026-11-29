@@ -150,6 +150,20 @@ function ActionPanelController.SetSpecialCost(cost)
     end
 end
 
+-- Artifacts change what the King's step and commands cost
+function ActionPanelController.SetCosts(moveCost, commandTilesPerEnergy)
+    local moveLabel = buttonsByAction.Move and buttonsByAction.Move:FindFirstChild("CostLabel")
+    if moveLabel and moveCost then
+        moveLabel.Text = moveCost == 0 and "Free" or moveCost .. " Energy"
+    end
+
+    local commandLabel = buttonsByAction.Command and buttonsByAction.Command:FindFirstChild("CostLabel")
+    if commandLabel then
+        local highest = BoardRules.GetCommandCost(1, 1, BoardConfig.SIZE, BoardConfig.SIZE, commandTilesPerEnergy)
+        commandLabel.Text = string.format("%d-%d Energy", CombatConfig.ActionCost.Command, highest)
+    end
+end
+
 -- A king with no class only has normal turns and summons, so class actions are hidden
 function ActionPanelController.SetClassActionsVisible(isVisible)
     for _, action in ipairs(CLASS_ACTIONS) do

@@ -208,7 +208,7 @@ A replayable roguelike run, separate from Story Mode. Spec: the Expedition desig
 - **Silver** is the run's currency for every purchase. Battles pay Silver (Battle 15, Elite 30, Boss 50, encounter fights 10) and Treasure Hunts pay 5–60. It carries between Acts and is lost when the run ends.
 - **Gold and XP** collect in the pouch (Battle 100/50, Elite 200/100, Boss 500/250, encounter fights 100/50, other encounters 25 XP, Rest 20 XP; x1 / x1.5 / x2 by Act) and are only paid out when Act III is beaten. Abandoning forfeits them.
 - **Upgrades** last for the run only and never touch Campaign, PvP or the profile: King max health, shotgun damage, ammo capacity (Gun Maintenance), summon health and damage, starting Ultimate charge, heal after battles, max energy.
-- **Artifacts:** up to 5, no duplicates. Elites drop one, Shops sell them for Silver. Holding 5, a new one replaces a chosen slot or is left behind. Artifact designs and prices are not made yet (`ExpeditionConfig.Artifacts.Pool` is empty), so Elites drop nothing and Shops are empty for now.
+- **Artifacts:** up to 5, no duplicates. Elites drop one, Shops sell them for Silver. Holding 5, a new one replaces a chosen slot or is left behind. Elites, Shops and the Haunted Mansion's chest only give normal Artifacts; Cursed Dolls only come from Minsky's Market. See Artifacts below.
 
 ### Health, Checkpoints and Failure
 
@@ -224,13 +224,48 @@ A replayable roguelike run, separate from Story Mode. Spec: the Expedition desig
 - Costs: Pawn 1, Knight 3, Bishop 3, Rook 5, Queen 9, King 0, Necromancer 7. Elites and Bosses always field one Queen (her 9 comes out of the budget); Bosses add the region's King on his fixed tile (Queen column 5, King column 6 of the back row). 2 points are kept for Pawns, Knights/Bishops/Rooks (and Necromancers in Gravehollow) spend most of the rest with Rooks likelier as the budget grows, then Pawns fill (max 5). Max 1 Queen, 2 Necromancers. Bishops alternate square colors.
 - Enemies spawn on rows 7–10 (the back of the 10×10 board).
 - Armies with a King are beaten by killing the King, armies without one by clearing every enemy piece.
-- **Act scaling:** max health x1.25 per Act, compounded and rounded up; damage +1 per Act for Pawns, +2 for Knights, Bishops, Rooks and Queens. Enemy Kings get the health scaling only. The Necromancer and Fallen Knight keep their own stats. Player summons don't scale with Acts. Promoted pawns take the Act's stats for their new piece.
+- **Act scaling** (Patch 0.6.6, `ExpeditionConfig.Scaling`): health +20% in Act II and +40% in Act III over base, rounded up; damage +1 in Act II and +2 in Act III for every scaled piece, Pawns included. Enemy Kings get the health scaling only. The Regent is tuned for King's Throne and isn't scaled. The Necromancer and Fallen Knight keep their own stats. Player summons don't scale with Acts. Promoted pawns take the Act's stats for their new piece.
 - **Boss Kings** fight with their region's class: King's Throne Monarch, Thorned Forest Hunter, Cliffside Bandit, Outskirts Gunslinger, Gravehollow Reaper.
 - **Regional AI:** every region uses the same AI with its own directive multipliers and risk tolerance (`ExpeditionConfig.Regions[...].AIWeights` / `Risk`): King's Throne defends and avoids bad trades, Thorned Forest weights position (blocking escape tiles) and teamwork, Cliffside position and advance (confinement), Outskirts attack with low risk aversion, Gravehollow defends its Necromancers and trades freely.
 
 ### Necromancer (Gravehollow)
 
 Rook variant: 12 health, 3 damage, 7 points, Rook movement. Before planning, a Necromancer whose raise is ready spends its action raising the most valuable fallen ally within 3 tiles onto its free death tile at half its max health (rounded up), with its Act-scaled damage; the raised piece can't act until the next enemy turn. 3-turn cooldown, 2 raises each. Can't raise Kings, Queens or Necromancers; a piece is raised once per battle; raised pieces drop no Reaper souls. The AI keeps it back (high Evade) and walks it toward fallen allies while a raise is ready. Its sprite (Nov 28 2026) is the Rook recolored deep purple with a lavender outline, a staff with a green orb slung across its back (`art/tools/build_atlas.py` `SPECIAL`, `add_staff`); before that it was the Rook tinted green.
+
+### Regent (King's Throne, Patch 0.6.6)
+
+Knight variant: 7 health, 4 damage, 4 points, Knight movement (jumps traps like a Knight), max 2 per army, King's Throne only. Uses the Knight's sprite tinted red (`PieceConfig.SpriteStandIns`) until he gets his own red-cloaked sprite. **Rally is his action:** at the start of each enemy turn (after Necromancers raise), a Regent with any ally in the 3×3 around him rallies them instead of attacking: each gets a 1-health shield until the next enemy turn and +1 damage (`PieceConfig.Regent`). A rallying Regent can still move. Rallies don't stack between Regents, and last turn's rally wears off before the next. With no ally near, he attacks like a Knight. AI weights favour Teamwork and Position (`AIConfig.Weights.Regent`).
+
+### Artifacts (Patch 0.6.6)
+
+Tuning and placeholder prices (40–80 Silver) live in `ExpeditionConfig.Artifacts.Pool`. In-fight effects are in `MatchClass` (`--ARTIFACTS--`), run effects in `ExpeditionService` / `ExpeditionRules`.
+
+| Artifact | Effect |
+|---|---|
+| Enchanted Bead | +1 energy at the start of each combat. |
+| Horn Flute | Command any number of times a turn (each still costs energy). |
+| Guardian Token | When a hit would kill the King, he gains a 7-health shield first (it lasts until broken). Recharges after 3 Battles or Elites won. |
+| Guardian Totem | When a hit would still kill him, the King is set to 50% of his max health and gets +1 energy next turn. Shatters after one use. |
+| Handcrafted Scope | Shotgun +1 range, spread 14° narrower (never below 10°). |
+| Calvary Drape | Summon any number of times a turn. |
+| Bandolier | +1 ammo. |
+| Magic Emblem | 2-health shield at the start of each combat, lasting across turns until broken. |
+| Stealth Cloth | A kill by the King's own weapons hides him until his next turn: enemies can't attack or shoot him. Summons' kills don't count. |
+| King's Pillow | Rest heals 85% of missing health (70% + 15%). |
+| Bellowing Trumpet | Commands cost 1 energy per 3 tiles (was 2), minimum 1. |
+| Badge of Honor | A player Pawn reaching the last row opens a box under it with Knight and Bishop portraits; the player picks one (full health). It waits until picked. |
+| Winged Boots | Two moves per turn, each paying its cost. |
+| Silver Horseshoe | +25% Silver earned (rounded down). |
+| Golden Toad | +10% Gold earned (rounded down). |
+| Pristine Pocket Watch | +1 energy on turns 3, 6, 9… of each combat. |
+| Royal Blood Vial | +3 max health and +3 health when picked up. |
+| Worn Cleats | First move each combat costs 0. |
+
+Minsky's Cursed Dolls (`Cursed = true`): **Double Edged** (the King takes +1 from every enemy hit; +1 to his shotgun hits per blast and to summons' damage), **Straw** (a hit on the King or a summon is split between the King and his summons, at least 2 each; the one hit always takes a share, the rest go to random allies; the Fallen Knight is left out), **Gluttonous** (+1 max health and health every 3 kills by the player's side, Necromancer-raised pieces excluded; all healing (Rest, Treatment, after-battle, Reaper's High) is cut to 25%, rounded down), **Shackled** (moving costs 2 energy, Worn Cleats' free move still free; +2 shotgun damage). **Flame Doll is on hold** (needs tuning, not in the pool).
+
+### Shop (Patch 0.6.6)
+
+3 random Artifacts the run doesn't hold, bought with Silver; stock is rolled once per node and kept in the run. 20% of Shops are **Minsky's Market** (`Shop.MINSKY_CHANCE`, kept in `run.MinskyShops`), which stock only Cursed Dolls; the panel's title reads "Minsky's Market".
 
 ### Universal Mystery Encounters
 
@@ -262,12 +297,14 @@ Same structure, +5 to every Act's starting allocation, Rest Sites keep their cho
 
 ### Developer Tools
 
+Patch 0.6.6: `ExpeditionRemote` `DevArtifact <name>` grants any Artifact (`Clear` empties the slots), and the Dev Encounters list has **Minsky's Market**.
+
 Dev accounts can send `ExpeditionRemote` `DevEncounter <name>` (pins the next Mystery roll, Regional Encounters included), `DevOpen <name>` (opens that encounter right away on the next available node) and `DevAct <1-3>` (jumps to an Act's map) for testing. The Expedition screen has a dev-only **Dev Encounters** button listing every encounter (Battle, Elite, Boss, each Mystery, each Regional Encounter with its region, Rest Site, Shop); clicking one sends `DevOpen`, which opens it right away on the run's next node (dropping anything left open there), and battles use the run's current region and allocation. It also has a dev-only **Dev Maps** button: it shows any region's map from a fresh random seed without touching the real run (◀ ▶ change region, New Map rerolls, Exit returns to the run). Nodes can be inspected but not entered.
 
 ### Progression
 
 - Gold buys shotguns. XP raises the account level. Each level needs 100 more XP than the last: 100 for level 2, 200 for level 3, and so on (`ProgressionRules.GetExpToLevel`).
-- **Multiplayer opens at level 5** (`ProgressionConfig.MULTIPLAYER_UNLOCK_LEVEL`, 1,000 total XP), so players can play co-op with friends sooner.
+- **Multiplayer is open to everyone** (Nov 29 2026, level 5 lock removed). Only Duels inside it are level locked.
 - **Duels unlock at level 10** (`ProgressionConfig.DUELS_UNLOCK_LEVEL`, 4,500 total XP), checked on the server. Below that the Duels card shows "Duels [Lv 10]" and can't be opened.
 - Every class is unlocked from the start (Nov 27 2026; they used to come from beating Campaign Kings).
 - **Dev panel:** a Developer button on the main menu, shown only to the accounts in `DevConfig.USER_IDS` (Snoothe3rd). It can unlock everything (all shotguns, classes and the Multiplayer unlock level), add 1000 Gold, or reset the profile. The server checks the account on every request.
@@ -275,7 +312,7 @@ Dev accounts can send `ExpeditionRemote` `DevEncounter <name>` (pins the next My
 
 ## Multiplayer (PvP Duels)
 
-Unlocks at level 10 (the Multiplayer screen itself opens at level 5). Uses the same rules as the campaign (`MatchClass`), with two human sides instead of the AI.
+Unlocks at level 10 (the Multiplayer screen itself has no level lock). Uses the same rules as the campaign (`MatchClass`), with two human sides instead of the AI.
 
 - **Screens:** Multiplayer opens on a **Duels** card (room for more multiplayer modes beside it). Duels opens two cards: **Queue** (searches in place, click again to cancel; pairs the two players who have waited longest) and **Challenge** (the player list on its own screen). Back steps out one screen at a time. Card drawings come from `art/tools/build_armory_icons.py` (sheet in `ArmoryArt`).
 - **Practice** (the last card on the **Singleplayer** screen, after Campaign and Siege; no level needed): Choose Difficulty picks the AI rating (500–2500 in steps of 500, `DuelConfig.PRACTICE_RATINGS`) and the AI king's shotgun and class. It's a normal duel (coin flip for White, 5:00 clock) against `PracticeAIService`, with no rewards.
@@ -402,7 +439,7 @@ Not yet specified in the design doc. Do not implement guesses without confirming
 - Class placeholders: Collector energy amount, trap placement range, Deadeye cone/range numbers, what counts as an "isolated" piece
 - Enemy King shotgun ammo, and whether bosses use their class abilities
 - Regional King and Queen boss abilities (the class abilities now exist for them to use)
-- Expedition: Artifact designs and prices, Shop stock size and prices, King's Throne and Thorned Forest Regional Encounters, the Regional Encounter assumptions listed in the Expedition section (sniper patterns, payload waves, Ghost/Zombie stats, the Mansion layout and its chest rewards, failure penalties), how often Treasure Hunts find Artifacts, Silver amounts (placeholders), whether Elite Expedition needs unlocking, whether Rest heals the Fallen Knight (currently the same 70%)
+- Expedition: Artifact prices (placeholders) and Shop stock size, the Flame Doll's tuning, Regent sprite, whether Rally stacks between Regents (it doesn't for now), King's Throne and Thorned Forest Regional Encounters, the Regional Encounter assumptions listed in the Expedition section (sniper patterns, payload waves, Ghost/Zombie stats, the Mansion layout and its chest rewards, failure penalties), how often Treasure Hunts find Artifacts, Silver amounts (placeholders), whether Elite Expedition needs unlocking, whether Rest heals the Fallen Knight (currently the same 70%)
 - Exact ranges/arcs for Double Barrel and Long Barrel
 - Duel reward amounts and ranked play; whether bolas should skip 3 King turns or fewer
 - Duels with two Outlaws show only the most recent smoke cloud on each screen

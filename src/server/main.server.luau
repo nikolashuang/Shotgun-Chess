@@ -131,6 +131,10 @@ BoardRemote.OnServerEvent:Connect(function(player, action, first, second, third)
         end
 
         match:Command(side, first, second, third)
+    elseif action == "Promote" then
+        if not IsFiniteNumber(first) or typeof(second) ~= "string" then return end
+
+        match:Promote(side, first, second)
     elseif action == "EndTurn" then
         match:EndTurn(side)
     elseif action == "Surrender" then

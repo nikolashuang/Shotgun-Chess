@@ -332,8 +332,9 @@ function ShotgunController.GetWeapon()
     return weapon
 end
 
-function ShotgunController.SetWeapon(shotgunName, className)
-    local newWeapon = ShotgunRules.GetWeapon(shotgunName, className)
+-- tuning {Range, Arc} is the Expedition's Handcrafted Scope
+function ShotgunController.SetWeapon(shotgunName, className, tuning)
+    local newWeapon = ShotgunRules.GetWeapon(shotgunName, className, tuning)
     if newWeapon == weapon then return end
 
     weapon = newWeapon

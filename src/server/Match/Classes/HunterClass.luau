@@ -102,7 +102,7 @@ end
 -- Returns true when the piece was caught, which cancels the rest of its move or attack
 -- Knights jump over traps they cross; only landing on one catches them
 function HunterClass:InterceptPath(piece, column, row)
-    if piece.Type == "Knight" then return false end
+    if piece.Type == "Knight" or piece.Type == "Regent" then return false end
 
     local columnStep = math.sign(column - piece.Column)
     local rowStep = math.sign(row - piece.Row)

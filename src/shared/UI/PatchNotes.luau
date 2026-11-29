@@ -1,10 +1,23 @@
 -- Game version shown in the corner of every screen, and the patch notes on the main menu
 -- Bump the last number for each release (a day can have several), and the middle one (resetting the last) only for a huge update
 local PatchNotes = {
-    VERSION = "0.6.5",
+    VERSION = "0.6.6",
 
     -- Newest first
     Releases = {
+        {
+            Version = "0.6.6",
+            Date = "Nov 29",
+            Title = "Artifacts, Shops and the Regent",
+            Notes = {
+                "Artifacts are here: 18 to find, from the Enchanted Bead's extra energy to Winged Boots that let you move twice. Elites drop them and Shops sell them for Silver.",
+                "Shops now have stock: three Artifacts each, and every visit rolls a new selection.",
+                "Sometimes the shopkeeper is Minsky. His Market only sells Cursed Dolls, Artifacts with a big upside and a catch.",
+                "Badge of Honor lets your Pawns promote: reach the last row and pick a Knight or Bishop from the box under it.",
+                "New King's Throne enemy, the Regent: a red-cloaked Knight who rallies the allies around him with a shield and extra damage instead of attacking.",
+                "Enemy scaling reworked: Act II enemies have +20% health and +1 damage, Act III +40% and +2.",
+            },
+        },
         {
             Version = "0.6.5",
             Date = "Nov 28",

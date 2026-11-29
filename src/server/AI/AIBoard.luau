@@ -163,7 +163,10 @@ function AIBoard.BuildContext(match)
             context.Occupied[key] = true
         end
     end
-    context.Targets[GetKey(king.Column, king.Row)] = context.PlayerKing
+    -- The Stealth Cloth hides the King: nothing can aim at him this turn
+    if not match:IsKingHidden() then
+        context.Targets[GetKey(king.Column, king.Row)] = context.PlayerKing
+    end
     table.insert(context.Whites, context.PlayerKing)
 
     for _, piece in pairs(match.Pieces) do

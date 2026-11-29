@@ -19,6 +19,7 @@ local SummonPanelController = require(script.Parent.SummonPanelController)
 local CombatHudController = require(script.Parent.CombatHudController)
 local SpeedController = require(script.Parent.SpeedController)
 local TerrainController = require(script.Parent.TerrainController)
+local PromotionController = require(script.Parent.PromotionController)
 
 local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BoardRemote")
 
@@ -171,12 +172,21 @@ local function IsAssimilating()
     return turnState.Ability ~= nil and turnState.Ability.Assimilate ~= nil
 end
 
+-- Artifacts change these: Worn Cleats and the Shackled Doll the step, the Bellowing Trumpet commands
+local function GetMoveCost()
+    return turnState and turnState.MoveCost or ActionCost.Move
+end
+
+local function GetCommandCost(fromColumn, fromRow, toColumn, toRow)
+    return BoardRules.GetCommandCost(fromColumn, fromRow, toColumn, toRow, turnState and turnState.CommandTilesPerEnergy)
+end
+
 -- The King's step costs energy like any action; Assimilate's bonus moves are free
 local function CanMove()
     if not IsMyTurn() then return false end
     if IsAssimilating() then return true end
 
-    return not turnState.HasMoved and turnState.Energy >= ActionCost.Move
+    return not turnState.HasMoved and turnState.Energy >= GetMoveCost()
 end
 
 local function SetOverlay(tile, color, transparency)
@@ -305,7 +315,7 @@ local function FilterAffordable(piece, tiles)
     local affordable = {}
 
     for _, tile in pairs(tiles) do
-        if BoardRules.GetCommandCost(piece.Rig.Column, piece.Rig.Row, tile.Column, tile.Row) <= energy then
+        if GetCommandCost(piece.Rig.Column, piece.Rig.Row, tile.Column, tile.Row) <= energy then
             table.insert(affordable, tile)
         end
     end
@@ -469,7 +479,7 @@ local function UpdateEnergyPreview()
         if action == actionPanel.SelectedAction and selectedPiece and column then
             for _, target in pairs(GetCommandTargets(selectedPiece)) do
                 if target.Column == column and target.Row == row then
-                    cost = BoardRules.GetCommandCost(selectedPiece.Rig.Column, selectedPiece.Rig.Row, column, row)
+                    cost = GetCommandCost(selectedPiece.Rig.Column, selectedPiece.Rig.Row, column, row)
                 end
             end
         end
@@ -477,6 +487,8 @@ local function UpdateEnergyPreview()
         cost = turnState and turnState.Ammo < turnState.MaxAmmo and ActionCost.Reload or 0
     elseif action == "Special" then
         cost = ClassConfig.GetSpecialCost(turnState and turnState.Class)
+    elseif action == "Move" then
+        cost = GetMoveCost()
     elseif action then
         cost = ActionCost[action] or 0
     end
@@ -705,7 +717,7 @@ local function OnTileClicked(column, row)
             if not TerrainController.CanKingEnter(kingColumn, kingRow, column, row) then return end
         elseif not CanKingStep(column, row) then
             return
-        elseif turnState.HasMoved or not TryAct(ActionCost.Move, "Move") then
+        elseif turnState.HasMoved or not TryAct(GetMoveCost(), "Move") then
             -- Only a click on a step the King could take warns about energy
             return
         end
@@ -1069,6 +1081,24 @@ function BoardController.Init(actionPanelController)
             BoardController.RefreshPreview()
         elseif action == "PiecePromoted" then
             PieceController.Promote(...)
+
+            if PromotionController.GetPieceId() == (...) then
+                PromotionController.Hide()
+            end
+        elseif action == "PromotionOffered" then
+            local pieceId, options = ...
+            local piece = PieceController.Get(pieceId)
+
+            if piece then
+                PromotionController.Show(board, pieceId, piece.Rig.Column, piece.Rig.Row, options)
+            end
+        elseif action == "ArtifactTriggered" then
+            ShowBoardCall((...))
+        elseif action == "KingHidden" then
+            -- The Stealth Cloth fades the King while nothing can target him
+            if kingRig then
+                kingRig.Sprite.Image.ImageTransparency = (...) and 0.6 or 0
+            end
         elseif action == "ShotFired" then
             OnShotFired(...)
         elseif action == "FanFired" then
@@ -1123,7 +1153,14 @@ function BoardController.Init(actionPanelController)
             OnEnemyShotFired(...)
         elseif action == "TurnState" then
             turnState = ...
-            ShotgunController.SetWeapon(turnState.Shotgun, turnState.Class)
+            ShotgunController.SetWeapon(turnState.Shotgun, turnState.Class, turnState.ShotgunTuning)
+            actionPanel.SetCosts(turnState.MoveCost, turnState.CommandTilesPerEnergy)
+
+            -- The Pawn waiting to promote may have been killed
+            local promotingId = PromotionController.GetPieceId()
+            if promotingId and not PieceController.Get(promotingId) then
+                PromotionController.Hide()
+            end
             -- Loyalty (Monarch) makes the first Queen cheaper until one is summoned
             local queenCost = turnState.Ability and turnState.Ability.QueenCost
             SummonPanelController.SetCostOverrides(queenCost and {Queen = queenCost} or {})
@@ -1153,6 +1190,7 @@ function BoardController.LeaveMatch()
 
     turnState = nil
     commandPieceId = nil
+    PromotionController.Hide()
     actionPanel.ClearSelection()
     PieceController.Clear()
     BoardEffectsController.Clear()

@@ -30,8 +30,9 @@ function PieceClass.new(id, pieceType, team, column, row)
     return self
 end
 
+-- A Regent's Rally adds to its allies' damage until the next enemy turn
 function PieceClass:GetDamage()
-    return (PieceConfig.Damage[self.Type] or 0) + self.DamageBonus
+    return (PieceConfig.Damage[self.Type] or 0) + self.DamageBonus + (self.RallyDamage or 0)
 end
 
 -- Returns the health actually lost

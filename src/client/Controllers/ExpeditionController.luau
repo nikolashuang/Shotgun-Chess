@@ -964,8 +964,9 @@ end
 
 --SHOP--
 
-local function ShowShop(run, nodeId, stock)
+local function ShowShop(run, nodeId, stock, isMinsky)
     encounterNode = nodeId
+    shopPanel.Title.Text = isMinsky and "Minsky's Market" or "Shop"
     shopPanel.Silver.Text = string.format("%d Silver", run.Silver)
 
     local items = shopPanel.Items
@@ -987,7 +988,8 @@ local function ShowShop(run, nodeId, stock)
         end
     end
 
-    -- Artifact designs aren't made yet, so the shelves stay bare until they are
+    -- Everything worth selling is already in the run's Artifacts
+    shopPanel.Empty.Text = "The shelves are bare. You already carry everything they had."
     shopPanel.Empty.Visible = #stock == 0
     shopPanel.Visible = true
 end
@@ -1225,7 +1227,7 @@ local function OnEncounter(data)
     if data.Kind == "Rest" then
         ShowRest(run, data.Node)
     elseif data.Kind == "Shop" then
-        ShowShop(run, data.Node, data.Stock)
+        ShowShop(run, data.Node, data.Stock, data.Minsky)
     elseif data.Name == "Treasure" then
         ShowTreasure(run, data.Node, data.Digs or {})
     elseif data.Fight and not SHOWS_BEFORE_FIGHT[data.Name] then
@@ -1344,6 +1346,7 @@ local function GetDevEncounters()
     table.move(regional, 1, #regional, #encounters + 1, encounters)
     table.insert(encounters, {"Rest", "Rest Site", "Rest"})
     table.insert(encounters, {"Shop", "Shop", "Shop"})
+    table.insert(encounters, {"MinskyMarket", "Minsky's Market", "Shop"})
 
     return encounters
 end

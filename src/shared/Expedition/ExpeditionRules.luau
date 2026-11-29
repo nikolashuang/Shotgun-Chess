@@ -5,6 +5,7 @@ local ExpeditionConfig = require(script.Parent.ExpeditionConfig)
 local ExpeditionMap = require(script.Parent.ExpeditionMap)
 
 local EnemyConfig = ExpeditionConfig.Enemies
+local ArtifactPool = ExpeditionConfig.Artifacts.Pool
 local ScalingConfig = ExpeditionConfig.Scaling
 local MysteryConfig = ExpeditionConfig.Mystery
 local TreasureConfig = MysteryConfig.Treasure
@@ -59,6 +60,9 @@ function ExpeditionRules.NewRun(mode, random)
         },
         -- Artifact names held, in the order they were found
         Artifacts = {},
+        -- Battles left before the Guardian Token is ready again, and kills toward the Gluttonous Doll's next max health
+        GuardianCooldown = 0,
+        GluttonKills = 0,
         -- The Fallen Knight once he joins: {Health, MaxHealth}
         Companion = nil,
 
@@ -75,6 +79,8 @@ function ExpeditionRules.NewRun(mode, random)
         Encounter = nil,
         -- Shop inventories by "Act.Node", kept so a restored checkpoint shows the same stock
         Shops = {},
+        -- Shop keys ("Act.Node") that are Minsky's Market
+        MinskyShops = {},
         -- An Artifact waiting for the player to pick a slot for it (holding the max already)
         PendingArtifact = nil,
 
@@ -193,19 +199,19 @@ function ExpeditionRules.GetPoints(run, nodeType)
     return run.Points
 end
 
--- Max health of an enemy piece in this Act, compounded and rounded up
+-- Max health of an enemy piece in this Act, rounded up
 function ExpeditionRules.GetEnemyHealth(pieceType, act)
     local base = PieceConfig.Health[pieceType]
     if ScalingConfig.FIXED[pieceType] then return base end
 
-    return math.ceil(base * (1 + ScalingConfig.HEALTH_PER_ACT) ^ (act - 1))
+    return math.ceil(base * (1 + (ScalingConfig.HealthByAct[act] or 0)))
 end
 
 -- Damage added to an enemy piece's base damage in this Act
 function ExpeditionRules.GetEnemyDamageBonus(pieceType, act)
-    if ScalingConfig.FIXED[pieceType] then return 0 end
+    if ScalingConfig.FIXED[pieceType] or ScalingConfig.NO_DAMAGE[pieceType] then return 0 end
 
-    return (ScalingConfig.DamagePerAct[pieceType] or 0) * (act - 1)
+    return ScalingConfig.DamageByAct[act] or 0
 end
 
 --REWARDS--
@@ -226,12 +232,37 @@ function ExpeditionRules.GetAmmoBonus(run, shotgunName)
     return run.Upgrades.Ammo * perPick
 end
 
-function ExpeditionRules.GetRestHeal(run)
-    return math.ceil((run.MaxHealth - run.Health) * ExpeditionConfig.Rest.HEAL_MISSING)
-end
-
 function ExpeditionRules.HasArtifactRoom(run)
     return #run.Artifacts < ExpeditionConfig.Artifacts.MAX
+end
+
+function ExpeditionRules.HasArtifact(run, name)
+    return table.find(run.Artifacts, name) ~= nil
+end
+
+-- Healing after the Gluttonous Doll's cut, rounded down
+function ExpeditionRules.GetHealing(run, amount)
+    if not ExpeditionRules.HasArtifact(run, "GluttonousDoll") then return amount end
+
+    return math.floor(amount * ArtifactPool.GluttonousDoll.HEALING)
+end
+
+function ExpeditionRules.GetRestHeal(run)
+    local share = ExpeditionConfig.Rest.HEAL_MISSING
+
+    if ExpeditionRules.HasArtifact(run, "KingsPillow") then
+        share += ArtifactPool.KingsPillow.HEAL_MISSING
+    end
+
+    return ExpeditionRules.GetHealing(run, math.ceil((run.MaxHealth - run.Health) * share))
+end
+
+-- Silver and Gold earned, raised by the Silver Horseshoe and Golden Toad
+function ExpeditionRules.GetEarned(run, currency, amount)
+    local artifact = currency == "Silver" and "SilverHorseshoe" or "GoldenToad"
+    if amount <= 0 or not ExpeditionRules.HasArtifact(run, artifact) then return amount end
+
+    return math.floor(amount * (1 + ArtifactPool[artifact][string.upper(currency)]))
 end
 
 --MYSTERY--

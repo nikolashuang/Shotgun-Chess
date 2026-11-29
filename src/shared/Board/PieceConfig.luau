@@ -14,6 +14,8 @@ local PieceConfig = {
         FallenRook = 9,
         -- Gravehollow Rook variant, already scaled for Act III
         Necromancer = 12,
+        -- King's Throne Knight variant, already scaled for Act I
+        Regent = 7,
         -- Regional Encounters: Deadman Walking's snipers can't be hurt, only stunned; Dangerous Payload's cart;
         -- Haunted Mansion's undead
         SniperBishop = 5,
@@ -34,6 +36,7 @@ local PieceConfig = {
         FallenBishop = 4,
         FallenRook = 5,
         Necromancer = 3,
+        Regent = 4,
         Ghost = 3,
         Zombie = 4,
     },
@@ -62,12 +65,22 @@ local PieceConfig = {
         NO_RAISE = {King = true, Queen = true, Necromancer = true},
     },
 
+    -- Regents rally every ally within RANGE tiles (the 3x3 around them) instead of attacking: a SHIELD that lasts until
+    -- the next enemy turn and DAMAGE added to their hits
+    Regent = {
+        RANGE = 1,
+        SHIELD = 1,
+        DAMAGE = 1,
+    },
+
     -- Pieces without their own sprite yet borrow another piece's, tinted
     SpriteStandIns = {
         SniperBishop = {Sprite = "Bishop", Tint = Color3.fromHex("C8644F")},
         Payload = {Sprite = "Rook", Tint = Color3.fromHex("D4A85A")},
         Ghost = {Sprite = "Pawn", Tint = Color3.fromHex("BFE8FF")},
         Zombie = {Sprite = "Pawn", Tint = Color3.fromHex("8FB86A")},
+        -- A Knight in a red cloak, until he gets his own sprite
+        Regent = {Sprite = "Knight", Tint = Color3.fromHex("D0503C")},
     },
 
     SUMMONABLE = {"Pawn", "Knight", "Bishop", "Rook", "Queen"},

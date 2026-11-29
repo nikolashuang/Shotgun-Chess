@@ -2,7 +2,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 
-local ProgressionConfig = require(ReplicatedStorage.Shared.Player.ProgressionConfig)
 local MenuArt = require(ReplicatedStorage.Shared.UI.MenuArt)
 local PlayerCard = require(script.Parent.Parent.UI.PlayerCard)
 
@@ -162,19 +161,6 @@ local function CloseAllPanels(root)
     end
 end
 
-local function IsMultiplayerUnlocked()
-    local level = Players.LocalPlayer:GetAttribute("Level") or ProgressionConfig.START_LEVEL
-
-    return level >= ProgressionConfig.MULTIPLAYER_UNLOCK_LEVEL
-end
-
-local function UpdateMultiplayerLock(button)
-    local isUnlocked = IsMultiplayerUnlocked()
-
-    button.Label.Text = isUnlocked and "Multiplayer" or "Multiplayer [Lv " .. ProgressionConfig.MULTIPLAYER_UNLOCK_LEVEL .. "]"
-    button.Label.TextTransparency = isUnlocked and 0 or 0.5
-end
-
 
 -- Background art covers the whole screen at any aspect ratio, cropping toward its Focus point
 local function BindBackground(background)
@@ -247,12 +233,6 @@ function MenuController.Init(openSettings, openPatchNotes)
     BindFire(menu, background.Art:WaitForChild("Fire"))
     PlayerCard.Bind(menu:WaitForChild("Profile"))
 
-    local multiplayerButton = root:WaitForChild("MultiplayerButton")
-    player:GetAttributeChangedSignal("Level"):Connect(function()
-        UpdateMultiplayerLock(multiplayerButton)
-    end)
-    UpdateMultiplayerLock(multiplayerButton)
-
     -- Options with a <Option>Screen ScreenGui open it in place of the menu; its Menu button comes back
     local screens = {}
 
@@ -289,8 +269,6 @@ function MenuController.Init(openSettings, openPatchNotes)
                 openPatchNotes()
                 return
             end
-
-            if option == "Multiplayer" and not IsMultiplayerUnlocked() then return end
 
             local screen = screens[option]
             if screen then

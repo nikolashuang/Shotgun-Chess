@@ -13,11 +13,12 @@ function BoardRules.GetDistance(fromColumn, fromRow, toColumn, toRow)
     return math.max(math.abs(toColumn - fromColumn), math.abs(toRow - fromRow))
 end
 
--- A knight's jump counts as 2 tiles
-function BoardRules.GetCommandCost(fromColumn, fromRow, toColumn, toRow)
+-- A knight's jump counts as 2 tiles; tilesPerEnergy overrides the usual rate (Bellowing Trumpet)
+function BoardRules.GetCommandCost(fromColumn, fromRow, toColumn, toRow, tilesPerEnergy)
     local tiles = BoardRules.GetDistance(fromColumn, fromRow, toColumn, toRow)
+    tilesPerEnergy = tilesPerEnergy or CombatConfig.COMMAND_TILES_PER_ENERGY
 
-    return math.max(CombatConfig.ActionCost.Command, math.ceil(tiles / CombatConfig.COMMAND_TILES_PER_ENERGY))
+    return math.max(CombatConfig.ActionCost.Command, math.ceil(tiles / tilesPerEnergy))
 end
 
 function BoardRules.GetTileName(column, row)

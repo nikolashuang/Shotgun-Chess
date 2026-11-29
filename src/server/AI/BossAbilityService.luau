@@ -401,7 +401,7 @@ end
 
 -- A commanded piece whose straight line crosses a trap stops there and springs it; knights jump over them
 function Classes.Hunter.InterceptPath(boss, piece, column, row)
-    if piece.Type == "Knight" then return false end
+    if piece.Type == "Knight" or piece.Type == "Regent" then return false end
 
     local columnStep = math.sign(column - piece.Column)
     local rowStep = math.sign(row - piece.Row)

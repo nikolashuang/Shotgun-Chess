@@ -22,8 +22,11 @@ local function GetNeighbor(column, row, directionIndex)
     return column + math.round(math.cos(direction)), row + math.round(math.sin(direction))
 end
 
--- className tunes the shotgun for class passives (Gunslinger's Deadly Rounds); nil gives the base weapon
-function ShotgunRules.GetWeapon(shotgunName, className)
+-- Narrowest a tuned spread gets
+local MIN_ARC_DEGREES = 10
+local tunedWeapons = {}
+
+local function GetClassWeapon(shotgunName, className)
     local weapon = ShotgunConfig.Shotguns[shotgunName]
     if not weapon or className ~= "Gunslinger" then return weapon end
 
@@ -38,6 +41,24 @@ function ShotgunRules.GetWeapon(shotgunName, className)
     end)()
 
     return classWeapons[shotgunName]
+end
+
+-- className tunes the shotgun for class passives (Gunslinger's Deadly Rounds); nil gives the base weapon
+-- tuning {Range, Arc} adds range and narrows the spread by Arc degrees (Handcrafted Scope)
+function ShotgunRules.GetWeapon(shotgunName, className, tuning)
+    local weapon = GetClassWeapon(shotgunName, className)
+    if not weapon or not tuning then return weapon end
+
+    local key = string.format("%s/%s/%d/%d", shotgunName, tostring(className), tuning.Range, tuning.Arc)
+
+    if not tunedWeapons[key] then
+        local tuned = table.clone(weapon)
+        tuned.MaxRange += tuning.Range
+        tuned.ArcDegrees = math.max(weapon.ArcDegrees - tuning.Arc, MIN_ARC_DEGREES)
+        tunedWeapons[key] = tuned
+    end
+
+    return tunedWeapons[key]
 end
 
 function ShotgunRules.GetKingOrigin(column, row)
