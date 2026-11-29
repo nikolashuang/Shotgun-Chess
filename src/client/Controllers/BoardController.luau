@@ -1199,6 +1199,7 @@ function BoardController.Init(actionPanelController)
                 kingRig:SetOutfit(turnState.Class)
             end
             actionPanel.SetClassActionsVisible(turnState.Class ~= nil)
+            actionPanel.SetClass(turnState.Class)
             actionPanel.SetSpecialCost(ClassConfig.GetSpecialCost(turnState.Class))
             actionPanel.SetUsedActions(turnState.UsedActions)
 

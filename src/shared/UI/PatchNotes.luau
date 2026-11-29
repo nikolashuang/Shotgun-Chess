@@ -1,10 +1,21 @@
 -- Game version shown in the corner of every screen, and the patch notes on the main menu
 -- Bump the last number for each release (a day can have several), and the middle one (resetting the last) only for a huge update
 local PatchNotes = {
-    VERSION = "0.6.7",
+    VERSION = "0.6.8",
 
     -- Newest first
     Releases = {
+        {
+            Version = "0.6.8",
+            Date = "Nov 29",
+            Title = "Co-op Fixes and Ability Names",
+            Notes = {
+                "Fixed co-op votes breaking the game when two players voted at nearly the same time. Votes are now counted one at a time, late ones are ignored, and no one can vote during a fight.",
+                "Party votes now show each player's avatar under the node or choice they voted for.",
+                "The info card and the Expedition map now show which class you have equipped.",
+                "The Special and Ultimate buttons now show your class's ability names. Hover over one to see what it does.",
+            },
+        },
         {
             Version = "0.6.7",
             Date = "Nov 29",

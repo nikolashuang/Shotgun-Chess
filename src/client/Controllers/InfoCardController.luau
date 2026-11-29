@@ -101,6 +101,11 @@ local function GetClassName(className)
     return className == "Outlaw" and "Bandit" or className
 end
 
+-- Kings show the class they have equipped
+local function GetClassLine(className)
+    return "Class: " .. (className and GetClassName(className) or "None")
+end
+
 local function GetPlayerKing()
     local rig = BoardController.GetKing()
     if not rig then return nil end
@@ -112,6 +117,7 @@ local function GetPlayerKing()
         -- The player knows what their own King can do
         HideMoves = true,
         Name = state and state.Class and string.format("%s King", GetClassName(state.Class)) or "King",
+        Class = GetClassLine(state and state.Class),
         Damage = state and state.Shotgun and GetGunDamage(state.Shotgun, state.Class, state.DamageBonus or 0, state.ShotgunTuning) .. " dmg" or "",
     }
 end
@@ -133,7 +139,9 @@ local function GetPieceProfile(piece)
         name = string.format("%s King", GetClassName(piece.ClassName))
     end
 
-    return {Key = piece.Id, Rig = piece.Rig, Type = piece.Type, Name = name, Damage = damage}
+    local class = piece.Type == "King" and GetClassLine(piece.ClassName) or nil
+
+    return {Key = piece.Id, Rig = piece.Rig, Type = piece.Type, Name = name, Damage = damage, Class = class}
 end
 
 -- Any piece under the mouse, the player's King included
@@ -175,8 +183,8 @@ local function ShowProfile(profile)
     portrait.ImageTransparency = 0
     SetPortrait(rig)
     profileTitle.Text = profile.Name
-    -- Without a moves line, the damage moves up into its spot
-    local moves = not profile.HideMoves and MOVES[profile.Type] or ""
+    -- Without a moves line, the damage moves up into its spot; Kings all move alike, so theirs shows their class
+    local moves = profile.Class or not profile.HideMoves and MOVES[profile.Type] or ""
     profileMoves.Text = moves ~= "" and moves or profile.Damage
     profileDamage.Text = moves ~= "" and profile.Damage or ""
 

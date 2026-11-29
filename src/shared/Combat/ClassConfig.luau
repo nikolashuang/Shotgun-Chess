@@ -126,6 +126,22 @@ local ClassConfig = {
     },
 }
 
+-- "None" for a King with no class
+function ClassConfig.GetDisplayName(className)
+    local class = className and ClassConfig.Classes[className]
+    return class and class.DisplayName or "None"
+end
+
+-- slot is "Passive", "Special" or "Ultimate"; returns the ability's name and what it does, split from its text
+function ClassConfig.GetAbility(className, slot)
+    local class = className and ClassConfig.Classes[className]
+    local text = class and class[slot]
+    if not text then return nil, nil end
+
+    local name, description = string.match(text, "^(.-):%s*(.*)$")
+    return name or text, description or ""
+end
+
 -- Specials cost CombatConfig.ActionCost.Special unless the class sets its own SpecialCost
 function ClassConfig.GetSpecialCost(className)
     local class = className and ClassConfig.Classes[className]

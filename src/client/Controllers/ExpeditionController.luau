@@ -14,6 +14,7 @@ local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local AtlasImage = require(script.Parent.Parent.UI.AtlasImage)
 local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
+local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local ProfileController = require(script.Parent.ProfileController)
 local PartyController = require(script.Parent.PartyController)
 
@@ -604,6 +605,11 @@ local function DrawKingCard(run)
     local bar = card.HealthBar
 
     card.HealthText.Text = string.format("Health %d/%d", run.Health, run.MaxHealth)
+    -- The class the King has equipped for the run's fights
+    local classText = card:FindFirstChild("ClassText")
+    if classText then
+        classText.Text = "Class: " .. ClassConfig.GetDisplayName(Players.LocalPlayer:GetAttribute("Class"))
+    end
     bar.Fill.Size = UDim2.fromScale(math.clamp(run.Health / run.MaxHealth, 0, 1), 1)
     bar.Fill.BackgroundColor3 = HEALTH_FILL_COLOR
 
@@ -732,6 +738,123 @@ local function ShowArtifactPrompt(run)
     end
 end
 
+--CO-OP VOTE ICONS--
+
+local VOTE_ICON_STROKE = Color3.fromHex("F1D4AC")
+local VOTE_ICON_FILL = Color3.fromHex("332A35")
+
+-- A row of voters' avatar headshots hung under a map node or a Mystery choice; an empty list takes it down
+local function SetVoteIcons(button, userIds, isNode)
+    local row = button:FindFirstChild("VoteIcons")
+
+    if #userIds == 0 then
+        if row then
+            row:Destroy()
+        end
+        return
+    end
+
+    if not row then
+        row = Instance.new("Frame")
+        row.Name = "VoteIcons"
+        row.BackgroundTransparency = 1
+        row.AnchorPoint = Vector2.new(0.5, 0)
+        row.Position = UDim2.fromScale(0.5, 1.02)
+        row.Size = isNode and UDim2.fromScale(2, 0.45) or UDim2.fromScale(1, 0.55)
+        row.ZIndex = button.ZIndex + 2
+        row.Interactable = false
+
+        local layout = Instance.new("UIListLayout")
+        layout.FillDirection = Enum.FillDirection.Horizontal
+        layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+        layout.SortOrder = Enum.SortOrder.LayoutOrder
+        layout.Padding = UDim.new(0.02, 0)
+        layout.Parent = row
+
+        row.Parent = button
+    end
+
+    for _, child in ipairs(row:GetChildren()) do
+        if child:IsA("ImageLabel") then
+            child:Destroy()
+        end
+    end
+
+    for index, userId in ipairs(userIds) do
+        local icon = Instance.new("ImageLabel")
+        icon.Name = tostring(userId)
+        icon.LayoutOrder = index
+        icon.SizeConstraint = Enum.SizeConstraint.RelativeYY
+        icon.Size = UDim2.fromScale(1, 1)
+        icon.BackgroundColor3 = VOTE_ICON_FILL
+        icon.Image = string.format("rbxthumb://type=AvatarHeadShot&id=%d&w=48&h=48", userId)
+        icon.ZIndex = row.ZIndex
+
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0.5, 0)
+        corner.Parent = icon
+
+        local stroke = Instance.new("UIStroke")
+        stroke.Color = VOTE_ICON_STROKE
+        stroke.Thickness = 1.5
+        stroke.Parent = icon
+
+        icon.Parent = row
+    end
+end
+
+-- Every party vote shown as the voter's avatar under what they voted for: a map node, or a fight-or-leave choice
+local function DrawVoteIcons()
+    local state = PartyController.State
+    local voters = {}
+
+    local function Add(button, userId)
+        if not button then return end
+
+        voters[button] = voters[button] or {}
+        table.insert(voters[button], userId)
+    end
+
+    local function GetChoiceButton(choice)
+        for i = 1, MAX_CHOICES do
+            local button = mysteryPanel.Choices:FindFirstChild("Choice" .. i)
+
+            if button and button.Visible and button:GetAttribute("Choice") == choice then return button end
+        end
+
+        return nil
+    end
+
+    if state and state.Started and IsParty() then
+        for _, vote in ipairs(state.Votes) do
+            local parts = string.split(vote.Key, "|")
+
+            if parts[1] == "Enter" or parts[1] == "Fight" then
+                Add(nodeButtons[parts[2]] or nodeButtons[tonumber(parts[2])], vote.UserId)
+
+                -- A fight shown before it starts (Deadman Walking) is voted from its panel's Fight button too
+                if parts[1] == "Fight" and mysteryPanel.Visible then
+                    Add(GetChoiceButton("Fight"), vote.UserId)
+                end
+            elseif parts[1] == "Choose" then
+                Add(GetChoiceButton(parts[2]), vote.UserId)
+            end
+        end
+    end
+
+    for _, button in pairs(nodeButtons) do
+        SetVoteIcons(button, voters[button] or {}, true)
+    end
+
+    for i = 1, MAX_CHOICES do
+        local button = mysteryPanel.Choices:FindFirstChild("Choice" .. i)
+
+        if button then
+            SetVoteIcons(button, voters[button] or {}, false)
+        end
+    end
+end
+
 local function DrawMap()
     local run = GetRun()
 
@@ -792,6 +915,7 @@ local function DrawMap()
     end
 
     ShowArtifactPrompt(run)
+    DrawVoteIcons()
 end
 
 local function Redraw()
@@ -1479,36 +1603,14 @@ end
 
 --CO-OP VOTES--
 
--- What a party vote is for, in words
-local function DescribeVote(key)
-    local parts = string.split(key, "|")
-    local kind = parts[1]
-    local run = GetRun()
-
-    if (kind == "Enter" or kind == "Fight") and run then
-        local node = ExpeditionRules.GetNode(run, parts[2]) or ExpeditionRules.GetNode(run, tonumber(parts[2]))
-        return node and ExpeditionConfig.TypeNames[node.Type] or kind
-    elseif kind == "Choose" then
-        for i = 1, MAX_CHOICES do
-            local button = mysteryPanel.Choices:FindFirstChild("Choice" .. i)
-
-            if button and button:GetAttribute("Choice") == parts[2] then
-                return button.Label.Text
-            end
-        end
-
-        return parts[2]
-    end
-
-    return kind
-end
-
 -- Who has voted for what, and how long the rest have left; or, once someone has made their own choice on the
 -- node, who the party is still waiting on
 local function UpdatePartyBar()
     local state = PartyController.State
     local isShown = state ~= nil and state.Started == true and IsParty()
     partyBar.Visible = isShown
+
+    DrawVoteIcons()
 
     if not isShown then return end
 
@@ -1518,20 +1620,8 @@ local function UpdatePartyBar()
         return
     end
 
-    local keys = {}
-
-    for _, vote in ipairs(state.Votes) do
-        keys[vote.UserId] = vote.Key
-    end
-
-    local lines = {}
-
-    for _, member in ipairs(state.Members) do
-        local key = keys[member.UserId]
-        table.insert(lines, member.Name .. ": " .. (key and DescribeVote(key) or "..."))
-    end
-
-    partyBar.Votes.Text = table.concat(lines, "    ")
+    -- Who voted for what shows as avatars under each node or choice; the bar just counts
+    partyBar.Votes.Text = string.format("%d of %d voted", #state.Votes, #state.Members)
 
     local left = state.VoteEnds and math.max(math.ceil(state.VoteEnds - workspace:GetServerTimeNow()), 0)
     partyBar.Title.Text = left and string.format("Party vote - %ds left", left) or "Party vote"

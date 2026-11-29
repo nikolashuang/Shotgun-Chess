@@ -22,6 +22,7 @@ local nextId = 1
 local onStart = nil
 local onVoteWon = nil
 local onLeft = nil
+local canVote = nil
 
 function ExpeditionParty.Get(player)
     return partyOf[player]
@@ -96,6 +97,11 @@ local function Create(player)
         VoteRound = 0,
         -- Members who have made their own choice on the current node (Rest Site, Shop, Mystery)
         Done = {},
+        -- Votes waiting to be counted, one at a time, and whether they're being counted now
+        VoteQueue = {},
+        isCounting = false,
+        -- A fight is under way; no votes until it ends
+        isFighting = false,
     }
     nextId += 1
 
@@ -177,6 +183,7 @@ end
 -- The run is over (won or lost); the party stays together in the lobby
 function ExpeditionParty.EndRun(party)
     party.isStarted = false
+    party.isFighting = false
     party.Done = {}
     ExpeditionParty.ClearVotes(party)
     ExpeditionParty.Send(party)
@@ -198,20 +205,31 @@ end
 
 --VOTES--
 
+-- Votes are queued and handled one at a time. Each is checked against the run as it is when its turn comes, so one
+-- that arrives just after its choice was decided (or once a fight has started) is dropped instead of starting a new
+-- vote. party.Votes is the log of each member's current vote; the decision is made from it
+
 function ExpeditionParty.ClearVotes(party)
     party.Votes = {}
     party.VoteEnds = nil
     party.VoteRound += 1
 end
 
+local function IsValid(party, vote)
+    return party.isStarted and not party.isFighting and canVote(party, vote.Action, table.unpack(vote.Args))
+end
+
 -- The choice with the most votes wins; a tie is settled by a coin flip between the tied choices
+-- Votes that are no longer possible don't count
 local function Tally(party)
     local counts = {}
     local byKey = {}
 
     for _, vote in pairs(party.Votes) do
-        counts[vote.Key] = (counts[vote.Key] or 0) + 1
-        byKey[vote.Key] = vote
+        if IsValid(party, vote) then
+            counts[vote.Key] = (counts[vote.Key] or 0) + 1
+            byKey[vote.Key] = vote
+        end
     end
 
     local best, tied = 0, {}
@@ -252,13 +270,12 @@ function ExpeditionParty.CheckVotes(party)
     Resolve(party)
 end
 
--- key names the choice (votes with the same key are for the same thing); action and args are what's done if it wins
--- A player can change their vote until it's decided
-function ExpeditionParty.Vote(player, key, action, ...)
-    local party = ExpeditionParty.GetStarted(player)
-    if not party then return end
+-- Records one queued vote, if it still makes sense
+local function CastVote(party, vote)
+    if not table.find(party.Members, vote.Player) then return end
+    if not IsValid(party, vote) then return end
 
-    party.Votes[player] = {Key = key, Action = action, Args = table.pack(...)}
+    party.Votes[vote.Player] = vote
 
     -- The first vote starts the clock for everyone else
     if not party.VoteEnds then
@@ -277,14 +294,48 @@ function ExpeditionParty.Vote(player, key, action, ...)
     ExpeditionParty.CheckVotes(party)
 end
 
+-- key names the choice (votes with the same key are for the same thing); action and args are what's done if it wins
+-- A player can change their vote until it's decided
+function ExpeditionParty.Vote(player, key, action, ...)
+    local party = ExpeditionParty.GetStarted(player)
+    if not party then return end
+
+    table.insert(party.VoteQueue, {Player = player, Key = key, Action = action, Args = table.pack(...)})
+
+    -- Already working through the queue (this vote came in while one was being decided)
+    if party.isCounting then return end
+    party.isCounting = true
+
+    while #party.VoteQueue > 0 do
+        local vote = table.remove(party.VoteQueue, 1)
+        local ok, err = pcall(CastVote, party, vote)
+
+        if not ok then
+            warn("[ExpeditionParty] Vote failed: " .. tostring(err))
+        end
+    end
+
+    party.isCounting = false
+end
+
+-- No votes while the party is in a fight; the fight's own result moves the run on
+function ExpeditionParty.SetFighting(party, isFighting)
+    party.isFighting = isFighting
+    party.VoteQueue = {}
+    ExpeditionParty.ClearVotes(party)
+    ExpeditionParty.Send(party)
+end
+
 local init = false
-function ExpeditionParty.Init(startCallback, voteWonCallback, leftCallback)
+-- canVoteCallback(party, action, ...) says whether a vote is still possible on the run as it is now
+function ExpeditionParty.Init(startCallback, voteWonCallback, leftCallback, canVoteCallback)
     if init then return end
     init = true
 
     onStart = startCallback
     onVoteWon = voteWonCallback
     onLeft = leftCallback
+    canVote = canVoteCallback
 
     PartyRemote.OnServerEvent:Connect(function(player, action, first)
         if action == "Create" then

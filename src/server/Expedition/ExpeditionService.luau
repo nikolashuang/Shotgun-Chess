@@ -678,6 +678,10 @@ local function BuildMatch(group, nodeId)
     end
 
     match.OnEnd = function(result)
+        if group.Party then
+            ExpeditionParty.SetFighting(group.Party, false)
+        end
+
         -- Players who left (or whose run was abandoned or replaced) while the fight went on are left out
         local live = nil
 
@@ -781,10 +785,14 @@ function ExpeditionService.CreateMatch(player, nodeId)
     return BuildMatch(group, nodeId)
 end
 
--- Every member is put on the board together
+-- Every member is put on the board together; the party can't vote again until the fight ends
 local function StartPartyFight(group, nodeId)
+    if group.Party.isFighting then return end
+
     local match = BuildMatch(group, nodeId)
     if not match then return end
+
+    ExpeditionParty.SetFighting(group.Party, true)
 
     for _, player in ipairs(group.Players) do
         ExpeditionRemote:FireClient(player, "PartyFight", {Node = nodeId})
@@ -1284,6 +1292,37 @@ local function LeaveShop(group, player, nodeId)
     FinishOwn(group, player, nodeId, NewSummary(run, nodeId, "Shop"))
 end
 
+-- Whether a party vote is still possible on the run as it is now (votes are checked again when they're counted,
+-- so one that arrives just after its choice was decided is dropped)
+local function CanVote(party, action, first, second, third)
+    local group = GetGroup(party.Members[1])
+    if not group then return false end
+
+    local run = group.Lead
+
+    if action == "Enter" then
+        local node = ExpeditionRules.GetNode(run, first)
+        return node ~= nil and not ExpeditionRules.IsBattle(node.Type) and ExpeditionRules.GetNodeState(run, first) == "Available"
+    elseif action == "Fight" then
+        return GetFight(run, first) ~= nil
+    elseif action == "Choose" then
+        local _, encounter = GetOpenEncounter(group, first)
+        if not encounter or encounter.Kind ~= "Mystery" or encounter.Fight or not IsVotedEncounter(encounter.Name) then return false end
+
+        if encounter.Name == "Ambush" and second == "Endure" then
+            for _, memberRun in pairs(group.Runs) do
+                if not ExpeditionRules.CanChoose(memberRun, encounter.Name, second, third) then return false end
+            end
+
+            return true
+        end
+
+        return ExpeditionRules.CanChoose(run, encounter.Name, second, third)
+    end
+
+    return false
+end
+
 -- A party's map vote or fight-or-walk-away vote is decided: do what won, if it's still possible
 local function OnVoteWon(party, action, first, second, third)
     local group = GetGroup(party.Members[1])
@@ -1474,7 +1513,7 @@ function ExpeditionService.Init(startMatch)
     init = true
 
     onMatchCreated = startMatch
-    ExpeditionParty.Init(StartParty, OnVoteWon, OnPartyLeft)
+    ExpeditionParty.Init(StartParty, OnVoteWon, OnPartyLeft, CanVote)
 
     ExpeditionRemote.OnServerEvent:Connect(function(player, action, first, second, third)
         if action == "Start" then

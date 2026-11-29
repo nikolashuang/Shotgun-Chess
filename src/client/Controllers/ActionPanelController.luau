@@ -5,6 +5,7 @@ local CombatConfig = require(ReplicatedStorage.Shared.Combat.CombatConfig)
 local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
 local BoardRules = require(ReplicatedStorage.Shared.Board.BoardRules)
+local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 
 local SELECTED_COLOR = Color3.fromHex("F1D4AC")
 local DEFAULT_COLOR = Color3.fromHex("9C574B")
@@ -18,6 +19,10 @@ local CLASS_ACTIONS = {"Special", "Ultimate"}
 local buttonsByAction = {}
 local selectedButton = nil
 local abilityPanel = nil
+-- The class ability under each class action, shown on its button and in the tooltip when hovered
+local abilities = {}
+local shownClass = nil
+local tooltip = nil
 
 local ActionPanelController = {}
 
@@ -59,6 +64,22 @@ local function SetHighlight(button, enabled)
     stroke.Color = enabled and SELECTED_COLOR or DEFAULT_COLOR
 end
 
+-- Hovering the Special or Ultimate shows what the class's ability does
+local function ShowTooltip(action)
+    local ability = action and abilities[action]
+
+    if not tooltip or not ability then
+        if tooltip then
+            tooltip.Visible = false
+        end
+        return
+    end
+
+    tooltip.Title.Text = ability.Name
+    tooltip.Body.Text = ability.Description
+    tooltip.Visible = true
+end
+
 local init = false
 function ActionPanelController.Init()
     if init then return end
@@ -66,6 +87,11 @@ function ActionPanelController.Init()
 
     local root = Players.LocalPlayer.PlayerGui:WaitForChild("GameHUD"):WaitForChild("Root")
     abilityPanel = root:WaitForChild("AbilityPanel")
+    tooltip = abilityPanel:FindFirstChild("Tooltip")
+
+    if tooltip then
+        tooltip.Visible = false
+    end
 
     for _, panel in ipairs({root:WaitForChild("ActionPanel"), abilityPanel}) do
         for _, button in pairs(panel:GetChildren()) do
@@ -86,6 +112,7 @@ function ActionPanelController.Init()
 
             button.MouseEnter:Connect(function()
                 ActionPanelController.HoveredAction = action
+                ShowTooltip(action)
                 if ActionPanelController.OnHoverChanged then ActionPanelController.OnHoverChanged() end
             end)
 
@@ -93,6 +120,7 @@ function ActionPanelController.Init()
                 if ActionPanelController.HoveredAction ~= action then return end
 
                 ActionPanelController.HoveredAction = nil
+                ShowTooltip(nil)
                 if ActionPanelController.OnHoverChanged then ActionPanelController.OnHoverChanged() end
             end)
         end
@@ -161,6 +189,28 @@ function ActionPanelController.SetCosts(moveCost, commandTilesPerEnergy)
     if commandLabel then
         local highest = BoardRules.GetCommandCost(1, 1, BoardConfig.SIZE, BoardConfig.SIZE, commandTilesPerEnergy)
         commandLabel.Text = string.format("%d-%d Energy", CombatConfig.ActionCost.Command, highest)
+    end
+end
+
+-- The Special and Ultimate buttons are named after the class's abilities
+function ActionPanelController.SetClass(className)
+    if className == shownClass then return end
+    shownClass = className
+
+    for _, action in ipairs(CLASS_ACTIONS) do
+        local name, description = ClassConfig.GetAbility(className, action)
+        abilities[action] = name and {Name = name, Description = description} or nil
+
+        local button = buttonsByAction[action]
+        local label = button and button:FindFirstChild("Label")
+
+        if label then
+            label.Text = name or action
+        end
+    end
+
+    if ActionPanelController.HoveredAction then
+        ShowTooltip(ActionPanelController.HoveredAction)
     end
 end
 
