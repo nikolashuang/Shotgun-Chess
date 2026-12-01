@@ -21,7 +21,6 @@ function HunterClass.new(side)
     self.Match = side.Match
 
     self.Traps = {}
-    self.NextTrapId = 1
 
     return self
 end
@@ -68,15 +67,15 @@ function HunterClass:Special(payload)
     local placed = {}
 
     for _, tile in ipairs(tiles) do
-        local trap = {Id = self.NextTrapId, Column = tile.Column, Row = tile.Row}
-        self.NextTrapId += 1
+        local trap = {Id = self.Match.NextTrapId, Column = tile.Column, Row = tile.Row}
+        self.Match.NextTrapId += 1
         self.Traps[trap.Id] = trap
 
         table.insert(placed, trap)
     end
 
-    -- Traps stay hidden from the other player
-    self.Side:Send("TrapsPlaced", placed)
+    -- Traps stay hidden from the other team, but teammates can see them
+    self.Match:SendTeam(self.Side, "TrapsPlaced", placed)
 
     return true
 end
@@ -90,7 +89,7 @@ function HunterClass:OnEnemyMoved(piece)
 
     local match = self.Match
     match:DamagePiece(piece, TrapConfig.Damage, self.Side)
-    self.Side:Send("TrapSprung", trap.Id, piece.Id, piece.Health)
+    self.Match:SendTeam(self.Side, "TrapSprung", trap.Id, piece.Id, piece.Health)
     match:ShowDamage(piece, self.Side)
 
     if piece:IsAlive() then

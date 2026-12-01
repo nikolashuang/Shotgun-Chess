@@ -140,6 +140,13 @@ function PieceController.SetShield(id, amount)
     piece.Rig:SetShield(amount)
 end
 
+function PieceController.SetHidden(id, isHidden)
+    local piece = pieces[id]
+    if not piece then return end
+
+    piece.Rig:SetHidden(isHidden)
+end
+
 function PieceController.SetMarked(id, isMarked)
     local piece = pieces[id]
     if not piece then return end

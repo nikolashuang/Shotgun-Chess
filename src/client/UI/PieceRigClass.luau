@@ -53,6 +53,7 @@ local SHIELD_COLOR = Color3.fromHex("8CD3F2")
 local SHIELD_TRANSPARENCY = 0.15
 local SHIELD_FADE_TIME = 0.25
 local SMALL_SHIELD_SCALE = 0.8
+local HIDDEN_TRANSPARENCY = 0.6
 local SMALL_PIECES = {Pawn = true, FallenPawn = true}
 local FALLEN_PIECES = {FallenKnight = true, FallenPawn = true, FallenBishop = true, FallenRook = true}
 -- The heal's ring sits this far above the bottom of its frame, so it lines up with the piece's feet
@@ -421,6 +422,11 @@ function PieceRigClass:ShowShieldBubble()
     bubble.BasePosition = UDim2.fromScale(0.5, (GetHeadTop(self.PieceType) + BODY_BOTTOM) / 2)
 
     self.ShieldEffect = bubble
+end
+
+-- The Stealth Cloth fades a King while nothing can target him
+function PieceRigClass:SetHidden(isHidden)
+    self.Sprite.Image.ImageTransparency = isHidden and HIDDEN_TRANSPARENCY or 0
 end
 
 -- The bubble fades away when the shield breaks or runs out

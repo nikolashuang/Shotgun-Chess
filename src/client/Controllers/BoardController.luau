@@ -797,6 +797,46 @@ local function PlaceKing(column, row)
     BoardController.RefreshPreview()
 end
 
+local function SetKingHidden(isHidden)
+    if not kingRig then return end
+
+    kingRig:SetHidden(isHidden)
+end
+
+-- The king rig carries over between matches, so nothing from the last one (stun, shield, Stealth Cloth) stays on it
+local function ResetKingEffects()
+    if not kingRig then return end
+
+    kingRig:SetStunned(false)
+    if kingRig.Shield > 0 then
+        kingRig:SetShield(0)
+    end
+    SetKingHidden(false)
+end
+
+-- The server's turn state is the truth for the King's effects; a dead or knocked out King leaves the board
+local function SyncKing(state)
+    if not kingRig then return end
+
+    if state.IsOut or (state.KingHealth or 1) <= 0 then
+        kingRig:Die()
+        kingRig = nil
+        return
+    end
+
+    -- Nothing carries past the end of a match
+    if state.Phase == "Over" then
+        ResetKingEffects()
+        return
+    end
+
+    local shield = state.KingShield or 0
+    if kingRig.Shield ~= shield then
+        kingRig:SetShield(shield)
+    end
+    SetKingHidden(state.KingHidden)
+end
+
 -- Multi-blast shotguns replay the shot once per blast, each blast dealing an equal share of the damage
 local function OnShotFired(pellets, hitTiles, damaged, shotType)
     local weapon = ShotgunController.GetWeapon()
@@ -1087,10 +1127,7 @@ function BoardController.Init(actionPanelController)
                 end
             end
 
-            -- The king rig carries over between matches, so a stun from the last one comes off
-            if kingRig then
-                kingRig:SetStunned(false)
-            end
+            ResetKingEffects()
         elseif action == "KingMoved" then
             PlaceKing(...)
         elseif action == "Terrain" then
@@ -1123,9 +1160,10 @@ function BoardController.Init(actionPanelController)
             ShowBoardCall((...))
         elseif action == "KingHidden" then
             -- The Stealth Cloth fades the King while nothing can target him
-            if kingRig then
-                kingRig.Sprite.Image.ImageTransparency = (...) and 0.6 or 0
-            end
+            SetKingHidden((...))
+        elseif action == "PieceHidden" then
+            -- A teammate's or rival's King under the Stealth Cloth
+            PieceController.SetHidden(...)
         elseif action == "ShotFired" then
             OnShotFired(...)
         elseif action == "FanFired" then
@@ -1198,6 +1236,7 @@ function BoardController.Init(actionPanelController)
                 -- The King wears the equipped class's outfit
                 kingRig:SetOutfit(turnState.Class)
             end
+            SyncKing(turnState)
             actionPanel.SetClassActionsVisible(turnState.Class ~= nil)
             actionPanel.SetClass(turnState.Class)
             actionPanel.SetSpecialCost(ClassConfig.GetSpecialCost(turnState.Class))
@@ -1218,6 +1257,7 @@ function BoardController.LeaveMatch()
 
     turnState = nil
     commandPieceId = nil
+    ResetKingEffects()
     PromotionController.Hide()
     actionPanel.ClearSelection()
     PieceController.Clear()

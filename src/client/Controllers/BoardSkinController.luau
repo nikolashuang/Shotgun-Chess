@@ -21,6 +21,14 @@ function BoardSkinController.IsDark(column, row)
     return (column + row) % 2 == 0
 end
 
+-- The skin's art for the current board size, and how many tiles across it's drawn for
+local function GetBoardImage(skin)
+    local sized = skin.Images and skin.Images[BoardConfig.SIZE]
+    if sized then return sized, BoardConfig.SIZE end
+
+    return skin.Image, SkinConfig.BOARD_IMAGE_TILES
+end
+
 -- Works on any tile with Column and Row attributes, so the Armory preview reuses it
 function BoardSkinController.PaintTile(tile, skinName)
     local skin = SkinConfig.Skins.Board[skinName] or SkinConfig.Skins.Board[SkinConfig.DEFAULT_BOARD]
@@ -34,7 +42,9 @@ function BoardSkinController.PaintTile(tile, skinName)
 
     local image = tile:FindFirstChild("SkinImage")
 
-    if skin.Image and skin.Image ~= 0 then
+    local imageId, imageTiles = GetBoardImage(skin)
+
+    if imageId and imageId ~= 0 then
         if not image then
             image = Instance.new("ImageLabel")
             image.Name = "SkinImage"
@@ -50,9 +60,13 @@ function BoardSkinController.PaintTile(tile, skinName)
         local size = SkinConfig.BOARD_IMAGE_TILE
         local column, row = tile:GetAttribute("Column"), tile:GetAttribute("Row")
 
-        image.Image = "rbxassetid://" .. skin.Image
+        -- Row 1 is the art's bottom row; a bigger board than the art repeats it
+        local artColumn = (column - 1) % imageTiles
+        local artRow = (row - 1) % imageTiles
+
+        image.Image = "rbxassetid://" .. imageId
         image.ImageRectSize = Vector2.new(size, size)
-        image.ImageRectOffset = Vector2.new((column - 1) * size, (BoardConfig.SIZE - row) * size)
+        image.ImageRectOffset = Vector2.new(artColumn * size, (imageTiles - 1 - artRow) * size)
         image.Visible = true
     elseif image then
         image.Visible = false

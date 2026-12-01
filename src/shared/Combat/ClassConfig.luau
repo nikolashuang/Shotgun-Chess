@@ -102,8 +102,9 @@ local ClassConfig = {
         Outlaw = {
             DisplayName = "Bandit",
             Passive = "Opportunist: +2 damage to enemies with no ally next to them.",
-            Special = "Conceal: Throw a 3x3 smoke bomb up to 3 tiles away for 1 turn. Enemy attacks and shots into it only hit half the time.",
+            Special = "Conceal: Throw a 3x3 smoke bomb up to 3 tiles away for 1 turn. Nothing inside it can be hurt by enemy attacks or shots.",
             Ultimate = "Ambush: Jump to any empty tile next to an enemy.",
+            SpecialCost = 4,
 
             Opportunist = {
                 Damage = 2,
@@ -114,8 +115,8 @@ local ClassConfig = {
                 -- Tiles from the center, so 1 makes a 3x3 cloud
                 Radius = 1,
                 Turns = 1,
-                -- Every enemy attack, knife swing or shotgun hit on a target inside the cloud rolls this separately
-                HitChance = 0.5,
+                -- Every enemy attack, knife swing or shotgun hit on a target inside the cloud; 0 so the smoke is reliable
+                HitChance = 0,
             },
 
             Ambush = {

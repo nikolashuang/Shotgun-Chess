@@ -576,6 +576,9 @@ local function GetOptions(context, piece)
         end
 
         for _, attack in pairs(PieceRules.GetAttacks(piece.Type, piece.Team, piece.Column, piece.Row, IsBlocked, IsTarget)) do
+            -- Nothing inside Conceal's smoke can be hurt, so attacks into it are wasted
+            if context.Match:GetHitChance(attack.Column, attack.Row) <= 0 then continue end
+
             local target = context.Targets[GetKey(attack.Column, attack.Row)]
             local damage = piece:GetDamage()
 

@@ -47,6 +47,9 @@ local SkinConfig = {
 
     -- Display order in the Armory, by rarity then this list
     BOARD_IMAGE_TILE = 16,
+    -- Image is drawn for the 10x10 board; Images holds art for the co-op sizes. A size without its own art repeats
+    -- the 10x10 one
+    BOARD_IMAGE_TILES = 10,
 
     BOARD_ORDER = {"Classic", "Crimson", "Azure", "Onyx", "Moss", "BlackGold", "IvoryCrimson", "Buckshot", "Ruined", "Castle"},
 }

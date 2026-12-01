@@ -133,6 +133,9 @@ local ExpeditionArt = {
         Outskirts = "rbxassetid://132817391457666",
         Gravehollow = "rbxassetid://111353971910356",
     },
+    -- The dig sites are drawn as 10x10 grids of 32 pixel tiles; a smaller board shows only its bottom left corner
+    TREASURE_BOARD_TILES = 10,
+    TREASURE_BOARD_TILE_PIXELS = 32,
     -- The crater a dig leaves, drawn DIG_SIZE tiles wide
     TREASURE_CRATER = "rbxassetid://98603567254359",
     TREASURE_SPRITE_SHEET = "rbxassetid://95970306815842",

@@ -123,7 +123,7 @@ local function DrawSpecial(className)
         end)
     elseif className == "Reaper" then
         for _, soul in pairs(BoardEffectsController.GetSouls()) do
-            if not soul.IsRival then
+            if soul.IsOwn then
                 board.HighlightTile(soul.Column, soul.Row, CHOICE_COLOR, 0.45, true)
             end
         end

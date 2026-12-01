@@ -142,9 +142,10 @@ local function NewGhost(soul)
     return ghost
 end
 
--- isRival marks a soul belonging to the other player's Reaper
-function BoardEffectsController.AddSoul(id, pieceType, column, row, isRival)
+-- isRival marks a soul belonging to an enemy Reaper (red); isTeammate a co-op teammate's (looks like yours, but isn't yours to use)
+function BoardEffectsController.AddSoul(id, pieceType, column, row, isRival, isTeammate)
     local soul = {Id = id, Type = pieceType, Column = column, Row = row, IsRival = isRival == true}
+    soul.IsOwn = not soul.IsRival and isTeammate ~= true
 
     soul.Ghost = NewGhost(soul)
     soul.Effect = NewEffect("Soul", GetLayer("Souls", 3), column, row, -SOUL_LIFT)
@@ -231,10 +232,10 @@ function BoardEffectsController.GetSouls()
     return souls
 end
 
--- Your own souls only; the rival's can't be assimilated
+-- Your own souls only; a rival's or teammate's can't be assimilated
 function BoardEffectsController.GetSoulAt(column, row)
     for _, soul in pairs(souls) do
-        if soul.Column == column and soul.Row == row and not soul.IsRival then return soul end
+        if soul.Column == column and soul.Row == row and soul.IsOwn then return soul end
     end
 
     return nil

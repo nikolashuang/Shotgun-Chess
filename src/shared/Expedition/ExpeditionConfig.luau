@@ -172,7 +172,7 @@ local ExpeditionConfig = {
         },
         Altar = {BLOOD_COST = 4, BLOOD_HEALTH = 2, ROYAL_COST = 6, ROYAL_DAMAGE = 2},
         Treasure = {
-            SIZE = 10,
+            SIZE = 9,
             DIGS = 5,
             DIG_SIZE = 3,
             -- Silver for finding it on dig 1, 2, 3...

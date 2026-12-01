@@ -86,6 +86,8 @@ function MatchClass.new(player, shotgunName, className, enemies, aiRating)
     self.NextPieceId = 1
     -- Reaper souls, numbered across both sides so the rival's never clash with your own
     self.NextSoulId = 1
+    -- Hunter traps too, since teammates see each other's
+    self.NextTrapId = 1
 
     self.Sides = {}
 
@@ -330,6 +332,15 @@ function MatchClass:SendAll(action, ...)
     end
 end
 
+-- The side and its teammates (co-op and 2v2), for things the other team mustn't see
+function MatchClass:SendTeam(side, action, ...)
+    for _, other in pairs(self.Sides) do
+        if other.Team == side.Team then
+            self:SendTo(other, action, ...)
+        end
+    end
+end
+
 function MatchClass:SendOthers(exceptSide, action, ...)
     for _, side in pairs(self.Sides) do
         if side ~= exceptSide then
@@ -409,6 +420,8 @@ function MatchClass:GetTurnState(side)
         KingHealth = side.King.Health,
         KingMaxHealth = side.King.MaxHealth,
         KingStunned = side.King:IsStunned(),
+        KingShield = (side.King.Shield or 0) + (side.King.LastingShield or 0),
+        KingHidden = self:IsKingHidden(side.King),
         NextShotBonus = side.NextShotBonus,
         DamageBonus = side.King.DamageBonus,
         SummonDamageBonus = side.SummonBonus and side.SummonBonus.Damage or 0,
@@ -1030,7 +1043,7 @@ function MatchClass:ApplyTurnArtifacts(side)
     local king = side.King
     if king.HiddenTurn and not self:IsKingHidden(king) then
         king.HiddenTurn = nil
-        side:Send("KingHidden", false)
+        self:SendHidden(side, false)
     end
 end
 
@@ -1141,7 +1154,7 @@ function MatchClass:OnPlayerKill(attacker, piece, isKingHit)
 
     if isKingHit and self:HasArtifact("StealthCloth", attacker) then
         attacker.King.HiddenTurn = self.Turn
-        attacker:Send("KingHidden", true)
+        self:SendHidden(attacker, true)
     end
 
     if piece.isRaised or not self:HasArtifact("GluttonousDoll", attacker) then return end
@@ -1155,6 +1168,15 @@ function MatchClass:OnPlayerKill(attacker, piece, isKingHit)
     log.GluttonKills -= doll.KILLS
     attacker.King.MaxHealth += doll.HEALTH
     attacker.King.Health += doll.HEALTH
+end
+
+-- Everyone sees a hidden King fade: his own player through his own event, the rest through his piece
+function MatchClass:SendHidden(side, isHidden)
+    side:Send("KingHidden", isHidden)
+
+    if side.King.Id then
+        self:SendOthers(side, "PieceHidden", side.King.Id, isHidden)
+    end
 end
 
 -- king defaults to the White side's

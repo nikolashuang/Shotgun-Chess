@@ -82,7 +82,7 @@ function GunslingerClass:Ultimate(payload)
 
     for _, piece in ipairs(pieces) do
         self.Marks[piece.Id] = true
-        self.Side:Send("PieceMarked", piece.Id, true)
+        self.Match:SendTeam(self.Side, "PieceMarked", piece.Id, true)
     end
 
     return true

@@ -199,6 +199,7 @@ local playButton = nil
 local isSelectedPlayable = false
 local runPanel = nil
 local artifactPrompt = nil
+local artifactTooltip = nil
 local noticePanel = nil
 local abandonPanel = nil
 local shopPanel = nil
@@ -720,6 +721,7 @@ local function UpdateRunPanel(run)
 
         slot.Title.Text = name and (artifact and artifact.DisplayName or name) or ""
         slot.BackgroundTransparency = name and 0 or 0.5
+        slot:SetAttribute("Artifact", name)
     end
 
     local pouch = runPanel.Pouch
@@ -744,7 +746,86 @@ local function ShowArtifactPrompt(run)
 
         slot.Visible = name ~= nil
         slot.Label.Text = held and held.DisplayName or (name or "")
+        slot:SetAttribute("Artifact", name)
     end
+end
+
+--BUTTON HOVER--
+
+local HOVER_SCALE = 1.06
+local HOVER_TIME = 0.12
+
+-- Encounter buttons grow and light their border on hover, like the camp's cards; a locked choice stays still
+local function AddHover(button)
+    local scale = button:FindFirstChildOfClass("UIScale") or Instance.new("UIScale")
+    scale.Parent = button
+    button.AutoButtonColor = false
+
+    local stroke = button:FindFirstChildOfClass("UIStroke")
+    local strokeColor = stroke and stroke.Color
+
+    local function SetHovered(isHovered)
+        TweenService:Create(scale, TweenInfo.new(HOVER_TIME), {Scale = isHovered and HOVER_SCALE or 1}):Play()
+
+        if stroke then
+            stroke.Color = isHovered and HIGHLIGHT_COLOR or strokeColor
+        end
+    end
+
+    button.MouseEnter:Connect(function()
+        if button:GetAttribute("Enabled") == false then return end
+        SetHovered(true)
+    end)
+    button.MouseLeave:Connect(function()
+        SetHovered(false)
+    end)
+    button.Activated:Connect(function()
+        SetHovered(false)
+    end)
+    -- A button hidden mid-hover never gets its MouseLeave
+    button:GetPropertyChangedSignal("Visible"):Connect(function()
+        if not button.Visible then
+            scale.Scale = 1
+            if stroke then stroke.Color = strokeColor end
+        end
+    end)
+end
+
+--ARTIFACT TOOLTIP--
+
+local TOOLTIP_GAP = 6
+
+-- Hovering a held Artifact shows what it does, just under the slot
+local function ShowArtifactTooltip(slot)
+    local name = slot and slot:GetAttribute("Artifact")
+    local artifact = name and ExpeditionConfig.Artifacts.Pool[name]
+
+    if not artifact then
+        artifactTooltip.Visible = false
+        return
+    end
+
+    local root = artifactTooltip.Parent
+    artifactTooltip.Title.Text = artifact.DisplayName
+    artifactTooltip.Body.Text = artifact.Description
+    artifactTooltip.Position = UDim2.fromOffset(slot.AbsolutePosition.X - root.AbsolutePosition.X,
+        slot.AbsolutePosition.Y + slot.AbsoluteSize.Y + TOOLTIP_GAP - root.AbsolutePosition.Y)
+    artifactTooltip.Visible = true
+end
+
+local function BindArtifactTooltip(slot)
+    slot.MouseEnter:Connect(function()
+        ShowArtifactTooltip(slot)
+    end)
+
+    slot.MouseLeave:Connect(function()
+        ShowArtifactTooltip(nil)
+    end)
+
+    -- A slot can empty out or close while it's hovered
+    slot:GetPropertyChangedSignal("Visible"):Connect(function()
+        if not slot.Visible then ShowArtifactTooltip(nil) end
+    end)
 end
 
 --CO-OP VOTE ICONS--
@@ -1047,6 +1128,10 @@ local function ShowTreasure(run, nodeId, digs)
     ground.ResampleMode = Enum.ResamplerMode.Pixelated
     ground.BackgroundTransparency = 1
     ground.Size = UDim2.fromScale(1, 1)
+    -- Grid lines are drawn on the art, so a smaller board crops whole tiles off the top and right
+    local tilePixels = ExpeditionArt.TREASURE_BOARD_TILE_PIXELS
+    ground.ImageRectOffset = Vector2.new(0, (ExpeditionArt.TREASURE_BOARD_TILES - size) * tilePixels)
+    ground.ImageRectSize = Vector2.one * size * tilePixels
     ground.ZIndex = tileTemplate.ZIndex - 2
     ground.Parent = treasureGrid
     treasureGrid.ClipsDescendants = true
@@ -1774,16 +1859,26 @@ function ExpeditionController.Init(startMatchCallback, leaveMatchCallback)
     end)
 
     artifactPrompt = root:WaitForChild("ArtifactPrompt")
+    artifactTooltip = root:WaitForChild("ArtifactTooltip")
+    artifactTooltip.Visible = false
 
     for i = 1, ExpeditionConfig.Artifacts.MAX do
-        artifactPrompt:WaitForChild("Slots"):WaitForChild("Slot" .. i).Activated:Connect(function()
+        local promptSlot = artifactPrompt:WaitForChild("Slots"):WaitForChild("Slot" .. i)
+
+        promptSlot.Activated:Connect(function()
+            ShowArtifactTooltip(nil)
             ExpeditionRemote:FireServer("Artifact", "Replace", i)
         end)
+
+        BindArtifactTooltip(promptSlot)
+        AddHover(promptSlot)
+        BindArtifactTooltip(runPanel:WaitForChild("ArtifactSlots"):WaitForChild("Slot" .. i))
     end
 
     artifactPrompt:WaitForChild("DeclineButton").Activated:Connect(function()
         ExpeditionRemote:FireServer("Artifact", "Decline")
     end)
+    AddHover(artifactPrompt.DeclineButton)
 
     shopPanel = root:WaitForChild("ShopPanel")
 
@@ -1794,11 +1889,13 @@ function ExpeditionController.Init(startMatchCallback, leaveMatchCallback)
             if not buyButton:GetAttribute("Enabled") then return end
             ExpeditionRemote:FireServer("Buy", encounterNode, i)
         end)
+        AddHover(buyButton)
     end
 
     shopPanel:WaitForChild("LeaveButton").Activated:Connect(function()
         ExpeditionRemote:FireServer("LeaveShop", encounterNode)
     end)
+    AddHover(shopPanel.LeaveButton)
 
     treasurePanel = root:WaitForChild("TreasurePanel")
     treasureGrid = treasurePanel:WaitForChild("Grid")
@@ -1807,6 +1904,7 @@ function ExpeditionController.Init(startMatchCallback, leaveMatchCallback)
     treasurePanel:WaitForChild("CloseButton").Activated:Connect(function()
         treasurePanel.Visible = false
     end)
+    AddHover(treasurePanel.CloseButton)
 
     InitShovelCursor(root.Parent)
 
@@ -1861,6 +1959,7 @@ function ExpeditionController.Init(startMatchCallback, leaveMatchCallback)
     restPanel:WaitForChild("CloseButton").Activated:Connect(function()
         restPanel.Visible = false
     end)
+    AddHover(restPanel.CloseButton)
 
     -- Mystery encounters
     mysteryPanel = playerGui:WaitForChild("MysteryScreen"):WaitForChild("Root")
@@ -1897,9 +1996,12 @@ function ExpeditionController.Init(startMatchCallback, leaveMatchCallback)
     local choices = mysteryPanel:WaitForChild("Choices")
 
     for i = 1, MAX_CHOICES do
-        choices:WaitForChild("Choice" .. i).Activated:Connect(function()
+        local choiceButton = choices:WaitForChild("Choice" .. i)
+
+        choiceButton.Activated:Connect(function()
             ChooseEncounter(i)
         end)
+        AddHover(choiceButton)
     end
 
     local function SizeNotes()
@@ -1916,6 +2018,7 @@ function ExpeditionController.Init(startMatchCallback, leaveMatchCallback)
     mysteryPanel:WaitForChild("CloseButton").Activated:Connect(function()
         mysteryPanel.Visible = false
     end)
+    AddHover(mysteryPanel.CloseButton)
 
     BuildLegend()
 

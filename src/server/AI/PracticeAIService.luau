@@ -178,7 +178,8 @@ local function PlanAttack(match, side)
                 local target = match:GetPieceAt(tile.Column, tile.Row)
                 local cost = BoardRules.GetCommandCost(piece.Column, piece.Row, tile.Column, tile.Row)
 
-                if cost <= side.Energy then
+                -- Nothing inside Conceal's smoke can be hurt, so attacks into it are wasted
+                if cost <= side.Energy and match:GetHitChance(tile.Column, tile.Row, side) > 0 then
                     local value = GetValue(side, target, PieceConfig.Damage[piece.Type])
 
                     if not best or value > best.Value then
