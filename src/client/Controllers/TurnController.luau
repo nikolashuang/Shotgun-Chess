@@ -16,6 +16,9 @@ local turnLabel = nil
 local endTurnButton = nil
 local clockLabel = nil
 local isMyTurn = false
+-- Co-op and 2v2: this player ended their turn but the team is still going, so the button takes it back
+local canResume = false
+local keyText = nil
 
 -- Duel clocks as last sent by the server, and when they arrived; nil outside duels
 local clocks = nil
@@ -40,8 +43,14 @@ local function UpdateClock()
     clockLabel.TextColor3 = (isMyTurn and mine <= LOW_CLOCK) and ENEMY_COLOR or PLAYER_COLOR
 end
 
+local function UpdateButtonLabel()
+    local text = canResume and "Undo End Turn" or "End Turn"
+    endTurnButton.Label.Text = keyText and string.format("%s [%s]", text, keyText) or text
+end
+
 local function Update(state)
     isMyTurn = state.Phase == "PlayerTurn"
+    canResume = state.CanResume == true
 
     if state.Clock then
         clocks = {Mine = state.Clock, Enemy = state.EnemyClock, Phase = state.Phase, ReceivedAt = time()}
@@ -64,6 +73,9 @@ local function Update(state)
     elseif state.Phase == "Over" then
         turnLabel.Text = "Match Over"
         turnLabel.TextColor3 = READY_COLOR
+    elseif canResume then
+        turnLabel.Text = "Waiting for your team"
+        turnLabel.TextColor3 = READY_COLOR
     else
         turnLabel.Text = clocks and "Opponent's Turn" or "Enemy Turn"
 
@@ -74,15 +86,24 @@ local function Update(state)
         turnLabel.TextColor3 = ENEMY_COLOR
     end
 
-    endTurnButton.UIStroke.Color = isMyTurn and READY_COLOR or DISABLED_COLOR
-    endTurnButton.Label.TextTransparency = isMyTurn and 0 or 0.6
+    local isUsable = isMyTurn or canResume
+    endTurnButton.UIStroke.Color = isUsable and READY_COLOR or DISABLED_COLOR
+    endTurnButton.Label.TextTransparency = isUsable and 0 or 0.6
+    UpdateButtonLabel()
 end
 
 function TurnController.SetKeyLabel(text)
-    endTurnButton.Label.Text = "End Turn [" .. text .. "]"
+    keyText = text
+    UpdateButtonLabel()
 end
 
+-- The same button and key end the turn, or take back an ended one while teammates are still going
 function TurnController.EndTurn()
+    if canResume then
+        BoardRemote:FireServer("ResumeTurn")
+        return
+    end
+
     if not isMyTurn then return end
 
     BoardRemote:FireServer("EndTurn")

@@ -141,6 +141,8 @@ BoardRemote.OnServerEvent:Connect(function(player, action, first, second, third)
         match:Promote(side, first, second)
     elseif action == "EndTurn" then
         match:EndTurn(side)
+    elseif action == "ResumeTurn" then
+        match:ResumeTurn(side)
     elseif action == "Surrender" then
         match:Surrender(side)
     end

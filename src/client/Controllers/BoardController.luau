@@ -15,6 +15,7 @@ local PieceController = require(script.Parent.PieceController)
 local AbilityController = require(script.Parent.AbilityController)
 local BoardEffectsController = require(script.Parent.BoardEffectsController)
 local BoardSkinController = require(script.Parent.BoardSkinController)
+local LegendaryBoardController = require(script.Parent.LegendaryBoardController)
 local ShotgunController = require(script.Parent.ShotgunController)
 local SummonPanelController = require(script.Parent.SummonPanelController)
 local CombatHudController = require(script.Parent.CombatHudController)
@@ -400,8 +401,8 @@ local function GetShotDamage(piece, weapon, shotType)
     local damage = ShotgunRules.GetHitDamage(weapon, shotType, BoardRules.GetDistance(kingColumn, kingRow, column, row))
 
     damage += turnState.NextShotBonus or 0
-    -- Unyielding (Monarch) adds to the King's own hits too
-    damage += turnState.Ability and turnState.Ability.AllyDamageBonus or 0
+    -- Unyielding (Monarch) adds to the King's own hits too, until he attacks
+    damage += turnState.Ability and turnState.Ability.KingDamageBonus or 0
     damage += (turnState.DamageBonus or 0) * (shotType == "Knife" and 1 or weapon.Blasts)
 
     if turnState.Class == "Outlaw" and IsIsolated(piece) then
@@ -448,8 +449,9 @@ local function UpdateCommandDamage()
         if target then
             for _, attack in pairs(GetCommandAttacks(selectedPiece)) do
                 if attack.Column == column and attack.Row == row then
-                    -- Unyielding (Monarch) adds to every allied attack this turn
-                    local bonus = turnState.Ability and turnState.Ability.AllyDamageBonus or 0
+                    -- Unyielding (Monarch) adds to each empowered piece's next attack
+                    local empowered = turnState.Ability and turnState.Ability.EmpoweredPieces
+                    local bonus = empowered and table.find(empowered, selectedPiece.Id) and ClassConfig.Classes.Monarch.Unyielding.Damage or 0
                     -- Expedition summon upgrades
                     bonus += turnState.SummonDamageBonus or 0
                     commandDamage[target.Id] = (PieceConfig.Damage[selectedPiece.Type] or 0) + bonus
@@ -1245,6 +1247,7 @@ function BoardController.Init(actionPanelController)
             if not IsMyTurn() then
                 actionPanel.ClearSelection()
             end
+            LegendaryBoardController.SetTurn(IsMyTurn())
 
             BoardController.RefreshPreview()
         end
@@ -1257,6 +1260,7 @@ function BoardController.LeaveMatch()
 
     turnState = nil
     commandPieceId = nil
+    LegendaryBoardController.SetTurn(false)
     ResetKingEffects()
     PromotionController.Hide()
     actionPanel.ClearSelection()

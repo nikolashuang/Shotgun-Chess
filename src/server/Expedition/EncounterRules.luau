@@ -47,14 +47,13 @@ local function GetAmbushTiles(ambush, random)
     return tiles
 end
 
--- Rooks get likelier as the budget grows; everything else is even
-local function PickMajor(random, options, points)
+-- Each major is picked by its MajorWeights share
+local function PickMajor(random, options)
     local total = 0
     local weights = {}
 
     for i, pieceType in ipairs(options) do
-        local isRook = pieceType == "Rook" or pieceType == "FallenRook"
-        weights[i] = isRook and 1 + points / EnemyConfig.ROOK_PRIORITY_POINTS or 1
+        weights[i] = EnemyConfig.MajorWeights[pieceType] or 1
         total += weights[i]
     end
 
@@ -122,7 +121,7 @@ function EncounterRules.Generate(points, kind, random, settings)
 
         if #options == 0 then break end
 
-        local pick = PickMajor(random, options, points)
+        local pick = PickMajor(random, options)
         table.insert(majors, pick)
         counts[pick] = (counts[pick] or 0) + 1
         spend -= Points[pick]

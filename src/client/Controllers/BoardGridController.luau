@@ -24,7 +24,7 @@ function BoardGridController.Init(boardFrame, tileAdded)
     template:SetAttribute("BaseColor", nil)
 
     for _, child in ipairs(template:GetChildren()) do
-        if child.Name == "SkinImage" or child.Name == "SkinAccent" then
+        if child.Name == "SkinImage" or child.Name == "SkinAccent" or child.Name == "SkinGlow" then
             child:Destroy()
         end
     end

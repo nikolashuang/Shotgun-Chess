@@ -386,7 +386,8 @@ function MatchClass:GetClock(side)
     if not self:IsSideTurn(side) then return side.Clock end
     if side.isSkipping then return side.Clock end
 
-    return math.max(side.Clock - (time() - self.TurnStartedAt), 0)
+    -- A 2v2 player who took back their End Turn runs their clock from then
+    return math.max(side.Clock - (time() - (side.ResumedAt or self.TurnStartedAt)), 0)
 end
 
 function MatchClass:GetTurnState(side)
@@ -420,6 +421,8 @@ function MatchClass:GetTurnState(side)
         KingHealth = side.King.Health,
         KingMaxHealth = side.King.MaxHealth,
         KingStunned = side.King:IsStunned(),
+        -- Ended, but the team is still going, so the End Turn can be taken back
+        CanResume = self:CanResumeTurn(side),
         KingShield = (side.King.Shield or 0) + (side.King.LastingShield or 0),
         KingHidden = self:IsKingHidden(side.King),
         NextShotBonus = side.NextShotBonus,
@@ -433,6 +436,7 @@ function MatchClass:GetTurnState(side)
         EnemyClock = self:GetRivalClock(side),
         TeamDuel = self.isTeamDuel,
         IsOut = side.isOut,
+        Artifacts = side.ArtifactList,
         Countdown = self.CountdownLeft,
     }
 end
@@ -784,9 +788,74 @@ function MatchClass:DamagePiece(piece, amount, attacker, isKingHit)
     end
 
     BossAbilityService.OnPieceKilled(self.Boss, piece)
+    self:DropSoul(piece)
     self:RecordKill(piece)
 
     return true
+end
+
+--SOULS--
+
+-- Every Reaper in the match (players' and the boss King's), each as {Souls, Side} (Side is nil for the boss)
+function MatchClass:GetReapers()
+    local reapers = {}
+
+    for _, side in pairs(self.Sides) do
+        if side.ClassName == "Reaper" and side.Ability and side.Ability.Souls and not side.isOut then
+            table.insert(reapers, {Souls = side.Ability.Souls, Side = side})
+        end
+    end
+
+    local boss = self.Boss
+    if boss and boss.ClassName == "Reaper" and boss.King:IsAlive() then
+        table.insert(reapers, {Souls = boss.Souls})
+    end
+
+    return reapers
+end
+
+-- One soul per death, whoever's Reaper is on the board. With one Reaper it's his (blue to him, red to the other team);
+-- with two or more any of them can take it, first come first served, and everyone sees it purple
+function MatchClass:DropSoul(piece)
+    local reaperConfig = ClassConfig.Classes.Reaper
+    if reaperConfig.NO_SOUL[piece.Type] or piece.isRaised then return end
+
+    local reapers = self:GetReapers()
+    if #reapers == 0 then return end
+
+    local soul = {Id = self.NextSoulId, Type = piece.Type, Column = piece.Column, Row = piece.Row}
+    self.NextSoulId += 1
+
+    for _, reaper in ipairs(reapers) do
+        reaper.Souls[soul.Id] = soul
+    end
+
+    local isShared = #reapers > 1
+    local owner = not isShared and reapers[1].Side or nil
+
+    for _, viewer in pairs(self.Sides) do
+        local isReaper = viewer.ClassName == "Reaper" and not viewer.isOut
+
+        if isShared then
+            -- Only a Reaper can take a shared soul
+            viewer:Send("SoulAdded", soul.Id, soul.Type, soul.Column, soul.Row, false, not isReaper, true)
+        elseif viewer == owner then
+            viewer:Send("SoulAdded", soul.Id, soul.Type, soul.Column, soul.Row)
+        else
+            -- The boss's soul, or another player's: red for the other team, plain for a teammate
+            local isRival = not owner or owner.Team ~= viewer.Team
+            viewer:Send("SoulAdded", soul.Id, soul.Type, soul.Column, soul.Row, isRival, not isRival)
+        end
+    end
+end
+
+-- A taken soul is gone for every Reaper
+function MatchClass:TakeSouls(ids)
+    for _, reaper in ipairs(self:GetReapers()) do
+        for _, id in ipairs(ids) do
+            reaper.Souls[id] = nil
+        end
+    end
 end
 
 -- Shields soak up damage before health: Morale and Rally shields first (Shield), then ones that last until broken
@@ -954,6 +1023,8 @@ function MatchClass:SetArtifacts(names, state, side)
     for _, name in ipairs(names) do
         side.Artifacts[name] = true
     end
+    -- The run's order, for the HUD
+    side.ArtifactList = table.clone(names)
 
     side.ArtifactLog.GuardianReady = state.GuardianReady
     side.ArtifactLog.GluttonKills = state.GluttonKills
@@ -975,8 +1046,10 @@ function MatchClass:ApplyKingArtifacts(side)
     side = side or self.Sides.White
     local king = side.King
 
+    -- Always one more shot: the Double Barrel fires two shells at once, so it gets two
     if self:HasArtifact("Bandolier", side) then
-        king:SetAmmoBonus(king.AmmoBonus + ArtifactPool.Bandolier.AMMO)
+        local shells = ShotgunRules.GetAmmoCost(king.Shotgun)
+        king:SetAmmoBonus(king.AmmoBonus + ArtifactPool.Bandolier.AMMO * shells)
     end
 
     if self:HasArtifact("HandcraftedScope", side) then
@@ -1520,6 +1593,7 @@ function MatchClass:Fire(side, targetX, targetY, mode)
 
     king:SpendAmmo(mode)
     self:SpendEnergy(side, ActionCost.Fire, "Fire")
+    self:CallAbility(side, "OnAllyAttacked", king)
 
     side:Send("ShotFired", pellets, hitTiles, damaged, shotType)
 
@@ -1665,6 +1739,10 @@ function MatchClass:Command(side, pieceId, column, row)
 
         self:SpendEnergy(side, cost, "Command")
 
+        -- Unyielding (Monarch) is used up by the attack, hit or miss
+        local allyBonus = self:CallAbility(side, "GetAllyDamageBonus", piece) or 0
+        self:CallAbility(side, "OnAllyAttacked", piece)
+
         -- Deadman Walking's snipers are knocked off their aim instead of hurt
         if target.StunOnHit then
             self:SendAttack(piece, target, false)
@@ -1687,7 +1765,7 @@ function MatchClass:Command(side, pieceId, column, row)
             return
         end
 
-        local damage = piece:GetDamage() + (self:CallAbility(side, "GetAllyDamageBonus", piece) or 0)
+        local damage = piece:GetDamage() + allyBonus
         local isCapture = self:DamagePiece(target, damage, side)
 
         if isCapture then
@@ -1732,8 +1810,10 @@ function MatchClass:EndTurn(side)
 
     if self.isDuel then
         self:EndDuelTurn(side)
+        side.canResume = self.isTeamDuel
     elseif self.isCoop then
         side.hasEndedTurn = true
+        side.canResume = true
 
         if not self:CheckCoopTurnDone() then
             self:SendTurnState()
@@ -1741,6 +1821,28 @@ function MatchClass:EndTurn(side)
     else
         self:StartEnemyTurn()
     end
+end
+
+-- Co-op and 2v2: a player who ended their turn can take it back while a teammate is still going
+-- (a stun-skipped turn can't be taken back)
+function MatchClass:CanResumeTurn(side)
+    if not (self.isCoop or self.isTeamDuel) then return false end
+    if not side.canResume or not side.hasEndedTurn or side.isOut then return false end
+
+    return self.isActive and self.Phase == "PlayerTurn" and self.ActiveTeam == side.Team
+end
+
+function MatchClass:ResumeTurn(side)
+    if not self:CanResumeTurn(side) then return end
+
+    side.hasEndedTurn = false
+    side.canResume = false
+
+    if self.isTeamDuel then
+        side.ResumedAt = time()
+    end
+
+    self:SendTurnState()
 end
 
 --DUEL TURNS--
@@ -1800,6 +1902,8 @@ function MatchClass:StartTeamTurn(team)
         side.MovesMade = 0
         side.UsedActions = {}
         side.hasEndedTurn = false
+        side.canResume = false
+        side.ResumedAt = nil
 
         if not side.isOut then
             self:CallAbility(side, "OnPlayerTurnStart")
@@ -1957,6 +2061,7 @@ function MatchClass:RunCompanion()
         if not target or target.Team == piece.Team then return end
 
         local damage = piece:GetDamage() + (self:CallAbility(self.Sides.White, "GetAllyDamageBonus", piece) or 0)
+        self:CallAbility(self.Sides.White, "OnAllyAttacked", piece)
         local isCapture = self:DamagePiece(target, damage, self.Sides.White)
 
         if isCapture then
@@ -2359,6 +2464,7 @@ function MatchClass:StartPlayerTurn()
         white.UsedActions = {}
         white.isSkipping = false
         white.hasEndedTurn = false
+        white.canResume = false
 
         self:CallAbility(white, "OnPlayerTurnStart")
 

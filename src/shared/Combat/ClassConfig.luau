@@ -12,7 +12,7 @@ local ClassConfig = {
             DisplayName = "Monarch",
             Passive = "Loyalty: Your first Queen each match costs 4 energy.",
             Special = "Morale: Your King and all your pieces gain a 2 health shield for 2 turns.",
-            Ultimate = "Unyielding: Your King and all your pieces deal +2 damage this turn.",
+            Ultimate = "Unyielding: Your King and all your pieces deal +2 damage on their next attack.",
 
             Loyalty = {
                 QueenCost = 4,

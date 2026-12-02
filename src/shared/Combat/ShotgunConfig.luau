@@ -74,7 +74,7 @@ local ShotgunConfig = {
 
         LongBarrel = {
             DisplayName = "Long Barrel",
-            Description = "4 tile range with a very tight spread. Damage drops to 1 at max range.",
+            Description = "4 tile range with a very tight spread. Damage is consistent.",
             Price = 8500,
 
             MaxAmmo = 4,
@@ -84,8 +84,8 @@ local ShotgunConfig = {
             MaxRange = 4,
             ArcDegrees = 24,
             PelletCount = 5,
-            MaxDamage = 3,
-            MinDamage = 1,
+            MaxDamage = 4,
+            MinDamage = 3,
         },
 
         KnifeShotty = {

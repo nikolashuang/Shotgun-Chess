@@ -3,6 +3,7 @@ local Players = game:GetService("Players")
 
 local SkinConfig = require(ReplicatedStorage.Shared.Skins.SkinConfig)
 local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
+local LegendaryBoardController = require(script.Parent.LegendaryBoardController)
 
 local ACCENT_THICKNESS = 2
 local PREVIEW_TILES = 6
@@ -96,6 +97,8 @@ function BoardSkinController.Paint(board, skinName)
             BoardSkinController.PaintTile(tile, skinName)
         end
     end
+
+    LegendaryBoardController.Apply(board, SkinConfig.Skins.Board[skinName])
 end
 
 -- Fills a frame with a small square board (bottom left corner of the real one) painted in a skin, for shop and Armory cards

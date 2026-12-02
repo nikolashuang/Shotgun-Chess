@@ -198,6 +198,12 @@ function ExpeditionParty.SetDone(party, player)
     ExpeditionParty.Send(party)
 end
 
+-- The player went back into a Shop, so the party waits for them again
+function ExpeditionParty.SetNotDone(party, player)
+    party.Done[player] = nil
+    ExpeditionParty.Send(party)
+end
+
 -- Everyone is done and the party moves on
 function ExpeditionParty.ClearDone(party)
     party.Done = {}

@@ -35,31 +35,12 @@ function ReaperClass:CountSouls()
     return count
 end
 
--- Everyone sees this Reaper's souls: red for the other team, normal for co-op teammates; soul ids are shared across
--- the match so they never clash
-function ReaperClass:OnPieceKilled(piece)
-    if ReaperConfig.NO_SOUL[piece.Type] then return end
-    -- Pieces a Necromancer raised don't drop a second soul
-    if piece.isRaised then return end
+-- Souls are dropped by the match (MatchClass:DropSoul), which adds them to every Reaper's Souls
 
-    local match = self.Match
-    local soul = {Id = match.NextSoulId, Type = piece.Type, Column = piece.Column, Row = piece.Row}
-    match.NextSoulId += 1
-    self.Souls[soul.Id] = soul
-
-    for _, side in pairs(match.Sides) do
-        if side.Player == self.Side.Player then
-            side:Send("SoulAdded", soul.Id, soul.Type, soul.Column, soul.Row)
-        else
-            local isRival = side.Team ~= self.Side.Team
-            side:Send("SoulAdded", soul.Id, soul.Type, soul.Column, soul.Row, isRival, not isRival)
-        end
-    end
-end
-
--- Absorbed souls fly into this Reaper's King on everyone's board
+-- Absorbed souls fly into this Reaper's King on everyone's board; taken souls are gone for every other Reaper too
 function ReaperClass:RemoveSouls(ids, isAbsorbed)
     local king = self.Side.King
+    self.Match:TakeSouls(ids)
 
     self.Side:Send("SoulsRemoved", ids, isAbsorbed)
     self.Match:SendOthers(self.Side, "SoulsRemoved", ids, isAbsorbed, king.Column, king.Row)

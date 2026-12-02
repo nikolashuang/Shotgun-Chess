@@ -78,8 +78,9 @@ local ExpeditionConfig = {
 
         RESERVED_PAWNS = 2,
         MAX_PAWNS = 5,
-        -- Rooks are picked more often as the budget grows: weight 1 + points / ROOK_PRIORITY_POINTS
-        ROOK_PRIORITY_POINTS = 12,
+        -- How often each major is picked from the region's pool (anything missing is 1); Rooks are rarer so armies
+        -- mix in Knights and Bishops, and the region's own Necromancers and Regents show up often
+        MajorWeights = {Knight = 4, Bishop = 4, Rook = 2, FallenBishop = 4, FallenRook = 2, Necromancer = 5, Regent = 5},
 
         -- Enemies spawn from FIRST_ROW to the back row
         FIRST_ROW = 7,
@@ -103,6 +104,8 @@ local ExpeditionConfig = {
 
     -- Enemy AI rating for every Expedition battle (a key of AIConfig.Ratings)
     AI_RATING = 1000,
+    -- Elite runs play against a stronger AI
+    ELITE_AI_RATING = 2000,
 
     --UPGRADES--
 
@@ -127,7 +130,7 @@ local ExpeditionConfig = {
                 Price = 80, HEALTH_SHARE = 0.5, ENERGY = 1},
             HandcraftedScope = {DisplayName = "Handcrafted Scope", Description = "Shotgun +1 range and a tighter spread.", Price = 60, RANGE = 1, ARC_DEGREES = 14},
             CalvaryDrape = {DisplayName = "Calvary Drape", Description = "Summon more than once per turn.", Price = 70},
-            Bandolier = {DisplayName = "Bandolier", Description = "Carry +1 ammo.", Price = 40, AMMO = 1},
+            Bandolier = {DisplayName = "Bandolier", Description = "Carry +1 ammo (+2 with the Double Barrel, enough for one more shot).", Price = 40, AMMO = 1},
             MagicEmblem = {DisplayName = "Magic Emblem", Description = "Start each combat with a 2 health shield that lasts until broken.", Price = 50, SHIELD = 2},
             StealthCloth = {DisplayName = "Stealth Cloth", Description = "Your kills turn you invisible for a turn. Summons' kills don't count.", Price = 60},
             KingsPillow = {DisplayName = "King's Pillow", Description = "Resting heals 15% more.", Price = 40, HEAL_MISSING = 0.15},

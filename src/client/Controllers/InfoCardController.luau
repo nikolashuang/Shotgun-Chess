@@ -62,6 +62,8 @@ local profileMoves = nil
 local profileDamage = nil
 local portrait = nil
 local healthCard = nil
+local artifactRow = nil
+local artifactTooltip = nil
 -- "Pieces" shows a piece's profile (the King's until another is hovered),
 -- "Surrender" turns the card into the Surrender button (only while a duel offers it)
 local view = "Pieces"
@@ -243,6 +245,38 @@ local function SetView(newView)
     Refresh()
 end
 
+--ARTIFACTS--
+
+-- Expedition only: the run's Artifacts sit along the bottom of the card, where the duel tabs would be
+local function UpdateArtifacts()
+    if not artifactRow then return end
+
+    local names = state and state.Artifacts or {}
+    artifactRow.Visible = #names > 0 and not tabRow.Visible
+
+    for i = 1, ExpeditionConfig.Artifacts.MAX do
+        local slot = artifactRow["Slot" .. i]
+        local name = names[i]
+        local artifact = name and ExpeditionConfig.Artifacts.Pool[name]
+
+        slot.Visible = name ~= nil
+        slot.Label.Text = artifact and artifact.DisplayName or (name or "")
+        slot:SetAttribute("Artifact", name)
+    end
+end
+
+-- Hovering one shows what it does, just above the card
+local function ShowArtifactTooltip(slot)
+    local name = slot and slot:GetAttribute("Artifact")
+    local artifact = name and ExpeditionConfig.Artifacts.Pool[name]
+
+    artifactTooltip.Visible = artifact ~= nil and artifactRow.Visible
+    if not artifact then return end
+
+    artifactTooltip.Title.Text = artifact.DisplayName
+    artifactTooltip.Body.Text = artifact.Description
+end
+
 -- The duel controllers show the Surrender button while surrendering is allowed; its tab follows, and the card leaves
 -- the tab once it goes away
 local function UpdateSurrenderTab()
@@ -253,6 +287,8 @@ local function UpdateSurrenderTab()
     if not isAvailable and view == "Surrender" then
         SetView("Pieces")
     end
+
+    UpdateArtifacts()
 end
 
 local init = false
@@ -277,6 +313,30 @@ function InfoCardController.Init()
 
     tabRow = card:WaitForChild("Tabs")
 
+    artifactRow = card:FindFirstChild("Artifacts")
+    artifactTooltip = root:FindFirstChild("ArtifactTooltip")
+
+    if artifactRow and artifactTooltip then
+        artifactTooltip.Visible = false
+
+        for i = 1, ExpeditionConfig.Artifacts.MAX do
+            local slot = artifactRow:WaitForChild("Slot" .. i)
+
+            slot.MouseEnter:Connect(function()
+                ShowArtifactTooltip(slot)
+            end)
+            slot.MouseLeave:Connect(function()
+                ShowArtifactTooltip(nil)
+            end)
+        end
+
+        artifactRow:GetPropertyChangedSignal("Visible"):Connect(function()
+            if not artifactRow.Visible then ShowArtifactTooltip(nil) end
+        end)
+    else
+        artifactRow = nil
+    end
+
     for _, name in ipairs({"Pieces", "Surrender"}) do
         local tab = tabRow:WaitForChild(name .. "Tab")
         tabs[name] = tab
@@ -294,6 +354,7 @@ function InfoCardController.Init()
             state = ...
             -- Gun, class or bonuses can change mid-fight (the Altar, upgrades), so the card redraws
             shownKey = nil
+            UpdateArtifacts()
         end
     end)
 

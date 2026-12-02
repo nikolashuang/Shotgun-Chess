@@ -624,11 +624,12 @@ local function BuildMatch(group, nodeId)
     end
 
     local match = nil
+    local rating = run.Mode == "Elite" and ExpeditionConfig.ELITE_AI_RATING or ExpeditionConfig.AI_RATING
 
     if group.Party then
-        match = MatchClass.newCoop(members, enemies, ExpeditionConfig.AI_RATING, size)
+        match = MatchClass.newCoop(members, enemies, rating, size)
     else
-        match = MatchClass.new(members[1].Player, members[1].Shotgun, members[1].Class, enemies, ExpeditionConfig.AI_RATING)
+        match = MatchClass.new(members[1].Player, members[1].Shotgun, members[1].Class, enemies, rating)
     end
 
     match.Rules = rules
@@ -939,8 +940,15 @@ local function Enter(player, nodeId)
     if state == "Current" then
         local own = GetRun(player)
 
-        -- Done here already: waiting for the rest of the party
-        if own.NodeDone == nodeId then return end
+        -- Done here already: waiting for the rest of the party. A Shop can be walked back into while they're still
+        -- choosing; anything else stays done
+        if own.NodeDone == nodeId then
+            local encounter = run.Encounter
+            if not group.Party or not encounter or encounter.Kind ~= "Shop" then return end
+
+            own.NodeDone = nil
+            ExpeditionParty.SetNotDone(group.Party, player)
+        end
 
         ProfileService.Sync(player)
         SendEncounter(player, own)

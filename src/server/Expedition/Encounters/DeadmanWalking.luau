@@ -9,12 +9,14 @@ local Config = ExpeditionConfig.Exclusives.DeadmanWalking
 
 -- Cliffside Regional Encounter: the King crosses a narrow cliff path to the far end while Sniper Bishops on the
 -- board's edges mark path tiles each enemy turn and fire on them the next. Summoned Rooks and Queens can stun them
--- Co-op: the path is one 2-wide lane per King on the bigger board, there's a sniper more than there are Kings (each
--- aims at one King), and every King still standing has to reach the far end
+-- Co-op: the path is one 2-wide lane per King on the bigger board, there are two snipers per King (each aims at
+-- one King), and every King still standing has to reach the far end
 local DeadmanWalking = {}
 DeadmanWalking.__index = DeadmanWalking
 
 local LANE_WIDTH = #Config.PATH_COLUMNS
+-- Two for a solo King, and two more for every player who joins
+local SNIPERS_PER_KING = 2
 
 -- The path's columns, centred on the board: one lane per King
 local function GetPathColumns(kings)
@@ -43,7 +45,7 @@ function DeadmanWalking.GetEnemies(run)
 
     random:Shuffle(rows)
 
-    for index = 1, count + 1 do
+    for index = 1, SNIPERS_PER_KING * count do
         local edge = Config.SNIPER_COLUMNS[(index - 1) % 2 + 1]
 
         table.insert(enemies, {

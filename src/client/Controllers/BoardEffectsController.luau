@@ -17,6 +17,9 @@ local GHOST_COLOR = Color3.fromHex("7FE3C8")
 -- The rival Reaper's souls burn red so they can't be mistaken for your own
 local RIVAL_SOUL_COLOR = Color3.fromHex("FF4A3A")
 local RIVAL_GHOST_COLOR = Color3.fromHex("E3887F")
+-- A soul two or more Reapers can take, first come first served
+local SHARED_SOUL_COLOR = Color3.fromHex("B06CFF")
+local SHARED_GHOST_COLOR = Color3.fromHex("C9A3F2")
 local BOLT_RISE = 0.7
 local TRAP_RISE = 0.9
 -- Raises the snap from the tile center onto the trapped piece's body
@@ -131,27 +134,30 @@ local function NewGhost(soul)
     ghost.ImageRectOffset = Vector2.new(SpriteConfig.Teams.White, rows.Idle)
     ghost.ImageRectSize = Vector2.new(SpriteConfig.CELL, SpriteConfig.CELL)
     ghost.ImageTransparency = GHOST_TRANSPARENCY
-    ghost.ImageColor3 = soul.IsRival and RIVAL_GHOST_COLOR or GHOST_COLOR
+    ghost.ImageColor3 = soul.IsShared and SHARED_GHOST_COLOR or soul.IsRival and RIVAL_GHOST_COLOR or GHOST_COLOR
     ghost.ResampleMode = Enum.ResamplerMode.Pixelated
     ghost.AnchorPoint = Vector2.new(0.5, 0.5)
     ghost.Size = UDim2.fromScale(GHOST_SIZE / BoardConfig.SIZE, GHOST_SIZE / BoardConfig.SIZE)
     ghost.Position = ToBoardPosition(soul.Column, soul.Row)
     ghost.Interactable = false
-    ghost.Parent = GetLayer("Souls", 3)
+    ghost.Parent = GetLayer("Souls", 2)
 
     return ghost
 end
 
--- isRival marks a soul belonging to an enemy Reaper (red); isTeammate a co-op teammate's (looks like yours, but isn't yours to use)
-function BoardEffectsController.AddSoul(id, pieceType, column, row, isRival, isTeammate)
-    local soul = {Id = id, Type = pieceType, Column = column, Row = row, IsRival = isRival == true}
+-- isRival marks a soul belonging to an enemy Reaper (red); isTeammate one this player can't use that isn't an
+-- enemy's (a co-op teammate's); isShared one any Reaper on the board can take (purple)
+function BoardEffectsController.AddSoul(id, pieceType, column, row, isRival, isTeammate, isShared)
+    local soul = {Id = id, Type = pieceType, Column = column, Row = row, IsRival = isRival == true, IsShared = isShared == true}
     soul.IsOwn = not soul.IsRival and isTeammate ~= true
 
     soul.Ghost = NewGhost(soul)
-    soul.Effect = NewEffect("Soul", GetLayer("Souls", 3), column, row, -SOUL_LIFT)
+    soul.Effect = NewEffect("Soul", GetLayer("Souls", 2), column, row, -SOUL_LIFT)
     soul.Effect.Image.AnchorPoint = Vector2.new(0.5, 0.5)
 
-    if soul.IsRival then
+    if soul.IsShared then
+        soul.Effect.Image.ImageColor3 = SHARED_SOUL_COLOR
+    elseif soul.IsRival then
         soul.Effect.Image.ImageColor3 = RIVAL_SOUL_COLOR
     end
     soul.Effect.BobHeight = SOUL_BOB / BoardConfig.SIZE

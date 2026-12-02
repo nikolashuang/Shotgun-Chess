@@ -1,10 +1,45 @@
 -- Game version shown in the corner of every screen, and the patch notes on the main menu
 -- Bump the last number for each release (a day can have several), and the middle one (resetting the last) only for a huge update
 local PatchNotes = {
-    VERSION = "0.7.1",
+    VERSION = "0.7.3",
 
     -- Newest first
     Releases = {
+        {
+            Version = "0.7.3",
+            Date = "Nov 30",
+            Title = "Shared Souls, Turn Undo and Army Mix",
+            Notes = {
+                "Enemy armies field fewer Rooks and more Knights and Bishops. Necromancers and Regents show up more often in their regions.",
+                "When two Reapers share a board, each death leaves one purple soul that either Reaper can take. First come, first served.",
+                "Pieces now draw over Reaper souls, so you can always see what's standing on a soul's tile.",
+                "Co-op and 2v2: ended your turn too early? Press End Turn again to take it back while your teammates are still going.",
+                "Co-op: left a Shop while the party is still choosing? Click the Shop on the map to go back in.",
+                "Co-op: once your Expedition is won or lost, Continue takes the party back to the main menu.",
+                "Deadman Walking: two more Sniper Bishops for every extra player in the party.",
+                "Elite Expeditions now play against a 2000 rated AI (was 1000).",
+                "Monarch: Unyielding's +2 damage no longer runs out at the end of the turn. Your King and each piece keep it until they attack.",
+                "Bandolier now gives the Double Barrel +2 ammo, so it gets a whole extra shot like every other shotgun.",
+                "Your Artifacts now show along the bottom of your info card during Expedition fights. Hover one to see what it does.",
+                "The text that tells you what your Mystery choice did is now bigger.",
+            },
+        },
+        {
+            Version = "0.7.2",
+            Date = "Nov 30",
+            Title = "Multiplayer Effect Fixes and Reliable Smoke",
+            Notes = {
+                "Fixed shields, the Stealth Cloth fade and stuns staying on your King after a fight ended.",
+                "Fixed your King staying on the board after he died in co-op and duels.",
+                "Co-op teammates now see your King fade under the Stealth Cloth, and can see your Hunter traps and High Noon's Bounty marks. The other team still can't see your traps.",
+                "A co-op teammate's Reaper souls no longer show up red.",
+                "Hover over an Artifact in your run panel, or when your Artifacts are full, to see what it does.",
+                "Mystery encounter, Shop, Treasure Hunt and Rest Site buttons now grow and light up when you hover over them.",
+                "Bandit: Conceal now costs 4 energy, but nothing inside the smoke can be hurt at all. Enemies no longer waste attacks into it.",
+                "Treasure Hunt is now 9x9.",
+                "The Ruined Chessboard and Abandoned Castle skins now cover the bigger co-op boards.",
+            },
+        },
         {
             Version = "0.7.1",
             Date = "Nov 29",

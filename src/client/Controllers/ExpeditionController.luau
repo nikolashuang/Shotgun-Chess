@@ -166,6 +166,8 @@ local MAX_CHOICES = 4
 local SHOWS_BEFORE_FIGHT = {DeadmanWalking = true}
 -- Every choice's note shares one text size, this share of a choice button's height, and wraps onto two lines
 local NOTE_TEXT_SCALE = 0.3
+-- Screen height of a Mystery's text once it shows what the choice did, taller than the prompt so it reads bigger
+local RESULT_BODY_HEIGHT = 0.12
 
 -- The King's face from the sprite atlas, as on the combat HUD's health card
 local PORTRAIT_SIZE = 12
@@ -197,6 +199,8 @@ local rewards = nil
 local playButton = nil
 -- Whether the node last shown on the play card can be entered (or voted for) by clicking it
 local isSelectedPlayable = false
+-- A co-op run just ended (won or lost) in battle; Continue takes the party back to the main menu
+local isPartyRunOver = false
 local runPanel = nil
 local artifactPrompt = nil
 local artifactTooltip = nil
@@ -1261,6 +1265,7 @@ local function ShowEncounter(run, data)
     mysteryBackground.Image = ExpeditionArt.MysteryBackgrounds[data.Name] or ExpeditionArt.FALLBACK_BACKGROUND
     mysteryPanel.Title.Text = text.Title
     mysteryPanel.Body.Text = text.Body
+    mysteryPanel.Body.Size = UDim2.new(mysteryPanel.Body.Size.X, UDim.new(mysteryPanel.Body:GetAttribute("PromptHeight") or mysteryPanel.Body.Size.Y.Scale, 0))
     mysteryPanel.Health.Text = string.format("Health %d/%d    %d Silver", run.Health, run.MaxHealth, run.Silver)
     mysteryPanel.CloseButton.Visible = false
     mysteryPanel.Choices.Visible = true
@@ -1415,6 +1420,10 @@ local function GetRewardLines(summary)
     -- A co-op party moves on once everyone has made their own choice here
     if summary.Waiting then
         table.insert(lines, "Waiting for the rest of the party.")
+
+        if summary.Type == "Shop" then
+            table.insert(lines, "Click the Shop on the map to go back in.")
+        end
     end
 
     return lines
@@ -1431,6 +1440,7 @@ local function ShowResult(summary)
 
     -- Battle results show over the board
     if hud.Enabled then
+        isPartyRunOver = IsParty() and (summary.ExpeditionComplete or not summary.Victory and not summary.Checkpoint)
         resultTitle.Text = summary.Failed and "Payload Lost" or summary.Victory and "Victory!" or "Defeat"
         resultRewards.Text = table.concat(lines, "\n")
         resultOverlay.Visible = true
@@ -1452,12 +1462,22 @@ local function ShowResult(summary)
         ShowNotice("Rest Site", text .. (summary.Checkpoint and "\nCheckpoint saved." or ""))
     elseif summary.Type == "Shop" then
         shopPanel.Visible = false
+
+        -- In a party, the others may still be shopping; the notice says how to go back in
+        if summary.Waiting then
+            ShowNotice("Shop", table.concat(lines, "\n"))
+        end
     elseif summary.Encounter == "Treasure" then
         local title = summary.Found and "Treasure found!" or "No luck. A few coins for your trouble."
         treasurePanel.Message.Text = title .. "\n" .. table.concat(lines, "\n")
         treasurePanel.CloseButton.Visible = true
     else
-        mysteryPanel.Body.Text = DescribeEncounter(summary) .. "\n" .. table.concat(lines, "\n")
+        local body = mysteryPanel.Body
+        if not body:GetAttribute("PromptHeight") then
+            body:SetAttribute("PromptHeight", body.Size.Y.Scale)
+        end
+        body.Size = UDim2.new(body.Size.X, UDim.new(RESULT_BODY_HEIGHT, 0))
+        body.Text = DescribeEncounter(summary) .. "\n" .. table.concat(lines, "\n")
         mysteryPanel.Choices.Visible = false
         mysteryPanel.CloseButton.Visible = true
     end
@@ -2032,6 +2052,14 @@ function ExpeditionController.Init(startMatchCallback, leaveMatchCallback)
         leaveMatch()
         hud.Enabled = false
         menu.Enabled = true
+
+        -- A finished co-op run has no map to go back to
+        if isPartyRunOver then
+            isPartyRunOver = false
+            isInBattle = false
+            return
+        end
+
         ExpeditionController.ReturnToMap()
     end)
 

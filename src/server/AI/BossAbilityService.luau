@@ -118,19 +118,8 @@ local ReaperConfig = ClassConfig.Classes.Reaper
 -- Reaper's High goes first so its damage reaches this turn's shot; Assimilate is the getaway after the shot
 Classes.Reaper = {Timing = {Special = "After", Ultimate = "Before"}}
 
--- Reap: every piece that dies leaves a soul, allies included (shown as red flames)
-function Classes.Reaper.OnPieceKilled(boss, piece)
-    if ReaperConfig.NO_SOUL[piece.Type] then return end
-    -- Pieces a Necromancer raised don't drop a second soul
-    if piece.isRaised then return end
-
-    local match = boss.Match
-    local soul = {Id = match.NextSoulId, Type = piece.Type, Column = piece.Column, Row = piece.Row}
-    match.NextSoulId += 1
-    boss.Souls[soul.Id] = soul
-
-    match:SendAll("SoulAdded", soul.Id, soul.Type, soul.Column, soul.Row, true)
-end
+-- Reap: every piece that dies leaves a soul, allies included (shown as red flames, or purple when the player's
+-- Reaper can take it too); the match drops them (MatchClass:DropSoul) into boss.Souls
 
 -- Special: after acting in place, spend a soul to move like its piece to the safest tile it reaches
 -- Ultimate: absorb the souls when the heal or the extra damage on this turn's shot is worth it
@@ -189,7 +178,7 @@ function Classes.Reaper.Use(boss, kind, payload)
         local soul = boss.Souls[payload.SoulId]
         if not soul or match:IsOccupied(payload.Column, payload.Row) then return false end
 
-        boss.Souls[soul.Id] = nil
+        match:TakeSouls({soul.Id})
         match:SendAll("SoulsRemoved", {soul.Id})
 
         king.Column = payload.Column
@@ -211,9 +200,7 @@ function Classes.Reaper.Use(boss, kind, payload)
 
     if #absorbed == 0 then return false end
 
-    for _, id in ipairs(absorbed) do
-        boss.Souls[id] = nil
-    end
+    match:TakeSouls(absorbed)
 
     king.Health = math.min(king.Health + math.min(high.HealPerSoul * #absorbed, high.MaxHeal), king.MaxHealth)
     boss.ShotBonus += high.DamagePerSoul * #absorbed
