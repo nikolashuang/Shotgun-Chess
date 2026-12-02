@@ -1,10 +1,20 @@
 -- Game version shown in the corner of every screen, and the patch notes on the main menu
 -- Bump the last number for each release (a day can have several), and the middle one (resetting the last) only for a huge update
 local PatchNotes = {
-    VERSION = "0.7.3",
+    VERSION = "0.7.4",
 
     -- Newest first
     Releases = {
+        {
+            Version = "0.7.4",
+            Date = "Dec 1",
+            Title = "Enchanted Shrine",
+            Notes = {
+                "New Legendary board skin: the Enchanted Shrine. Mossy stone slabs with runes that light up now and then, rivers down both sides, a rune border along the top and bottom and a tiny tree in every corner.",
+                "On your turn every rune on the Shrine lights up, the rivers rush and the trees sway in the wind.",
+                "The Ruined Chessboard and Abandoned Castle now have their own art for every co-op board size, instead of repeating the normal board's.",
+            },
+        },
         {
             Version = "0.7.3",
             Date = "Nov 30",
@@ -20,6 +30,7 @@ local PatchNotes = {
                 "Elite Expeditions now play against a 2000 rated AI (was 1000).",
                 "Monarch: Unyielding's +2 damage no longer runs out at the end of the turn. Your King and each piece keep it until they attack.",
                 "Bandolier now gives the Double Barrel +2 ammo, so it gets a whole extra shot like every other shotgun.",
+                "Long Barrel buffed: it now hits for 4 up close and still 3 at max range (was 3, dropping to 1).",
                 "Your Artifacts now show along the bottom of your info card during Expedition fights. Hover one to see what it does.",
                 "The text that tells you what your Mystery choice did is now bigger.",
             },

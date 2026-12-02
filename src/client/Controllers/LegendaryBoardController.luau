@@ -6,7 +6,7 @@ local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
 local BoardRules = require(ReplicatedStorage.Shared.Board.BoardRules)
 local SkinConfig = require(ReplicatedStorage.Shared.Skins.SkinConfig)
 
--- In seconds; runes light up one at a time, twice as often on your turn
+-- In seconds; while waiting the runes light up one at a time, on your turn they all stay lit
 local GLOW_GAP_MIN = 0.6
 local GLOW_GAP_MAX = 1.6
 local GLOW_IN = TweenInfo.new(0.35, Enum.EasingStyle.Sine)
@@ -14,13 +14,16 @@ local GLOW_HOLD = 0.8
 local GLOW_OUT = TweenInfo.new(0.9, Enum.EasingStyle.Sine)
 
 -- Legendary board skins: an animated frame one tile wide around the board (art/skins/boards, packed by
--- build_shrine_sheets.py) that plays faster on your turn, and runes on the tiles that light up now and then.
--- The frame takes the board's spot and the tiles shrink to fit inside it, so nothing around the board moves
+-- build_shrine_sheets.py) that plays faster on your turn, and runes on the tiles that light up now and then while
+-- you wait and all together on your turn.
+-- The frame replaces the board's colored edge and fills its whole frame, and the tiles shrink to fit inside it, so
+-- nothing around the board moves. It draws under the board so pieces on the edge rows stay on top
 local LegendaryBoardController = {}
 
 local board = nil
 local studioSize = nil
 local studioPosition = nil
+local studioBackground = nil
 local frame = nil
 local strips = {}
 local glows = {}
@@ -50,7 +53,8 @@ local function BuildFrame()
     frame = Instance.new("Frame")
     frame.Name = "SkinFrame"
     frame.BackgroundTransparency = 1
-    frame.ZIndex = board.ZIndex
+    frame.ZIndex = board.ZIndex - 1
+    frame.Size = UDim2.fromScale(1, 1)
     frame.Parent = board.Parent
 
     for _, name in ipairs({"Left", "Right", "Top", "Bottom"}) do
@@ -79,14 +83,9 @@ local function LayOut()
     local tile = SkinConfig.BOARD_IMAGE_TILE
     local edge = 1 / full
 
-    board.Size = UDim2.fromScale(studioSize.X.Scale * size / full, studioSize.Y.Scale * size / full)
-    board.Position = UDim2.fromScale(
-        studioPosition.X.Scale + studioSize.X.Scale * edge,
-        studioPosition.Y.Scale + studioSize.Y.Scale * edge
-    )
-
-    frame.Size = studioSize
-    frame.Position = studioPosition
+    board.Size = UDim2.fromScale(size / full, size / full)
+    board.Position = UDim2.fromScale(edge, edge)
+    board.Parent.BackgroundTransparency = 1
     frame.Visible = true
 
     strips.Left.Position, strips.Left.Size = UDim2.fromScale(0, 0), UDim2.fromScale(edge, 1)
@@ -126,7 +125,7 @@ local function BuildGlows()
             local glow = MakeImage("SkinGlow", tile)
             glow.Size = UDim2.fromScale(1, 1)
             glow.Image = "rbxassetid://" .. imageId
-            glow.ImageTransparency = 1
+            glow.ImageTransparency = isTurn and 0 or 1
             glow.ImageRectSize = Vector2.new(tileSize, tileSize)
             glow.ImageRectOffset = Vector2.new((spot[1] - 1) * tileSize, (size - spot[2]) * tileSize)
             table.insert(glows, glow)
@@ -146,7 +145,7 @@ local function LightRandomRune()
     local glow = dark[math.random(#dark)]
     TweenService:Create(glow, GLOW_IN, {ImageTransparency = 0}):Play()
     task.delay(GLOW_IN.Time + GLOW_HOLD, function()
-        if glow.Parent then
+        if glow.Parent and not isTurn then
             TweenService:Create(glow, GLOW_OUT, {ImageTransparency = 1}):Play()
         end
     end)
@@ -183,9 +182,10 @@ local function Start()
 
     glowThread = task.spawn(function()
         while true do
-            local gap = GLOW_GAP_MIN + math.random() * (GLOW_GAP_MAX - GLOW_GAP_MIN)
-            task.wait(isTurn and gap / 2 or gap)
-            LightRandomRune()
+            task.wait(GLOW_GAP_MIN + math.random() * (GLOW_GAP_MAX - GLOW_GAP_MIN))
+            if not isTurn then
+                LightRandomRune()
+            end
         end
     end)
 end
@@ -195,6 +195,7 @@ function LegendaryBoardController.Apply(boardFrame, newSkin)
     board = boardFrame
     if not studioSize then
         studioSize, studioPosition = board.Size, board.Position
+        studioBackground = board.Parent.BackgroundTransparency
     end
 
     Stop()
@@ -202,6 +203,7 @@ function LegendaryBoardController.Apply(boardFrame, newSkin)
 
     if not skin then
         board.Size, board.Position = studioSize, studioPosition
+        board.Parent.BackgroundTransparency = studioBackground
         if frame then frame.Visible = false end
         return
     end
@@ -218,6 +220,10 @@ function LegendaryBoardController.SetTurn(turn)
 
     isTurn = turn
     RefreshFrameImage()
+
+    for _, glow in ipairs(glows) do
+        TweenService:Create(glow, turn and GLOW_IN or GLOW_OUT, {ImageTransparency = turn and 0 or 1}):Play()
+    end
 end
 
 return LegendaryBoardController

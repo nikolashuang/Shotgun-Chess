@@ -2,11 +2,86 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 
 local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
+local SkinConfig = require(ReplicatedStorage.Shared.Skins.SkinConfig)
 
 local DevRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("DevRemote")
 
 -- Shows the dev menu button to dev accounts; the panel itself opens through MenuController like other panels
 local DevPanelController = {}
+
+-- Every skin of every kind, Board skins in their Armory order
+local function GetGiftableSkins()
+    local list = {}
+
+    for kind, skins in pairs(SkinConfig.Skins) do
+        local names = {}
+        for name in pairs(skins) do
+            table.insert(names, name)
+        end
+
+        local order = kind == "Board" and SkinConfig.BOARD_ORDER or nil
+        table.sort(names, function(a, b)
+            local orderA = order and table.find(order, a) or math.huge
+            local orderB = order and table.find(order, b) or math.huge
+            if orderA ~= orderB then return orderA < orderB end
+            return a < b
+        end)
+
+        for _, name in ipairs(names) do
+            table.insert(list, {Kind = kind, Name = name, DisplayName = skins[name].DisplayName})
+        end
+    end
+
+    return list
+end
+
+-- Gift gold or any skin to a player in this server; the server answers with what happened
+local function BindGifts(panel, status)
+    local nameBox = panel:WaitForChild("GiftName")
+    local amountBox = panel:WaitForChild("GiftGoldAmount")
+    local picker = panel:WaitForChild("SkinPicker")
+    local skins = GetGiftableSkins()
+    local index = 1
+
+    local function ShowSkin()
+        local skin = skins[index]
+        picker.SkinName.Text = skin and skin.DisplayName or "No skins"
+    end
+
+    local function Step(direction)
+        if #skins == 0 then return end
+        index = (index - 1 + direction) % #skins + 1
+        ShowSkin()
+    end
+
+    picker.LeftButton.Activated:Connect(function()
+        Step(-1)
+    end)
+    picker.RightButton.Activated:Connect(function()
+        Step(1)
+    end)
+
+    panel:WaitForChild("GiftGoldButton").Activated:Connect(function()
+        DevRemote:FireServer("GiftGold", nameBox.Text, tonumber(amountBox.Text))
+        status.Text = "Sending..."
+    end)
+
+    panel:WaitForChild("GiftSkinButton").Activated:Connect(function()
+        local skin = skins[index]
+        if not skin then return end
+
+        DevRemote:FireServer("GiftSkin", nameBox.Text, skin.Kind, skin.Name)
+        status.Text = "Sending..."
+    end)
+
+    DevRemote.OnClientEvent:Connect(function(action, message)
+        if action == "GiftResult" then
+            status.Text = message
+        end
+    end)
+
+    ShowSkin()
+end
 
 local init = false
 function DevPanelController.Init()
@@ -35,6 +110,8 @@ function DevPanelController.Init()
             status.Text = actionButton:GetAttribute("Done")
         end)
     end
+
+    BindGifts(panel, status)
 end
 
 return DevPanelController

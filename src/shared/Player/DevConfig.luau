@@ -5,6 +5,8 @@ local DevConfig = {
     },
 
     GOLD_GRANT = 1000,
+    -- Most gold one gift can send
+    MAX_GIFT_GOLD = 1000000,
 }
 
 function DevConfig.IsDev(player)
