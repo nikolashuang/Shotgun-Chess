@@ -657,6 +657,9 @@ function PieceRigClass:RemoveAura()
 end
 
 function PieceRigClass:Destroy()
+    if self.Destroyed then return end
+    self.Destroyed = true
+
     self:SetStunned(false)
     self:SetMarked(false)
     self:RemoveAura()

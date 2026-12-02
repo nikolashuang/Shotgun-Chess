@@ -22,6 +22,7 @@ local CombatHudController = require(script.Parent.CombatHudController)
 local SpeedController = require(script.Parent.SpeedController)
 local TerrainController = require(script.Parent.TerrainController)
 local PromotionController = require(script.Parent.PromotionController)
+local SandboxController = require(script.Parent.SandboxController)
 
 local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BoardRemote")
 
@@ -37,6 +38,8 @@ local REVOLVER_HOLD_TIME = 0.4
 local BLAST_INTERVAL = 0.18
 
 local SUMMON_COLOR = Color3.fromHex("F1D4AC")
+-- Practice Sandbox's Remove tool marks the piece it would clear
+local REMOVE_COLOR = Color3.fromHex("C8644F")
 local SELECT_COLOR = Color3.fromHex("F1D4AC")
 local ATTACK_COLOR = Color3.fromHex("C8644F")
 -- Light fill so moves stand out on both tile colors; the King's steps and commanded pieces look the same
@@ -171,7 +174,7 @@ end
 
 -- Assimilate's bonus move is still open after the king's own move
 local function IsAssimilating()
-    return turnState.Ability ~= nil and turnState.Ability.Assimilate ~= nil
+    return turnState ~= nil and turnState.Ability ~= nil and turnState.Ability.Assimilate ~= nil
 end
 
 -- Artifacts change these: Worn Cleats and the Shackled Doll the step, the Bellowing Trumpet commands
@@ -487,11 +490,11 @@ local function UpdateEnergyPreview()
             end
         end
     elseif action == "Reload" then
-        cost = turnState and turnState.Ammo < turnState.MaxAmmo and ActionCost.Reload or 0
+        cost = turnState and (turnState.Ammo < turnState.MaxAmmo or (turnState.Heat or 0) > 0) and ActionCost.Reload or 0
     elseif action == "Special" then
         cost = ClassConfig.GetSpecialCost(turnState and turnState.Class)
     elseif action == "Move" then
-        cost = GetMoveCost()
+        cost = IsAssimilating() and 0 or GetMoveCost()
     elseif action then
         cost = ActionCost[action] or 0
     end
@@ -557,6 +560,23 @@ local function DrawPreview()
     ShotgunController.SetActive(isFanning or isThrowing or (selectedAction == "Fire" and CanAct(ActionCost.Fire, "Fire")))
 
     if not kingColumn then return end
+
+    -- Practice Sandbox: the hovered tile shows where a tool will land, red when it would remove a piece
+    local sandboxTool = SandboxController.Tool
+    if sandboxTool then
+        local column = hoveredTile and hoveredTile:GetAttribute("Column")
+        local row = hoveredTile and hoveredTile:GetAttribute("Row")
+        if not column or not IsMyTurn() then return end
+
+        if sandboxTool == "Remove" then
+            if PieceController.GetAt(column, row) then
+                HighlightTile(column, row, REMOVE_COLOR, 0.25, true, REMOVE_COLOR)
+            end
+        elseif not IsOccupied(column, row) then
+            HighlightTile(column, row, SUMMON_COLOR, 0.5, true, COMMAND_OUTLINE_COLOR)
+        end
+        return
+    end
 
     -- Moving is an action like the rest: the King's steps only show once Move is picked
     if selectedAction == "Move" then
@@ -638,6 +658,9 @@ local function OnTileClicked(column, row)
     if not kingColumn then return end
     if not IsMyTurn() then return end
 
+    -- Practice Sandbox: a picked build tool takes the click
+    if SandboxController.HandleClick(column, row) then return end
+
     local selectedAction = actionPanel.SelectedAction
 
     if selectedAction == "Fire" then
@@ -652,8 +675,14 @@ local function OnTileClicked(column, row)
             return
         end
 
-        local _, hitTiles, shotType = ShotgunRules.GetFireResult(kingColumn, kingRow, targetX, targetY, weapon, mode, IsEnemyTile)
+        local _, hitTiles, shotType = ShotgunRules.GetFireResult(kingColumn, kingRow, targetX, targetY, weapon, mode, IsEnemyTile, ShotgunController.IsNoSnap())
         if not hitTiles then return end
+
+        -- Minsky's Flame Doll: a Reload cools the gun down
+        if turnState.MaxHeat and turnState.Heat >= turnState.MaxHeat and shotType ~= "Knife" then
+            ShowWarning("Overheated")
+            return
+        end
 
         if shotType == "Knife" then
             local hasEnemy = false
@@ -759,9 +788,10 @@ local function BindTile(tile)
     tile.MouseEnter:Connect(function()
         hoveredTile = tile
         SetHoveredRig(GetRigAt(column, row))
+        BoardEffectsController.SetHoveredTile(column, row)
         UpdateArrows()
 
-        if AbilityController.WantsHoverRefresh(actionPanel.SelectedAction) then
+        if AbilityController.WantsHoverRefresh(actionPanel.SelectedAction) or SandboxController.Tool then
             BoardController.RefreshPreview()
         else
             UpdateHoverOutline()
@@ -773,8 +803,13 @@ local function BindTile(tile)
 
         hoveredTile = nil
         SetHoveredRig(nil)
+        BoardEffectsController.SetHoveredTile(nil)
         UpdateArrows()
         UpdateHoverOutline()
+
+        if SandboxController.Tool then
+            BoardController.RefreshPreview()
+        end
     end)
 
     tile.InputBegan:Connect(function(input)
@@ -959,10 +994,11 @@ local function OnBossAbility(_, abilityName)
     ShowBoardCall(abilityName .. "!")
 end
 
-local function OnPieceStunned(id, isStunned, kind)
+-- fromColumn, fromRow: the King who threw the bolas (a teammate's Hunter in co-op)
+local function OnPieceStunned(id, isStunned, kind, fromColumn, fromRow)
     -- Bolas fly from the king first, then wrap the piece
     if isStunned and kind == "Bolas" then
-        BoardEffectsController.ThrowBolas(id)
+        BoardEffectsController.ThrowBolas(id, fromColumn, fromRow)
         return
     end
 
@@ -1024,9 +1060,11 @@ function BoardController.Init(actionPanelController)
 
     actionPanel = actionPanelController
     actionPanel.OnSelectionChanged = function()
+        SandboxController.OnActionSelected()
+
         -- Reload happens on select instead of waiting for a tile click
         if actionPanel.SelectedAction == "Reload" then
-            if turnState.Ammo < turnState.MaxAmmo and TryAct(ActionCost.Reload, "Reload") then
+            if (turnState.Ammo < turnState.MaxAmmo or (turnState.Heat or 0) > 0) and TryAct(ActionCost.Reload, "Reload") then
                 BoardRemote:FireServer("Reload")
             end
 
@@ -1065,6 +1103,8 @@ function BoardController.Init(actionPanelController)
     BoardEffectsController.Init(board, GetKingTile)
     BoardGridController.Init(board, BindTile)
     BoardSkinController.Init(board)
+    SandboxController.Init(actionPanel)
+    SandboxController.OnToolChanged = BoardController.RefreshPreview
 
     AbilityController.Init({
         GetTurnState = function()
@@ -1219,9 +1259,11 @@ function BoardController.Init(actionPanelController)
         elseif action == "EnemyShotFired" then
             OnEnemyShotFired(...)
         elseif action == "TurnState" then
+            local wasAssimilating = turnState ~= nil and IsAssimilating()
             turnState = ...
             ShotgunController.SetWeapon(turnState.Shotgun, turnState.Class, turnState.ShotgunTuning)
-            actionPanel.SetCosts(turnState.MoveCost, turnState.CommandTilesPerEnergy)
+            -- Assimilate's bonus move is free
+            actionPanel.SetCosts(IsAssimilating() and 0 or turnState.MoveCost, turnState.CommandTilesPerEnergy)
 
             -- The Pawn waiting to promote may have been killed
             local promotingId = PromotionController.GetPieceId()
@@ -1240,12 +1282,16 @@ function BoardController.Init(actionPanelController)
             end
             SyncKing(turnState)
             actionPanel.SetClassActionsVisible(turnState.Class ~= nil)
+            SandboxController.SetActive(turnState.Sandbox == true and turnState.Phase ~= "Over")
             actionPanel.SetClass(turnState.Class)
             actionPanel.SetSpecialCost(ClassConfig.GetSpecialCost(turnState.Class))
             actionPanel.SetUsedActions(turnState.UsedActions)
 
             if not IsMyTurn() then
                 actionPanel.ClearSelection()
+            elseif IsAssimilating() and not wasAssimilating then
+                -- Picking a soul goes straight to choosing where the King moves with that piece's movement
+                actionPanel.SelectAction("Move")
             end
             LegendaryBoardController.SetTurn(IsMyTurn())
 
@@ -1264,6 +1310,7 @@ function BoardController.LeaveMatch()
     ResetKingEffects()
     PromotionController.Hide()
     actionPanel.ClearSelection()
+    SandboxController.SetActive(false)
     PieceController.Clear()
     BoardEffectsController.Clear()
     TerrainController.Clear()

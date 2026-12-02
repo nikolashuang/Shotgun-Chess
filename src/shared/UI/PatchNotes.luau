@@ -1,10 +1,65 @@
 -- Game version shown in the corner of every screen, and the patch notes on the main menu
 -- Bump the last number for each release (a day can have several), and the middle one (resetting the last) only for a huge update
 local PatchNotes = {
-    VERSION = "0.7.4",
+    VERSION = "0.7.8",
 
     -- Newest first
     Releases = {
+        {
+            Version = "0.7.8",
+            Date = "Dec 2",
+            Title = "Practice Sandbox",
+            Notes = {
+                "Practice now has two modes: 1v1 AI (the duel against the Practice AI, as before) and the new Sandbox.",
+                "Sandbox: pick any shotgun and class and build your own board. Place enemies or your own pieces anywhere, remove them, move your King to any tile and Refill your energy, ammo, health and ultimate whenever you like.",
+                "Sandbox enemies never act, so you can try out shots, summons and abilities in peace. It gives no rewards and lasts until you leave through the Menu.",
+                "Sandbox actions are unlimited: nothing costs energy, every action can be used again and again, you can move as often as you like and your ultimate stays charged.",
+                "Sandbox tools highlight the tile under your cursor: where a piece or your King will go, or red over the piece Remove would clear.",
+            },
+        },
+        {
+            Version = "0.7.7",
+            Date = "Dec 2",
+            Title = "Bug Fixes and Gameplay Settings",
+            Notes = {
+                "Co-op: the whole party now gets the same Shop or Minsky's Market, but each player still has their own stock.",
+                "Fixed pieces from the last battle sometimes staying on the board.",
+                "New Gameplay page in Settings. Game Speed lives there now, next to a new Snap to Enemy option: turn it off and your shotgun's spread stays free to aim instead of snapping to an enemy next to you. You can still blast point blank by aiming right at them.",
+                "Deadman Walking: the Bandit's Conceal smoke now protects you from the Sniper Bishops.",
+                "Deadman Walking: every Sniper Bishop now has its own color, even with a full party.",
+                "Damage dealt by your summoned pieces now builds your ultimate.",
+                "Mysteries that cost Gold or Silver only show up when you can afford their cheapest option.",
+                "Rest Sites now say how much they heal and how much ammo Gun Maintenance gives (+2 for the Double Barrel).",
+                "Reaper: Assimilate no longer needs your move. Pick a soul and you go straight to choosing where your King moves with that piece's movement.",
+                "Co-op: teammates now see the Hunter's Hunting Strike bolas fly and tie down the enemies it hits.",
+                "Reaper nerf: an enemy that steps on a soul scatters it. Souls left by a capture survive the capture itself.",
+                "Souls now show just the soul. Hover one to see the name of the piece it came from.",
+                "Settings is now as big as Patch Notes, with General, Gameplay and Keybinds tabs along the top.",
+                "Co-op and 2v2: the avatars of teammates who ended their turn now sit over the bottom of End Turn instead of being cut off by the screen.",
+            },
+        },
+        {
+            Version = "0.7.6",
+            Date = "Dec 1",
+            Title = "Co-op and Duel Freeze Fix",
+            Notes = {
+                "Fixed co-op Expeditions and duels freezing after the first round of turns.",
+                "Co-op and 2v2: the avatars of teammates who have ended their turn now show under End Turn, and disappear if they take it back.",
+            },
+        },
+        {
+            Version = "0.7.5",
+            Date = "Dec 1",
+            Title = "Artifact Art and Minsky's New Dolls",
+            Notes = {
+                "Every Artifact and Cursed Doll has its own icon, shown in your Artifact slots, the Shop and your info card.",
+                "New Cursed Doll: Minsky's Puppeteer Doll. Every Command costs 1 energy, but your summons deal 1 less damage.",
+                "Minsky's Flame Doll is in Minsky's Market. Your pellets burn enemies for 1 damage over 2 turns, but each shot heats your gun. At 4 heat it won't fire, and a Reload cools it instead of loading.",
+                "Handcrafted Scope: its spread is now 1 tile narrower at its farthest, on top of +1 range.",
+                "Bellowing Trumpet: Commands cost 1 energy per 5 tiles (was 3).",
+                "Minsky's Straw Doll: Kings take their share of a hit before summons do.",
+            },
+        },
         {
             Version = "0.7.4",
             Date = "Dec 1",

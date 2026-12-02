@@ -12,8 +12,16 @@ function ExpeditionMap.GetNodeId(layer, column)
     return layer .. "-" .. column
 end
 
--- Edge lanes only branch inward, so left alone the two middle lanes rarely trade routes. Adds crossings between them
--- on random layers that have none until there are MIN_CENTER_LINKS
+-- True when the node in the target lane already branches back into this lane on the same layer, so the two links
+-- would cross in an X
+local function WouldCross(links, layer, column, target)
+    if target == column then return false end
+
+    return table.find(links[layer][target], column) ~= nil
+end
+
+-- Edge lanes only branch inward, so left alone the two middle lanes rarely trade routes. Adds links between them
+-- on random layers that have none until there are MIN_CENTER_LINKS (one direction per layer, so they never cross)
 local function AddCenterLinks(links, random)
     local left = MapConfig.WIDTH // 2
     local right = left + 1
@@ -45,7 +53,7 @@ end
 
 -- Every lane has a node on every layer, like the old Campaign map: each node links straight up, sometimes also into
 -- a neighboring lane, and a branch can replace the straight link as long as no node is left without a way in
--- Routes may cross
+-- Routes never cross: two neighboring lanes can't branch into each other on the same layer
 local function BuildLinks(random)
     local links = {}
     local parents = {}
@@ -69,12 +77,18 @@ local function BuildLinks(random)
             if random:NextNumber() < MapConfig.BRANCH_CHANCE then
                 local side = random:NextInteger(0, 1) == 0 and -1 or 1
 
-                if column + side < 1 or column + side > MapConfig.WIDTH then
+                local function IsOpen(target)
+                    return target >= 1 and target <= MapConfig.WIDTH and not WouldCross(links, layer, column, target)
+                end
+
+                if not IsOpen(column + side) then
                     side = -side
                 end
 
-                table.insert(targets, column + side)
-                parents[layer + 1][column + side] += 1
+                if IsOpen(column + side) then
+                    table.insert(targets, column + side)
+                    parents[layer + 1][column + side] += 1
+                end
             end
         end
 

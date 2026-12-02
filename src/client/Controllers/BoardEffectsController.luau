@@ -2,24 +2,26 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
-local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
-local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local EffectSpriteClass = require(script.Parent.Parent.UI.EffectSpriteClass)
 local PieceController = require(script.Parent.PieceController)
 local SpeedController = require(script.Parent.SpeedController)
 
 -- In tiles
-local SOUL_LIFT = 0.42
+-- Souls float a little above their tile's center; absorbed ones fly into the Reaper's body, this far above his tile's center
+local SOUL_LIFT = 0.15
+local ABSORB_LIFT = 0.42
 local SOUL_BOB = 0.06
-local GHOST_SIZE = 1.05
-local GHOST_TRANSPARENCY = 0.35
-local GHOST_COLOR = Color3.fromHex("7FE3C8")
+-- Hovered soul's name, in tiles; it sits just above the floating soul
+local NAME_LIFT = 0.6
+local NAME_WIDTH = 2.8
+local NAME_HEIGHT = 0.42
+local NAME_FONT = Font.new("rbxasset://fonts/families/Fondamento.json", Enum.FontWeight.Bold)
+local NAME_COLOR = Color3.fromHex("F1D4AC")
+local NAME_STROKE_COLOR = Color3.fromHex("271F29")
 -- The rival Reaper's souls burn red so they can't be mistaken for your own
 local RIVAL_SOUL_COLOR = Color3.fromHex("FF4A3A")
-local RIVAL_GHOST_COLOR = Color3.fromHex("E3887F")
 -- A soul two or more Reapers can take, first come first served
 local SHARED_SOUL_COLOR = Color3.fromHex("B06CFF")
-local SHARED_GHOST_COLOR = Color3.fromHex("C9A3F2")
 local BOLT_RISE = 0.7
 local TRAP_RISE = 0.9
 -- Raises the snap from the tile center onto the trapped piece's body
@@ -121,28 +123,27 @@ end
 
 --SOULS--
 
--- A faint copy of the piece the soul came from, so players can tell what Assimilate would give them
-local function NewGhost(soul)
-    -- Pieces without their own sprite yet use the one they borrow on the board
-    local standIn = PieceConfig.SpriteStandIns[soul.Type]
-    local rows = SpriteConfig.Pieces[standIn and standIn.Sprite or soul.Type]
+-- The killed piece's name, shown over its soul while the tile is hovered, so players can tell what Assimilate
+-- would give them
+local function NewNameLabel(soul)
+    local label = Instance.new("TextLabel")
+    label.Name = "SoulName"
+    label.BackgroundTransparency = 1
+    -- "FallenKnight" reads "Fallen Knight"
+    label.Text = (soul.Type:gsub("(%l)(%u)", "%1 %2"))
+    label.FontFace = NAME_FONT
+    label.TextScaled = true
+    label.TextColor3 = soul.IsShared and SHARED_SOUL_COLOR or soul.IsRival and RIVAL_SOUL_COLOR or NAME_COLOR
+    label.TextStrokeColor3 = NAME_STROKE_COLOR
+    label.TextStrokeTransparency = 0
+    label.AnchorPoint = Vector2.new(0.5, 1)
+    label.Size = UDim2.fromScale(NAME_WIDTH / BoardConfig.SIZE, NAME_HEIGHT / BoardConfig.SIZE)
+    label.Position = ToBoardPosition(soul.Column, soul.Row) - UDim2.fromScale(0, NAME_LIFT / BoardConfig.SIZE)
+    label.Visible = false
+    label.Interactable = false
+    label.Parent = GetLayer("SoulNames", 8)
 
-    local ghost = Instance.new("ImageLabel")
-    ghost.Name = "SoulGhost"
-    ghost.BackgroundTransparency = 1
-    ghost.Image = SpriteConfig.ASSET_ID
-    ghost.ImageRectOffset = Vector2.new(SpriteConfig.Teams.White, rows.Idle)
-    ghost.ImageRectSize = Vector2.new(SpriteConfig.CELL, SpriteConfig.CELL)
-    ghost.ImageTransparency = GHOST_TRANSPARENCY
-    ghost.ImageColor3 = soul.IsShared and SHARED_GHOST_COLOR or soul.IsRival and RIVAL_GHOST_COLOR or GHOST_COLOR
-    ghost.ResampleMode = Enum.ResamplerMode.Pixelated
-    ghost.AnchorPoint = Vector2.new(0.5, 0.5)
-    ghost.Size = UDim2.fromScale(GHOST_SIZE / BoardConfig.SIZE, GHOST_SIZE / BoardConfig.SIZE)
-    ghost.Position = ToBoardPosition(soul.Column, soul.Row)
-    ghost.Interactable = false
-    ghost.Parent = GetLayer("Souls", 2)
-
-    return ghost
+    return label
 end
 
 -- isRival marks a soul belonging to an enemy Reaper (red); isTeammate one this player can't use that isn't an
@@ -151,7 +152,7 @@ function BoardEffectsController.AddSoul(id, pieceType, column, row, isRival, isT
     local soul = {Id = id, Type = pieceType, Column = column, Row = row, IsRival = isRival == true, IsShared = isShared == true}
     soul.IsOwn = not soul.IsRival and isTeammate ~= true
 
-    soul.Ghost = NewGhost(soul)
+    soul.NameLabel = NewNameLabel(soul)
     soul.Effect = NewEffect("Soul", GetLayer("Souls", 2), column, row, -SOUL_LIFT)
     soul.Effect.Image.AnchorPoint = Vector2.new(0.5, 0.5)
 
@@ -203,11 +204,11 @@ function BoardEffectsController.RemoveSouls(ids, isAbsorbed, targetColumn, targe
 
         if soul then
             souls[id] = nil
-            soul.Ghost:Destroy()
+            soul.NameLabel:Destroy()
 
             if isAbsorbed and targetColumn then
                 -- Into the Reaper's body rather than his feet
-                local target = ToBoardPosition(targetColumn, targetRow) - UDim2.fromScale(0, SOUL_LIFT / BoardConfig.SIZE)
+                local target = ToBoardPosition(targetColumn, targetRow) - UDim2.fromScale(0, ABSORB_LIFT / BoardConfig.SIZE)
                 local from = soul.Effect.BasePosition
                 -- Every other soul swings out the other way, so a handful fan out instead of sharing one path
                 local side = count % 2 == 0 and 1 or -1
@@ -236,6 +237,13 @@ end
 
 function BoardEffectsController.GetSouls()
     return souls
+end
+
+-- Names every soul on the hovered tile (anyone's); nil hides them all
+function BoardEffectsController.SetHoveredTile(column, row)
+    for _, soul in pairs(souls) do
+        soul.NameLabel.Visible = soul.Column == column and soul.Row == row
+    end
 end
 
 -- Your own souls only; a rival's or teammate's can't be assimilated
@@ -317,9 +325,13 @@ function BoardEffectsController.ShowEnergy(column, row, amount)
 end
 
 -- A spinning bolas flies from the king to the piece, which is then shown tied up
-function BoardEffectsController.ThrowBolas(pieceId)
+function BoardEffectsController.ThrowBolas(pieceId, fromColumn, fromRow)
     local piece = PieceController.Get(pieceId)
-    local kingColumn, kingRow = getKingTile()
+    local kingColumn, kingRow = fromColumn, fromRow
+
+    if not kingColumn then
+        kingColumn, kingRow = getKingTile()
+    end
 
     if not piece or not kingColumn then
         PieceController.SetStunned(pieceId, true, "Bolas")
@@ -337,7 +349,7 @@ end
 
 function BoardEffectsController.Clear()
     for _, soul in pairs(souls) do
-        soul.Ghost:Destroy()
+        soul.NameLabel:Destroy()
         soul.Effect:Destroy()
     end
 

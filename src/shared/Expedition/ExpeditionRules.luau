@@ -281,11 +281,35 @@ end
 
 -- The universal Mysteries plus the current region's Regional Encounters not yet met this run
 -- Returns the name and whether it is a Regional Encounter
-function ExpeditionRules.RollMystery(run, random)
+-- Mysteries that sell something only roll when the run can pay for their cheapest option
+local function CanAffordMystery(run, name)
+    if name == "Gunsmith" then
+        return ExpeditionRules.CanChoose(run, name, "Upgrade")
+    elseif name == "Gambler" then
+        for _, currency in ipairs(MysteryConfig.Gambler.CURRENCIES) do
+            if ExpeditionRules.CanChoose(run, name, "Wager", currency) then return true end
+        end
+
+        return false
+    end
+
+    return true
+end
+
+-- runs: every party member's run (co-op), each of whom has to be able to afford a paid Mystery; defaults to run
+function ExpeditionRules.RollMystery(run, random, runs)
     local options = {}
 
+    local function CanEveryoneAfford(name)
+        for _, memberRun in ipairs(runs or {run}) do
+            if not CanAffordMystery(memberRun, name) then return false end
+        end
+
+        return true
+    end
+
     for _, name in ipairs(MysteryConfig.ENCOUNTERS) do
-        if name ~= run.LastMystery then
+        if name ~= run.LastMystery and CanEveryoneAfford(name) then
             table.insert(options, name)
         end
     end

@@ -23,7 +23,11 @@ local CHEST_OUTLINE = Color3.fromHex("332A35")
 
 -- Sniper marks pulse over the tiles about to be shelled, each in the color of the sniper shooting it, which wears a
 -- ring of the same color
-local SNIPER_COLORS = {Color3.fromHex("FF6A2E"), Color3.fromHex("B87CFF"), Color3.fromHex("2EC4B6"), Color3.fromHex("FFD23F"), Color3.fromHex("FF5DA2")}
+-- One per sniper in a 4-player party (8), so no two snipers share a color
+local SNIPER_COLORS = {
+    Color3.fromHex("FF6A2E"), Color3.fromHex("B87CFF"), Color3.fromHex("2EC4B6"), Color3.fromHex("FFD23F"),
+    Color3.fromHex("FF5DA2"), Color3.fromHex("3D7BFF"), Color3.fromHex("8EE04A"), Color3.fromHex("F4F4F4"),
+}
 local STUNNED_COLOR = Color3.fromHex("8A8290")
 local MARK_TRANSPARENCY = {0.15, 0.55}
 local MARK_PULSE = TweenInfo.new(0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
@@ -148,6 +152,10 @@ local function AddStroke(frame, color)
     stroke.Parent = frame
 end
 
+local function GetSniperColor(index)
+    return SNIPER_COLORS[((index or 1) - 1) % #SNIPER_COLORS + 1]
+end
+
 local function DrawMarks()
     markLayer:ClearAllChildren()
 
@@ -157,12 +165,12 @@ local function DrawMarks()
     for index, sniper in ipairs(snipers) do
         local ring = NewTileFrame(markLayer, sniper[1], sniper[2], MARK_Z)
         ring.BackgroundTransparency = 1
-        AddStroke(ring, sniper[3] and STUNNED_COLOR or SNIPER_COLORS[index] or SNIPER_COLORS[1])
+        AddStroke(ring, sniper[3] and STUNNED_COLOR or GetSniperColor(index))
     end
 
     for _, mark in ipairs(terrain.Marks or {}) do
         local column, row = mark[1], mark[2]
-        local color = SNIPER_COLORS[mark[3] or 1] or SNIPER_COLORS[1]
+        local color = GetSniperColor(mark[3])
         local fill = NewTileFrame(markLayer, column, row, MARK_Z)
         fill.BackgroundColor3 = color
         fill.BackgroundTransparency = MARK_TRANSPARENCY[1]

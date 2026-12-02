@@ -7,6 +7,8 @@ local SettingsConfig = {
         Music = 1,
         -- Animation speed in matches; enemy thinking time is never sped up
         Speed = "Normal",
+        -- Shotgun blasts snap to an adjacent enemy in the aim direction; off keeps the spread free to aim
+        AimSnap = true,
     },
 
     -- Text settings only accept these values, in the order the arrows cycle through them

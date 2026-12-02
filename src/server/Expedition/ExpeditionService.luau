@@ -873,17 +873,30 @@ local function OpenEncounter(group, nodeId, node)
         local isDevMinsky = run.DevMinsky == true
         run.DevMinsky = nil
 
+        -- The shopkeeper is the same for the whole party (sometimes Minsky, selling only his Cursed Dolls),
+        -- but each player still gets their own stock
+        local isMinsky = isDevMinsky or random:NextNumber() < ExpeditionConfig.Shop.MINSKY_CHANCE
+        for _, memberRun in pairs(group.Runs) do
+            if memberRun.Shops[key] then
+                isMinsky = memberRun.MinskyShops ~= nil and memberRun.MinskyShops[key] == true
+                break
+            end
+        end
+
         for _, memberRun in pairs(group.Runs) do
             if not memberRun.Shops[key] then
-                -- Sometimes the shopkeeper is Minsky, selling only his Cursed Dolls
-                local isMinsky = random:NextNumber() < ExpeditionConfig.Shop.MINSKY_CHANCE or isDevMinsky
                 memberRun.MinskyShops = memberRun.MinskyShops or {}
                 memberRun.MinskyShops[key] = isMinsky or nil
                 memberRun.Shops[key] = NewShopStock(memberRun, isMinsky)
             end
         end
     else
-        local name, isExclusive = ExpeditionRules.RollMystery(run, random)
+        local memberRuns = {}
+        for _, memberRun in pairs(group.Runs) do
+            table.insert(memberRuns, memberRun)
+        end
+
+        local name, isExclusive = ExpeditionRules.RollMystery(run, random, memberRuns)
 
         -- Dev testing can pin the next encounter
         if run.DevEncounter then

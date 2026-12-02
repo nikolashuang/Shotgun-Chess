@@ -3,8 +3,9 @@
 local ExpeditionArt = {
     LOGO = "rbxassetid://88380874545396",
 
-    -- Painted encounter badges, NODE_TILE pixels each, side by side; built by art/tools/build_encounter_badges.py
-    NODE_ICONS = "rbxassetid://133113025848681",
+    -- Encounter badges as 32x32 Hi-Bit sprites drawn at 3x in NODE_TILE slots, side by side; built by art/tools/build_hibit.py
+    -- (Dec 1 2026; the painted originals are rbxassetid://133113025848681)
+    NODE_ICONS = "rbxassetid://135197509015914",
     NODE_TILE = 100,
     NodeOrder = {Battle = 0, Elite = 1, Boss = 2, Mystery = 3, Shop = 4, Rest = 5},
     LEGEND_ORDER = {"Battle", "Elite", "Boss", "Mystery", "Shop", "Rest"},
@@ -22,12 +23,6 @@ local ExpeditionArt = {
         {Image = "rbxassetid://106788317170117", Height = 981},
     },
 
-    -- Region trims laid over the parchment's edges, built by art/tools/build_expedition_art.py: a left Edge strip
-    -- (flipped for the right), a top Border strip (flipped for the bottom) and a top-left Corner (turned for the
-    -- others). TRIM_EDGE is the strips' width on screen, the 16px art at 2.5x; INSET is how far in from the
-    -- parchment's outside they sit. Outskirts has no trim
-    TRIM_EDGE = 40,
-
     -- Ink is the writing and icons, Faint the routes not walked, Accent the route walked and the selected node,
     -- Paper the parchment's color for outlining text over it
     Themes = {
@@ -36,12 +31,6 @@ local ExpeditionArt = {
             Ink = Color3.fromHex("1F1A24"),
             Faint = Color3.fromHex("8C8378"),
             Accent = Color3.fromHex("B8892E"),
-            Trim = {
-                Edge = "rbxassetid://75291444726136",
-                Border = "rbxassetid://96244513268981",
-                Corner = "rbxassetid://83827883108259",
-                INSET = 10,
-            },
         },
 
         ThornedForest = {
@@ -49,12 +38,6 @@ local ExpeditionArt = {
             Ink = Color3.fromHex("2C3519"),
             Faint = Color3.fromHex("8A8A62"),
             Accent = Color3.fromHex("5E7F2E"),
-            Trim = {
-                Edge = "rbxassetid://118069250959305",
-                Border = "rbxassetid://83696113869004",
-                Corner = "rbxassetid://127750516652130",
-                INSET = 12,
-            },
         },
 
         Cliffside = {
@@ -62,12 +45,6 @@ local ExpeditionArt = {
             Ink = Color3.fromHex("3A2A20"),
             Faint = Color3.fromHex("97826A"),
             Accent = Color3.fromHex("8E5A36"),
-            Trim = {
-                Edge = "rbxassetid://132580570467870",
-                Border = "rbxassetid://112402345392005",
-                Corner = "rbxassetid://117195350837462",
-                INSET = 10,
-            },
         },
 
         Outskirts = {
@@ -82,14 +59,6 @@ local ExpeditionArt = {
             Ink = Color3.fromHex("22163A"),
             Faint = Color3.fromHex("5E4D7A"),
             Accent = Color3.fromHex("7FE0BE"),
-            Trim = {
-                Edge = "rbxassetid://116073491604423",
-                Border = "rbxassetid://88055692205112",
-                Corner = "rbxassetid://137171635998160",
-                INSET = 6,
-                -- Mist is see-through, so the strips stop where the corners start instead of doubling up under them
-                CLEAR_CORNERS = true,
-            },
         },
     },
 
@@ -187,6 +156,50 @@ local ExpeditionArt = {
     -- Rect is x, y, width, height as fractions of the background; matches EYE_CELLS in build_mystery_art.py
     EYE_WAKE = "rbxassetid://88029313570906",
     EYE_RECT = {944 / 1672, 460 / 941, 48 / 1672, 40 / 941},
+
+    -- Artifact icons: 32x32 Hi-Bit sprites drawn at 3x in ARTIFACT_TILE slots, ARTIFACT_COLUMNS to a row, each
+    -- ARTIFACT_PAD in from its slot's corner; built by art/tools/build_artifacts.py (Dec 1 2026)
+    ARTIFACT_ICONS = "rbxassetid://88332345461376",
+    ARTIFACT_TILE = 100,
+    ARTIFACT_SPRITE = 96,
+    ARTIFACT_PAD = 2,
+    ARTIFACT_COLUMNS = 6,
+    ArtifactOrder = {
+        EnchantedBead = 0, HornFlute = 1, GuardianToken = 2, GuardianTotem = 3, HandcraftedScope = 4, CalvaryDrape = 5,
+        Bandolier = 6, MagicEmblem = 7, StealthCloth = 8, KingsPillow = 9, BellowingTrumpet = 10, BadgeOfHonor = 11,
+        WingedBoots = 12, SilverHorseshoe = 13, GoldenToad = 14, PristinePocketWatch = 15, RoyalBloodVial = 16, WornCleats = 17,
+        DoubleEdgedDoll = 18, FlameDoll = 19, StrawDoll = 20, GluttonousDoll = 21, ShackledDoll = 22, PuppeteerDoll = 23,
+    },
 }
+
+-- Shows an Artifact's icon in a square Icon image centered in parent (made the first time), or hides it for nil.
+-- Returns whether an icon is showing, so the caller can drop the name label it would otherwise show
+function ExpeditionArt.SetArtifactIcon(parent, name, size)
+    local icon = parent:FindFirstChild("Icon")
+    local index = name and ExpeditionArt.ArtifactOrder[name]
+
+    if not icon then
+        icon = Instance.new("ImageLabel")
+        icon.Name = "Icon"
+        icon.BackgroundTransparency = 1
+        icon.AnchorPoint = Vector2.new(0.5, 0.5)
+        icon.Position = UDim2.fromScale(0.5, 0.5)
+        icon.SizeConstraint = Enum.SizeConstraint.RelativeYY
+        icon.Image = ExpeditionArt.ARTIFACT_ICONS
+        icon.ImageRectSize = Vector2.new(ExpeditionArt.ARTIFACT_SPRITE, ExpeditionArt.ARTIFACT_SPRITE)
+        icon.ResampleMode = Enum.ResamplerMode.Pixelated
+        icon.Parent = parent
+    end
+
+    icon.Size = UDim2.fromScale(size or 0.9, size or 0.9)
+    icon.Visible = index ~= nil
+    if not index then return false end
+
+    local tile = ExpeditionArt.ARTIFACT_TILE
+    local columns = ExpeditionArt.ARTIFACT_COLUMNS
+    icon.ImageRectOffset = Vector2.new((index % columns) * tile, math.floor(index / columns) * tile) + Vector2.one * ExpeditionArt.ARTIFACT_PAD
+
+    return true
+end
 
 return ExpeditionArt

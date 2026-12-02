@@ -320,6 +320,28 @@ local function StartPractice(player, rating, shotgunName, className)
     match:Start()
 end
 
+-- Sandbox: a board of the player's own making to try things out, with any shotgun and class; it pays nothing and
+-- only ends when they leave
+local function StartSandbox(player, shotgunName, className)
+    if not player.Parent or player:GetAttribute("InMatch") then return end
+    if typeof(shotgunName) ~= "string" or not ShotgunConfig.Shotguns[shotgunName] then return end
+    if className == "None" then
+        className = nil
+    end
+    if className ~= nil and (typeof(className) ~= "string" or not ClassConfig.Classes[className]) then return end
+
+    RemoveFromQueue(player)
+    challenges[player] = nil
+
+    -- No AI rating, so enemies are dummies that never act
+    local match = MatchClass.new(player, shotgunName, className, {})
+    match.isSandbox = true
+
+    onMatchCreated(player, match)
+    DuelRemote:FireClient(player, "DuelStarted", "Sandbox")
+    match:Start()
+end
+
 local function Challenge(player, target)
     if typeof(target) ~= "Instance" or not target:IsA("Player") then return end
     if target == player then return end
@@ -372,6 +394,8 @@ function DuelService.Init(matchCreatedCallback)
             Respond(player, first, second)
         elseif action == "Practice" then
             StartPractice(player, first, second, third)
+        elseif action == "Sandbox" then
+            StartSandbox(player, first, second)
         elseif action == "CreateLobby" then
             CreateLobby(player)
         elseif action == "LobbyInvite" then

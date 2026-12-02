@@ -188,6 +188,7 @@ function ProfileService.Sync(player)
     player:SetAttribute("BoardSkin", data.Equipped.BoardSkin)
     -- Matches read this to shorten the wait for enemy animations
     player:SetAttribute("GameSpeed", SettingsConfig.SPEEDS[data.Settings.Speed] or 1)
+    player:SetAttribute("AimSnap", data.Settings.AimSnap ~= false)
     player:SetAttribute("GoldBoost", data.Boosts.Gold)
     player:SetAttribute("ExpBoost", data.Boosts.Exp)
 
@@ -412,6 +413,8 @@ function ProfileService.Init()
 
             if name == "Speed" then
                 player:SetAttribute("GameSpeed", SettingsConfig.SPEEDS[value])
+            elseif name == "AimSnap" then
+                player:SetAttribute("AimSnap", value)
             end
         elseif action == "SetKeybinds" then
             local profile = Profiles[player]

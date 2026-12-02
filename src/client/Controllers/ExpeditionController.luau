@@ -31,32 +31,41 @@ local TreasureConfig = MysteryConfig.Treasure
 local ACT_NAMES = {"Act I", "Act II", "Act III"}
 
 -- Map canvas height compared to the visible window
-local CANVAS_HEIGHT = 3.5
+local CANVAS_HEIGHT = 2.8
 -- Canvas heights of layer 1 and the Boss, and the columns' spread across the paper
 local BOTTOM_Y = 0.93
 local BOSS_Y = 0.07
-local LEFT_X = 0.21
-local RIGHT_X = 0.79
+local LEFT_X = 0.16
+local RIGHT_X = 0.84
 -- Seeded wobble so routes don't look ruled
-local JITTER_X = 0.015
+local JITTER_X = 0.035
 local JITTER_Y = 0.012
 
 -- Node size as a share of the paper's width
-local NODE_SIZE = 0.11
+local NODE_SIZE = 0.105
 local BOSS_NODE_SIZE = 0.18
 local SELECTED_SCALE = 1.18
 local PULSE_SCALE = 1.1
 local PULSE_TIME = 0.6
 -- Locked nodes and unwalked routes fade into the paper; visited badges are dimmed
-local LOCKED_TRANSPARENCY = 0.45
 local LOCKED_COLOR = Color3.fromRGB(190, 190, 190)
 local CLEARED_COLOR = Color3.fromRGB(150, 150, 150)
-local FAINT_TRANSPARENCY = 0.2
+-- Nodes the King can still reach stay clear; the rest of the map fades back
+local OPEN_COLOR = Color3.fromRGB(230, 230, 230)
+local OPEN_TRANSPARENCY = 0.1
+local FAR_TRANSPARENCY = 0.6
 
--- Route line thickness and the gap left before each badge, in pixels; walked routes are drawn bolder
+-- Route line thickness and the gap left before each badge, in pixels; walked routes are drawn bolder and solid,
+-- routes still ahead are dashed, and routes out of reach are thin and faint
 local PATH_THICKNESS = 3
 local WALKED_THICKNESS = 5
+local FAR_THICKNESS = 2
+local LIT_THICKNESS = 4
 local PATH_GAP = 3
+local DASH_LENGTH = 9
+local DASH_GAP = 6
+local ROUTE_TRANSPARENCY = 0.1
+local FAR_ROUTE_TRANSPARENCY = 0.7
 
 -- Treasure Hunt: tiles the next dig would uncover light up under the shovel
 local DIG_PREVIEW_COLOR = Color3.fromHex("F1D4AC")
@@ -64,8 +73,16 @@ local DIG_PREVIEW_TRANSPARENCY = 0.55
 
 local REST_TEXT = {
     Rest = "You rest by the fire and recover %d health.",
-    GunMaintenance = "You service your shotgun. +1 ammo capacity.",
+    GunMaintenance = "You service your shotgun. +%d ammo capacity.",
 }
+
+-- Ammo a Gun Maintenance adds for the equipped shotgun (the Double Barrel gets enough for a whole shot)
+local function GetMaintenanceAmmo()
+    local restConfig = ExpeditionConfig.Rest
+    local shotgunName = Players.LocalPlayer:GetAttribute("Shotgun")
+
+    return restConfig.AmmoByShotgun[shotgunName] or restConfig.AMMO
+end
 
 -- Encounter panels: title, body, and choices left to right as {Choice, Label, Note, Extra}
 local ENCOUNTER_TEXT = {
@@ -190,6 +207,9 @@ local scroll = nil
 local canvas = nil
 local paperLayer = nil
 local routeLayer = nil
+-- "from>to" -> {Frames, Color, Transparency, Thickness, IsLit}, and the nodes the King can still reach
+local routeLines = {}
+local reachable = {}
 local nodeLayer = nil
 local legend = nil
 local legendList = nil
@@ -310,11 +330,10 @@ local function NewPaperPiece(parent, name, image, zIndex)
     return piece
 end
 
--- Lays a region's parchment over the container, then its trim (if it has one): edge strips down both sides, border
--- strips across top and bottom, and a corner in each corner. The map (isMap) gets the tall parchment it scrolls
--- through; anything else gets the single page. scale shrinks everything
--- for small slips like the legend
-local function BuildPaper(container, theme, scale, isMap)
+-- Lays the parchment over the container, the same plain paper in every region (no trims, Dec 1 2026). The map (isMap)
+-- gets the tall parchment it scrolls through; anything else gets the single page. scale shrinks the page's edges for
+-- small slips like the legend
+local function BuildPaper(container, scale, isMap)
     ClearChildren(container)
 
     if isMap then
@@ -340,63 +359,6 @@ local function BuildPaper(container, theme, scale, isMap)
         parchment.SliceScale = ExpeditionArt.PARCHMENT_SLICE_SCALE * scale
         -- Painted, not pixel art, and shown smaller than it was drawn
         parchment.ResampleMode = Enum.ResamplerMode.Default
-    end
-
-    local trim = theme.Trim
-    if not trim then return end
-
-    local edge = math.floor(ExpeditionArt.TRIM_EDGE * scale)
-    local inset = math.floor(trim.INSET * scale)
-    local cornerSize = math.floor(edge * 1.5)
-    local clear = trim.CLEAR_CORNERS and cornerSize or 0
-
-    local frame = Instance.new("Frame")
-    frame.Name = "Trim"
-    frame.BackgroundTransparency = 1
-    frame.Position = UDim2.fromOffset(inset, inset)
-    frame.Size = UDim2.new(1, -inset * 2, 1, -inset * 2)
-    frame.ZIndex = 2
-    frame.Parent = container
-
-    -- Strips are 3 times as long as they are wide in the art
-    local left = NewPaperPiece(frame, "EdgeLeft", trim.Edge, 1)
-    left.Position = UDim2.fromOffset(0, clear)
-    left.Size = UDim2.new(0, edge, 1, -clear * 2)
-    left.TileSize = UDim2.fromOffset(edge, edge * 3)
-
-    local right = left:Clone()
-    right.Name = "EdgeRight"
-    right.AnchorPoint = Vector2.new(1, 0)
-    right.Position = UDim2.new(1, 0, 0, clear)
-    right.Rotation = 180
-    right.Parent = frame
-
-    local top = NewPaperPiece(frame, "BorderTop", trim.Border, 1)
-    top.Position = UDim2.fromOffset(clear, 0)
-    top.Size = UDim2.new(1, -clear * 2, 0, edge)
-    top.TileSize = UDim2.fromOffset(edge * 3, edge)
-
-    local bottom = top:Clone()
-    bottom.Name = "BorderBottom"
-    bottom.AnchorPoint = Vector2.new(0, 1)
-    bottom.Position = UDim2.new(0, clear, 1, 0)
-    bottom.Rotation = 180
-    bottom.Parent = frame
-
-    local corners = {
-        {Vector2.new(0, 0), 0},
-        {Vector2.new(1, 0), 90},
-        {Vector2.new(1, 1), 180},
-        {Vector2.new(0, 1), 270},
-    }
-
-    for i, corner in ipairs(corners) do
-        local piece = NewPaperPiece(frame, "Corner" .. i, trim.Corner, 3)
-        piece.ScaleType = Enum.ScaleType.Stretch
-        piece.AnchorPoint = corner[1]
-        piece.Position = UDim2.fromScale(corner[1].X, corner[1].Y)
-        piece.Size = UDim2.fromOffset(cornerSize, cornerSize)
-        piece.Rotation = corner[2]
     end
 end
 
@@ -436,40 +398,132 @@ local function GetNodePosition(run, nodeId, node)
     }
 end
 
--- A dotted line of ink between two nodes
 local function GetNodeSize(node)
     return node.Type == "Boss" and BOSS_NODE_SIZE or NODE_SIZE
 end
 
--- A solid line of ink between two nodes, stopping short of each badge so it reads as leading into it
--- fromSize and toSize are the badges' sizes as a share of the paper's width
-local function DrawPath(from, to, fromSize, toSize, color, transparency, thickness)
+-- A line of ink between two nodes, stopping short of each badge so it reads as leading into it; dashed lines are
+-- split into evenly spaced dashes. fromSize and toSize are the badges' sizes as a share of the paper's width
+-- Returns the line's frames
+local function DrawPath(from, to, fromSize, toSize, color, transparency, thickness, isDashed)
     local size = canvas.AbsoluteSize
     local x0, y0 = from[1] * size.X, from[2] * size.Y
     local x1, y1 = to[1] * size.X, to[2] * size.Y
     local dx, dy = x1 - x0, y1 - y0
     local length = math.sqrt(dx * dx + dy * dy)
-    if length == 0 then return end
+    if length == 0 then return {} end
 
     -- Trim both ends back to the badge rims plus a small gap
     local startGap = fromSize * size.X / 2 + PATH_GAP
     local endGap = toSize * size.X / 2 + PATH_GAP
     local visible = length - startGap - endGap
-    if visible <= 0 then return end
+    if visible <= 0 then return {} end
 
-    local midShare = (startGap + visible / 2) / length
+    local dash = isDashed and math.min(DASH_LENGTH, visible) or visible
+    local step = dash + (isDashed and DASH_GAP or 0)
+    local count = isDashed and math.max(math.floor((visible + DASH_GAP) / step), 1) or 1
+    -- Dashes are centred on the line so both ends look the same
+    local offset = startGap + (visible - (count * step - (step - dash))) / 2
 
-    local line = dotTemplate:Clone()
-    line.AnchorPoint = Vector2.new(0.5, 0.5)
-    line.Position = UDim2.fromOffset(x0 + dx * midShare, y0 + dy * midShare)
-    line.Size = UDim2.fromOffset(visible, thickness)
-    line.Rotation = math.deg(math.atan2(dy, dx))
-    line.BorderSizePixel = 0
-    line.BackgroundColor3 = color
-    line.BackgroundTransparency = transparency
-    line.ZIndex = 4
-    line.Visible = true
-    line.Parent = routeLayer
+    local frames = {}
+
+    for i = 0, count - 1 do
+        local share = (offset + i * step + dash / 2) / length
+
+        local line = dotTemplate:Clone()
+        line.AnchorPoint = Vector2.new(0.5, 0.5)
+        line.Position = UDim2.fromOffset(x0 + dx * share, y0 + dy * share)
+        line.Size = UDim2.fromOffset(dash, thickness)
+        line.Rotation = math.deg(math.atan2(dy, dx))
+        line.BorderSizePixel = 0
+        line.BackgroundColor3 = color
+        line.BackgroundTransparency = transparency
+        line.ZIndex = 4
+        line.Visible = true
+        line.Parent = routeLayer
+
+        table.insert(frames, line)
+    end
+
+    return frames
+end
+
+-- Nodes the King can still get to from where he stands (his own node included), or from every start before his first step
+local function GetReachable(run, map)
+    local current = ExpeditionRules.GetCurrentNode(run)
+    local queue = current and {current} or table.clone(map.Starts)
+    local found = {}
+
+    for _, nodeId in ipairs(queue) do
+        found[nodeId] = true
+    end
+
+    while #queue > 0 do
+        for _, link in ipairs(map.Nodes[table.remove(queue)].Links) do
+            if not found[link] then
+                found[link] = true
+                table.insert(queue, link)
+            end
+        end
+    end
+
+    return found
+end
+
+local function SetLineStyle(entry, color, transparency, thickness)
+    for _, line in ipairs(entry.Frames) do
+        line.BackgroundColor3 = color
+        line.BackgroundTransparency = transparency
+        line.Size = UDim2.fromOffset(line.Size.X.Offset, thickness)
+    end
+end
+
+-- Hovering a node inks every route from the King's place through it up to the Boss, so a plan can be traced at a glance
+local function HighlightRoutes(run, nodeId)
+    for _, entry in pairs(routeLines) do
+        if entry.IsLit then
+            entry.IsLit = false
+            SetLineStyle(entry, entry.Color, entry.Transparency, entry.Thickness)
+        end
+    end
+
+    if not reachable[nodeId] then return end
+
+    local map = ExpeditionRules.GetMap(run)
+    local before = {[nodeId] = true}
+    local after = {[nodeId] = true}
+    local queue = {nodeId}
+
+    while #queue > 0 do
+        for _, parentId in ipairs(map.Nodes[table.remove(queue)].Parents) do
+            if reachable[parentId] and not before[parentId] then
+                before[parentId] = true
+                table.insert(queue, parentId)
+            end
+        end
+    end
+
+    queue = {nodeId}
+
+    while #queue > 0 do
+        for _, link in ipairs(map.Nodes[table.remove(queue)].Links) do
+            if not after[link] then
+                after[link] = true
+                table.insert(queue, link)
+            end
+        end
+    end
+
+    local accent = GetTheme(run).Accent
+
+    for key, entry in pairs(routeLines) do
+        local fromId, toId = string.match(key, "^(.-)>(.+)$")
+
+        if (before[fromId] and before[toId]) or (after[fromId] and after[toId]) then
+            entry.IsLit = true
+            SetLineStyle(entry, accent, 0, LIT_THICKNESS)
+        end
+    end
 end
 
 local function FormatNode(run, node)
@@ -507,6 +561,7 @@ local function SelectNode(nodeId)
     if not nodeButtons[nodeId] then return end
 
     nodeButtons[nodeId].Icon.UIScale.Scale = SELECTED_SCALE
+    HighlightRoutes(run, nodeId)
 
     local node = ExpeditionRules.GetNode(run, nodeId)
     local state = ExpeditionRules.GetNodeState(run, nodeId)
@@ -565,8 +620,8 @@ local function NewNodeButton(run, theme, nodeId, node, state)
     button.Check.ZIndex = 6
 
     if state == "Locked" then
-        icon.ImageTransparency = LOCKED_TRANSPARENCY
-        icon.ImageColor3 = LOCKED_COLOR
+        icon.ImageTransparency = reachable[nodeId] and OPEN_TRANSPARENCY or FAR_TRANSPARENCY
+        icon.ImageColor3 = reachable[nodeId] and OPEN_COLOR or LOCKED_COLOR
     elseif state == "Cleared" then
         icon.ImageColor3 = CLEARED_COLOR
     else
@@ -717,13 +772,14 @@ local function UpdateRunPanel(run)
 
     runPanel.Artifacts.Text = string.format("Artifacts %d/%d", #run.Artifacts, ExpeditionConfig.Artifacts.MAX)
 
-    -- One slot per Artifact the run can hold; they have no art yet, so a slot shows the name
+    -- One slot per Artifact the run can hold, showing its icon (the name only if it has no icon yet)
     for i = 1, ExpeditionConfig.Artifacts.MAX do
         local slot = runPanel.ArtifactSlots["Slot" .. i]
         local name = run.Artifacts[i]
         local artifact = name and ExpeditionConfig.Artifacts.Pool[name]
+        local hasIcon = ExpeditionArt.SetArtifactIcon(slot, name)
 
-        slot.Title.Text = name and (artifact and artifact.DisplayName or name) or ""
+        slot.Title.Text = (name and not hasIcon) and (artifact and artifact.DisplayName or name) or ""
         slot.BackgroundTransparency = name and 0 or 0.5
         slot:SetAttribute("Artifact", name)
     end
@@ -749,7 +805,8 @@ local function ShowArtifactPrompt(run)
         local held = name and ExpeditionConfig.Artifacts.Pool[name]
 
         slot.Visible = name ~= nil
-        slot.Label.Text = held and held.DisplayName or (name or "")
+        local hasIcon = ExpeditionArt.SetArtifactIcon(slot, name)
+        slot.Label.Text = hasIcon and "" or (held and held.DisplayName or (name or ""))
         slot:SetAttribute("Artifact", name)
     end
 end
@@ -967,14 +1024,16 @@ local function DrawMap()
     local theme = GetTheme(run)
     local map = ExpeditionRules.GetMap(run)
 
-    BuildPaper(paperLayer, theme, 1, true)
-    BuildPaper(legendPaper, theme, 2 / 3)
+    BuildPaper(paperLayer, 1, true)
+    BuildPaper(legendPaper, 2 / 3)
     ApplyFont(theme)
     UpdateRunPanel(run)
 
     ClearChildren(routeLayer)
     ClearChildren(nodeLayer)
     nodeButtons = {}
+    routeLines = {}
+    reachable = GetReachable(run, map)
 
     local positions = {}
 
@@ -984,13 +1043,22 @@ local function DrawMap()
 
     for nodeId, node in pairs(map.Nodes) do
         for _, link in ipairs(node.Links) do
-            -- Only the route walked this Act is inked in
+            -- The route walked this Act is inked in solid, routes still ahead are dashed, the rest fade back
             local fromIndex = table.find(run.Path, nodeId)
             local isWalked = fromIndex ~= nil and run.Path[fromIndex + 1] == link
+            local isAhead = reachable[nodeId] and reachable[link]
 
-            DrawPath(positions[nodeId], positions[link], GetNodeSize(node), GetNodeSize(map.Nodes[link]),
-                isWalked and theme.Accent or theme.Ink, isWalked and 0 or FAINT_TRANSPARENCY,
-                isWalked and WALKED_THICKNESS or PATH_THICKNESS)
+            local color = isWalked and theme.Accent or theme.Ink
+            local transparency = isWalked and 0 or isAhead and ROUTE_TRANSPARENCY or FAR_ROUTE_TRANSPARENCY
+            local thickness = isWalked and WALKED_THICKNESS or isAhead and PATH_THICKNESS or FAR_THICKNESS
+
+            routeLines[nodeId .. ">" .. link] = {
+                Frames = DrawPath(positions[nodeId], positions[link], GetNodeSize(node), GetNodeSize(map.Nodes[link]),
+                    color, transparency, thickness, not isWalked),
+                Color = color,
+                Transparency = transparency,
+                Thickness = thickness,
+            }
         end
     end
 
@@ -1056,6 +1124,17 @@ local function ShowRest(run, nodeId)
     encounterNode = nodeId
     restPanel.Health.Text = string.format("Health %d/%d", run.Health, run.MaxHealth)
     restPanel.Subtitle.Text = run.Mode == "Normal" and "Choosing saves a checkpoint here" or "Elite Expeditions have no checkpoints"
+
+    -- Rest heals a share of the health the King is missing, not of his max health
+    local healShare = ExpeditionConfig.Rest.HEAL_MISSING
+    if ExpeditionRules.HasArtifact(run, "KingsPillow") then
+        healShare += ExpeditionConfig.Artifacts.Pool.KingsPillow.HEAL_MISSING
+    end
+
+    local choices = restPanel.Choices
+    choices.Rest.Description.Text = string.format("Heal %d%% of your missing health", math.round(healShare * 100))
+    choices.GunMaintenance.Label.Text = "Gun Maintenance"
+    choices.GunMaintenance.Description.Text = string.format("+%d ammo capacity", GetMaintenanceAmmo())
     restPanel.Visible = true
 
     task.spawn(function()
@@ -1220,6 +1299,12 @@ local function ShowShop(run, nodeId, stock, isMinsky)
             local artifact = ExpeditionConfig.Artifacts.Pool[item.Name]
             card.Title.Text = artifact and artifact.DisplayName or item.Name
             card.Body.Text = artifact and artifact.Description or ""
+
+            -- The icon sits under the name and the description moves down to make room for it
+            local hasIcon = ExpeditionArt.SetArtifactIcon(card, item.Name, 0.2)
+            card.Icon.Position = UDim2.fromScale(0.5, 0.29)
+            card.Body.Position = UDim2.fromScale(0.08, hasIcon and 0.4 or 0.22)
+            card.Body.Size = UDim2.fromScale(0.84, hasIcon and 0.36 or 0.5)
             card.BuyButton.Label.Text = item.Sold and "Sold" or string.format("%d Silver", item.Price)
             card.BuyButton:SetAttribute("Enabled", not item.Sold and run.Silver >= item.Price)
             card.BuyButton.Label.TextColor3 = (not item.Sold and run.Silver >= item.Price) and HIGHLIGHT_COLOR or LOCKED_TEXT_COLOR
@@ -1458,7 +1543,7 @@ local function ShowResult(summary)
 
     if summary.Type == "Rest" then
         restPanel.Visible = false
-        local text = string.format(REST_TEXT[summary.Choice], summary.Healed or 0)
+        local text = string.format(REST_TEXT[summary.Choice], summary.Choice == "Rest" and (summary.Healed or 0) or GetMaintenanceAmmo())
         ShowNotice("Rest Site", text .. (summary.Checkpoint and "\nCheckpoint saved." or ""))
     elseif summary.Type == "Shop" then
         shopPanel.Visible = false

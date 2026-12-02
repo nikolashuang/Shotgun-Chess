@@ -318,7 +318,12 @@ function DeadmanWalking:Fire(match)
         table.insert(shot.Pellets, {X = mark.Column - 0.5, Y = mark.Row - 0.5})
         table.insert(shot.Tiles, {Column = mark.Column, Row = mark.Row})
 
-        local health, targetId = match:DamageWhiteTile(mark.Column, mark.Row, Config.SNIPER_DAMAGE)
+        -- The Bandit's smoke (Conceal) shields whatever stands inside it, like any other enemy attack
+        local health, targetId = nil, nil
+
+        if match:RollHit(mark.Column, mark.Row) then
+            health, targetId = match:DamageWhiteTile(mark.Column, mark.Row, Config.SNIPER_DAMAGE)
+        end
 
         if health then
             table.insert(shot.Damaged, {Id = targetId, Column = mark.Column, Row = mark.Row, Health = health})

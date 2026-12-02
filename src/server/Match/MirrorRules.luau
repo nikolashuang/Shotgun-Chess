@@ -19,6 +19,7 @@ local EVENT_TILES = {
     SmokeChanged = 1,
     PieceMoved = 2,
     SoulAdded = 3,
+    PieceStunned = 4,
     PieceAdded = 4,
 }
 

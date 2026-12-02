@@ -23,6 +23,9 @@ function PieceClass.new(id, pieceType, team, column, row)
 
     self.BleedDamage = 0
     self.BleedTurns = 0
+    -- Minsky's Flame Doll; a new burn restarts rather than stacks
+    self.BurnDamage = 0
+    self.BurnTurns = 0
 
     self.StunTurns = 0
     self.isStunShown = false
@@ -32,7 +35,10 @@ end
 
 -- A Regent's Rally adds to its allies' damage until the next enemy turn
 function PieceClass:GetDamage()
-    return (PieceConfig.Damage[self.Type] or 0) + self.DamageBonus + (self.RallyDamage or 0)
+    local base = PieceConfig.Damage[self.Type] or 0
+
+    -- A penalty (the Puppeteer Doll) never takes a piece that hits below 1
+    return math.max(base + self.DamageBonus + (self.RallyDamage or 0), math.min(base, 1))
 end
 
 -- Returns the health actually lost
@@ -53,14 +59,30 @@ function PieceClass:ApplyBleed(damage, turns)
     self.BleedTurns = turns
 end
 
-function PieceClass:IsBleeding()
-    return self.BleedTurns > 0
+function PieceClass:ApplyBurn(damage, turns)
+    self.BurnDamage = damage
+    self.BurnTurns = turns
 end
 
-function PieceClass:TickBleed()
-    self.BleedTurns -= 1
+function PieceClass:IsBleeding()
+    return self.BleedTurns > 0 or self.BurnTurns > 0
+end
 
-    return self.BleedDamage
+-- Bleed and burn tick together
+function PieceClass:TickBleed()
+    local damage = 0
+
+    if self.BleedTurns > 0 then
+        self.BleedTurns -= 1
+        damage += self.BleedDamage
+    end
+
+    if self.BurnTurns > 0 then
+        self.BurnTurns -= 1
+        damage += self.BurnDamage
+    end
+
+    return damage
 end
 
 function PieceClass:Stun(turns)

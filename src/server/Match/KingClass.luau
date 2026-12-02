@@ -39,6 +39,9 @@ function KingClass.new(player, column, row, shotgunName, className, team)
 
     self.BleedDamage = 0
     self.BleedTurns = 0
+    -- Minsky's Flame Doll burns Kings too (duels and co-op)
+    self.BurnDamage = 0
+    self.BurnTurns = 0
 
     self.StunTurns = 0
     self.isStunShown = false
@@ -48,6 +51,7 @@ end
 
 -- Bleed and stun work the same as on pieces
 KingClass.ApplyBleed = PieceClass.ApplyBleed
+KingClass.ApplyBurn = PieceClass.ApplyBurn
 KingClass.IsBleeding = PieceClass.IsBleeding
 KingClass.TickBleed = PieceClass.TickBleed
 KingClass.Stun = PieceClass.Stun
@@ -109,7 +113,9 @@ end
 
 -- Returns pellets, hitTiles and shot type without spending ammo
 function KingClass:GetShot(targetX, targetY, mode, isBlocking)
-    return ShotgunRules.GetFireResult(self.Column, self.Row, targetX, targetY, self.Shotgun, mode, isBlocking)
+    local noSnap = self.Player ~= nil and self.Player:GetAttribute("AimSnap") == false
+
+    return ShotgunRules.GetFireResult(self.Column, self.Row, targetX, targetY, self.Shotgun, mode, isBlocking, noSnap)
 end
 
 function KingClass:SpendAmmo(mode)

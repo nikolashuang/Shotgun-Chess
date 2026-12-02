@@ -44,17 +44,19 @@ local function GetClassWeapon(shotgunName, className)
 end
 
 -- className tunes the shotgun for class passives (Gunslinger's Deadly Rounds); nil gives the base weapon
--- tuning {Range, Arc} adds range and narrows the spread by Arc degrees (Handcrafted Scope)
+-- tuning {Range, Width} adds range and narrows the spread so it's Width tiles narrower at its farthest (Handcrafted Scope)
 function ShotgunRules.GetWeapon(shotgunName, className, tuning)
     local weapon = GetClassWeapon(shotgunName, className)
     if not weapon or not tuning then return weapon end
 
-    local key = string.format("%s/%s/%d/%d", shotgunName, tostring(className), tuning.Range, tuning.Arc)
+    local key = string.format("%s/%s/%d/%d", shotgunName, tostring(className), tuning.Range, tuning.Width)
 
     if not tunedWeapons[key] then
         local tuned = table.clone(weapon)
         tuned.MaxRange += tuning.Range
-        tuned.ArcDegrees = math.max(weapon.ArcDegrees - tuning.Arc, MIN_ARC_DEGREES)
+
+        local width = 2 * tuned.MaxRange * math.tan(math.rad(weapon.ArcDegrees) / 2) - tuning.Width
+        tuned.ArcDegrees = math.max(math.deg(2 * math.atan(math.max(width, 0) / (2 * tuned.MaxRange))), MIN_ARC_DEGREES)
         tunedWeapons[key] = tuned
     end
 
@@ -214,7 +216,8 @@ end
 --POINT BLANK--
 
 -- Returns the adjacent enemy tile the shot is pointed into, if any
-function ShotgunRules.GetPointBlankTarget(kingColumn, kingRow, targetX, targetY, isBlocking)
+-- noSnap (the player's Snap to Enemy setting off): only a cursor right on the adjacent enemy goes point blank
+function ShotgunRules.GetPointBlankTarget(kingColumn, kingRow, targetX, targetY, isBlocking, noSnap)
     if not isBlocking then return nil end
 
     -- Cursor directly on an adjacent enemy
@@ -225,6 +228,8 @@ function ShotgunRules.GetPointBlankTarget(kingColumn, kingRow, targetX, targetY,
     if isAdjacent and isBlocking(column, row) then
         return column, row
     end
+
+    if noSnap then return nil end
 
     -- Otherwise the neighbor in the aim direction, snapped to the nearest of 8 directions
     local originX, originY = ShotgunRules.GetKingOrigin(kingColumn, kingRow)
@@ -324,7 +329,7 @@ function ShotgunRules.GetAmmoCost(weapon, mode)
 end
 
 -- Returns pellets, hitTiles and the shot type, or nil when the aim is invalid
-function ShotgunRules.GetFireResult(kingColumn, kingRow, targetX, targetY, weapon, mode, isBlocking)
+function ShotgunRules.GetFireResult(kingColumn, kingRow, targetX, targetY, weapon, mode, isBlocking, noSnap)
     if mode == "Alt" then
         if weapon.AltMode == "Knife" then
             return {}, ShotgunRules.GetKnifeTiles(kingColumn, kingRow, targetX, targetY), "Knife"
@@ -335,7 +340,7 @@ function ShotgunRules.GetFireResult(kingColumn, kingRow, targetX, targetY, weapo
 
     local originX, originY = ShotgunRules.GetKingOrigin(kingColumn, kingRow)
 
-    local pointBlankColumn, pointBlankRow = ShotgunRules.GetPointBlankTarget(kingColumn, kingRow, targetX, targetY, isBlocking)
+    local pointBlankColumn, pointBlankRow = ShotgunRules.GetPointBlankTarget(kingColumn, kingRow, targetX, targetY, isBlocking, noSnap)
     if pointBlankColumn then
         local pellets, hitTiles = nil, nil
 

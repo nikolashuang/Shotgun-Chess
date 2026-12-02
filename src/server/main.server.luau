@@ -109,6 +109,22 @@ BoardRemote.OnServerEvent:Connect(function(player, action, first, second, third)
         match:Fire(side, first, second, third)
     elseif action == "Reload" then
         match:Reload(side)
+    elseif action == "SandboxPlace" then
+        -- first is {Type, Team}
+        if typeof(first) ~= "table" or typeof(first.Type) ~= "string" or typeof(first.Team) ~= "string" then return end
+        if not IsTileArgument(second, third) then return end
+
+        match:SandboxPlace(side, first.Type, first.Team, second, third)
+    elseif action == "SandboxRemove" then
+        if not IsTileArgument(first, second) then return end
+
+        match:SandboxRemove(side, first, second)
+    elseif action == "SandboxKing" then
+        if not IsTileArgument(first, second) then return end
+
+        match:SandboxMoveKing(side, first, second)
+    elseif action == "SandboxRefill" then
+        match:SandboxRefill(side)
     elseif action == "Special" then
         if typeof(first) ~= "table" then return end
 

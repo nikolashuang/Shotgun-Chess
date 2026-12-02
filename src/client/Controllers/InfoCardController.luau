@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
+local ExpeditionArt = require(ReplicatedStorage.Shared.Expedition.ExpeditionArt)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
 local BoardController = require(script.Parent.BoardController)
@@ -260,7 +261,8 @@ local function UpdateArtifacts()
         local artifact = name and ExpeditionConfig.Artifacts.Pool[name]
 
         slot.Visible = name ~= nil
-        slot.Label.Text = artifact and artifact.DisplayName or (name or "")
+        local hasIcon = ExpeditionArt.SetArtifactIcon(slot, name, 1)
+        slot.Label.Text = hasIcon and "" or (artifact and artifact.DisplayName or (name or ""))
         slot:SetAttribute("Artifact", name)
     end
 end

@@ -22,7 +22,7 @@ local ExpeditionConfig = {
         -- Chance a node also links into a neighboring lane, and that the branch replaces its straight link
         BRANCH_CHANCE = 0.4,
         MERGE_CHANCE = 0.35,
-        -- At least this many links cross between the two middle lanes, so the map never splits down the middle
+        -- At least this many links join the two middle lanes, so the map never splits down the middle (routes never cross)
         MIN_CENTER_LINKS = 3,
 
         -- Generation weights, not guaranteed counts; the first layer is always Battle and the Boss is added on top
@@ -128,13 +128,13 @@ local ExpeditionConfig = {
                 Price = 80, SHIELD = 7, COOLDOWN = 3},
             GuardianTotem = {DisplayName = "Guardian Totem", Description = "When a hit would kill you, revive at 50% health with +1 energy next turn. Shatters after one use.",
                 Price = 80, HEALTH_SHARE = 0.5, ENERGY = 1},
-            HandcraftedScope = {DisplayName = "Handcrafted Scope", Description = "Shotgun +1 range and a tighter spread.", Price = 60, RANGE = 1, ARC_DEGREES = 14},
+            HandcraftedScope = {DisplayName = "Handcrafted Scope", Description = "Shotgun +1 range, and its spread is 1 tile narrower.", Price = 60, RANGE = 1, WIDTH = 1},
             CalvaryDrape = {DisplayName = "Calvary Drape", Description = "Summon more than once per turn.", Price = 70},
             Bandolier = {DisplayName = "Bandolier", Description = "Carry +1 ammo (+2 with the Double Barrel, enough for one more shot).", Price = 40, AMMO = 1},
             MagicEmblem = {DisplayName = "Magic Emblem", Description = "Start each combat with a 2 health shield that lasts until broken.", Price = 50, SHIELD = 2},
             StealthCloth = {DisplayName = "Stealth Cloth", Description = "Your kills turn you invisible for a turn. Summons' kills don't count.", Price = 60},
             KingsPillow = {DisplayName = "King's Pillow", Description = "Resting heals 15% more.", Price = 40, HEAL_MISSING = 0.15},
-            BellowingTrumpet = {DisplayName = "Bellowing Trumpet", Description = "Commands cost 1 energy per 3 tiles.", Price = 60, TILES_PER_ENERGY = 3},
+            BellowingTrumpet = {DisplayName = "Bellowing Trumpet", Description = "Commands cost 1 energy per 5 tiles.", Price = 60, TILES_PER_ENERGY = 5},
             BadgeOfHonor = {DisplayName = "Badge of Honor", Description = "Your Pawns promote to a Knight or Bishop on the last row.", Price = 50,
                 PROMOTIONS = {"Knight", "Bishop"}},
             WingedBoots = {DisplayName = "Winged Boots", Description = "Move twice per turn.", Price = 70, MOVES = 2},
@@ -146,12 +146,19 @@ local ExpeditionConfig = {
 
             DoubleEdgedDoll = {DisplayName = "Minsky's Double Edged Doll", Description = "Take +1 damage from every hit. Deal +1 damage with your shots and summons.",
                 Price = 50, Cursed = true, TAKEN = 1, DEALT = 1},
-            StrawDoll = {DisplayName = "Minsky's Straw Doll", Description = "Damage to your King or summons is shared between them, at least 2 each.",
+            StrawDoll = {DisplayName = "Minsky's Straw Doll", Description = "Damage to your King or summons is shared between your allies, at least 2 each. Kings share first.",
                 Price = 50, Cursed = true, MIN_SHARE = 2},
+            -- Burn ticks like a bleed at the start of the burning piece's turn; the gun can't fire at MAX_HEAT, and one
+            -- Reload clears all its heat instead of loading
+            FlameDoll = {DisplayName = "Minsky's Flame Doll", Description = "Your pellets burn (1 damage for 2 turns). Each shot heats your gun, up to 4. Reloading a hot gun cools it instead of loading.",
+                Price = 50, Cursed = true, BURN_DAMAGE = 1, BURN_TURNS = 2, MAX_HEAT = 4},
             GluttonousDoll = {DisplayName = "Minsky's Gluttonous Doll", Description = "+1 max health every 3 kills. All healing is reduced by 75%.",
                 Price = 50, Cursed = true, KILLS = 3, HEALTH = 1, HEALING = 0.25},
             ShackledDoll = {DisplayName = "Minsky's Shackled Doll", Description = "Moving costs 2 energy. +2 shotgun damage.",
                 Price = 50, Cursed = true, MOVE_COST = 2, DAMAGE = 2},
+            -- Every command costs one energy however far it goes; summons never drop below 1 damage
+            PuppeteerDoll = {DisplayName = "Minsky's Puppeteer Doll", Description = "Every Command costs 1 energy. Summons deal 1 less damage.",
+                Price = 50, Cursed = true, DAMAGE = 1},
         },
     },
 

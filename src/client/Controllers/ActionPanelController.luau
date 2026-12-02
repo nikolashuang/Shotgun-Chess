@@ -188,7 +188,8 @@ function ActionPanelController.SetCosts(moveCost, commandTilesPerEnergy)
     local commandLabel = buttonsByAction.Command and buttonsByAction.Command:FindFirstChild("CostLabel")
     if commandLabel then
         local highest = BoardRules.GetCommandCost(1, 1, BoardConfig.SIZE, BoardConfig.SIZE, commandTilesPerEnergy)
-        commandLabel.Text = string.format("%d-%d Energy", CombatConfig.ActionCost.Command, highest)
+        local lowest = CombatConfig.ActionCost.Command
+        commandLabel.Text = highest > lowest and string.format("%d-%d Energy", lowest, highest) or lowest .. " Energy"
     end
 end
 

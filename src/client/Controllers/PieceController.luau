@@ -2,6 +2,8 @@ local PieceRigClass = require(script.Parent.Parent.UI.PieceRigClass)
 
 local board = nil
 local pieces = {}
+-- Rigs of killed pieces still playing their death, so a new battle can sweep them up
+local dyingRigs = {}
 
 local PieceController = {}
 
@@ -44,6 +46,7 @@ function PieceController.ApplyDamage(id, health)
     end
 
     pieces[id] = nil
+    dyingRigs[piece.Rig] = true
     piece.Rig:Die()
 end
 
@@ -78,6 +81,7 @@ function PieceController.Attack(attackerId, targetId, health, isCapture)
     end
 
     pieces[targetId] = nil
+    dyingRigs[target.Rig] = true
 
     local direction = target.Rig.Column < attacker.Rig.Column and -1 or 1
 
@@ -208,7 +212,13 @@ function PieceController.Clear()
         piece.Rig:Destroy()
     end
 
+    -- A kill cut short by the battle ending (the attacker's lunge never landed) would leave its victim behind
+    for rig in pairs(dyingRigs) do
+        rig:Destroy()
+    end
+
     pieces = {}
+    dyingRigs = {}
     arrows = {}
 end
 
