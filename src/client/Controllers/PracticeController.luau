@@ -1,12 +1,20 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
 
 local DuelConfig = require(ReplicatedStorage.Shared.Duel.DuelConfig)
 local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
+local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
 
 local DuelRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("DuelRemote")
 
-local CLASS_OPTIONS = {"None", table.unpack(ClassConfig.ORDER)}
+local CLASS_OPTIONS = {"None"}
+for _, name in ipairs(ClassConfig.ORDER) do
+    -- Developer-only classes are only offered to developers
+    if not ClassConfig.IsDevOnly(name) or DevConfig.IsDev(Players.LocalPlayer) then
+        table.insert(CLASS_OPTIONS, name)
+    end
+end
 -- 1v1 against the Practice AI, or a Sandbox board to build and test on
 local MODES = {"AI", "Sandbox"}
 local MODE_NAMES = {AI = "1v1 AI", Sandbox = "Sandbox"}

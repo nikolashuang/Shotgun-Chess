@@ -1,4 +1,5 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
 local BoardRules = require(ReplicatedStorage.Shared.Board.BoardRules)
@@ -19,7 +20,14 @@ local AREA_COLOR = Color3.fromHex("E9E3D6")
 local ENEMY_COLOR = Color3.fromHex("C8644F")
 local OUTLINE_COLOR = Color3.fromHex("332A35")
 
+local HonoredConfig = Classes.HonoredOne
+-- Long enough to reach the edge of any board; the line stops there
+local REPULSION_RANGE = 99
+
 local board = nil
+
+-- The Honored One's Special mode, swapped with Right Click
+local honoredMode = HonoredConfig.SPECIAL_MODES[1]
 
 -- Tiles or piece ids picked so far for multi-pick abilities (traps, bounty marks)
 local picks = {}
@@ -176,6 +184,41 @@ function AbilityController.IsThrowingBolas()
     return board.IsSelected("Ultimate") and CanUltimate()
 end
 
+--HONORED ONE--
+
+local function IsHonoredOne()
+    local state = board and board.GetTurnState()
+    return state ~= nil and state.Class == "HonoredOne"
+end
+
+-- The Special button is named after the mode in use
+function AbilityController.ShowHonoredMode()
+    if not IsHonoredOne() then return end
+
+    local name, description = string.match(HonoredConfig[honoredMode].Text, "^(.-):%s*(.*)$")
+    board.SetAbilityLabel("Special", name, description)
+end
+
+local function SwapHonoredMode()
+    local modes = HonoredConfig.SPECIAL_MODES
+    honoredMode = modes[table.find(modes, honoredMode) % #modes + 1]
+
+    AbilityController.ShowHonoredMode()
+    board.RefreshPreview()
+end
+
+-- Repulsion aims a line, Singularity a longer Pump spread; nil when the Special isn't being aimed
+function AbilityController.GetHonoredAim()
+    if not IsHonoredOne() or not board.IsSelected("Special") or not CanSpecial() then return nil end
+
+    if honoredMode == "Repulsion" then
+        return {LineRange = REPULSION_RANGE}
+    end
+
+    local singularity = HonoredConfig.Singularity
+    return {Weapon = singularity.Weapon, Tuning = {Range = singularity.Range, Width = 0}}
+end
+
 -- Abilities that are aimed by clicking enemies directly (High Noon's Bounty)
 function AbilityController.TargetsEnemies(action)
     if not board then return false end
@@ -250,6 +293,13 @@ local function ClickSpecial(className, column, row)
         if not soul then return end
 
         Send("Special", {SoulId = soul.Id})
+    elseif className == "HonoredOne" then
+        local targetX, targetY = board.GetAimPosition()
+        local kingColumn, kingRow = board.GetKingTile()
+
+        if honoredMode == "Repulsion" and not ShotgunRules.GetPreciseShot(kingColumn, kingRow, targetX, targetY, REPULSION_RANGE) then return end
+
+        Send("Special", {X = targetX, Y = targetY, Mode = honoredMode})
     end
 end
 
@@ -342,7 +392,8 @@ function AbilityController.OnSelected(action)
         return true
     end
 
-    if state.Class == "Monarch" then
+    -- Cognitive Overload (Honored One) stuns everything at once
+    if state.Class == "Monarch" or state.Class == "HonoredOne" then
         Send("Ultimate", {})
         return true
     end
@@ -356,6 +407,15 @@ function AbilityController.Init(boardApi)
     init = true
 
     board = boardApi
+
+    -- Right Click swaps the Honored One's Special, except while aiming the shotgun (its alt mode)
+    -- Board tiles sink mouse input, so processed isn't checked here
+    UserInputService.InputBegan:Connect(function(input)
+        if input.UserInputType ~= Enum.UserInputType.MouseButton2 then return end
+        if not IsHonoredOne() or board.IsSelected("Fire") then return end
+
+        SwapHonoredMode()
+    end)
 end
 
 return AbilityController

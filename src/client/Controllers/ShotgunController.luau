@@ -52,6 +52,8 @@ local gunSprite = SpriteConfig.Guns.Pump
 -- The equipped shotgun's sprite; gunSprite is the revolver while Fan the Hammer is aimed or firing
 local shotgunSprite = SpriteConfig.Guns.Pump
 local isRevolverAimed = false
+-- Hidden while something else is held in the King's hand (the Honored One's Repulsion orb)
+local isGunHidden = false
 local isRevolverFiring = false
 local revolverToken = 0
 local aimAngle = 0
@@ -353,8 +355,9 @@ function ShotgunController.UpdateGunSprite()
 end
 
 -- weaponName previews that weapon's normal shot instead of the shotgun's; nil goes back to the shotgun
-function ShotgunController.SetAimWeapon(weaponName)
-    local newAim = weaponName and ShotgunRules.GetWeapon(weaponName) or nil
+-- tuning {Range, Width} stretches it (Singularity's longer Pump spread)
+function ShotgunController.SetAimWeapon(weaponName, tuning)
+    local newAim = weaponName and ShotgunRules.GetWeapon(weaponName, nil, tuning) or nil
     if newAim == aimWeapon then return end
 
     aimWeapon = newAim
@@ -386,7 +389,8 @@ end
 -- Right click switches to the shotgun's alt mode, if it has one
 function ShotgunController.ToggleMode()
     if not weapon or not weapon.AltMode then return end
-    if lineRange then return end
+    -- Ability aims have no alt mode
+    if lineRange or aimWeapon then return end
 
     SetMode(mode == "Normal" and "Alt" or "Normal")
 end
@@ -435,7 +439,21 @@ end
 
 function ShotgunController.AttachGun(rig)
     gunPivot, gunImage = NewGun(rig, gunSprite)
+    gunImage.Visible = not isGunHidden
     AimGun(aimAngle)
+end
+
+-- The frame centered on the King's hand, which turns with the aim; nil before the King is placed
+function ShotgunController.GetGunPivot()
+    return gunPivot
+end
+
+function ShotgunController.SetGunHidden(isHidden)
+    isGunHidden = isHidden
+
+    if gunImage then
+        gunImage.Visible = not isHidden
+    end
 end
 
 -- Enemy Kings hold their shotgun pointed at the player's king until they fire

@@ -4,6 +4,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local SkinConfig = require(ReplicatedStorage.Shared.Skins.SkinConfig)
+local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
 local ProfileService = require(ServerScriptService.Player.ProfileService)
 
 local LoadoutRemote = ReplicatedStorage.Remotes.LoadoutRemote
@@ -16,7 +17,11 @@ function LoadoutService.IsUnlocked(player, kind, name)
     if not profile then return false end
 
     if kind == "Shotgun" then return ShotgunConfig.Shotguns[name] ~= nil and profile.Data.Shotguns[name] == true end
-    if kind == "Class" then return ClassConfig.Classes[name] ~= nil and profile.Data.Classes[name] == true end
+    if kind == "Class" then
+        if ClassConfig.IsDevOnly(name) and not DevConfig.IsDev(player) then return false end
+
+        return ClassConfig.Classes[name] ~= nil and profile.Data.Classes[name] == true
+    end
 
     if kind == "BoardSkin" then
         local skin = SkinConfig.Skins.Board[name]

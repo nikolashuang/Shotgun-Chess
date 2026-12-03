@@ -104,7 +104,7 @@ local function GetGunDamage(shotgunName, className, bonus, tuning)
 end
 
 local function GetClassName(className)
-    return className == "Outlaw" and "Bandit" or className
+    return ClassConfig.GetDisplayName(className)
 end
 
 -- Kings show their class's passive (the class is already in their name); nil for a King with no class

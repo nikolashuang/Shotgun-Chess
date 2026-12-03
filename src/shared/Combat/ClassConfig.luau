@@ -3,7 +3,7 @@ local CombatConfig = require(script.Parent.CombatConfig)
 local ClassConfig = {
     -- Equipped until the player picks another in the Armory; only the tutorial plays without a class
     STARTER = "Monarch",
-    ORDER = {"Monarch", "Reaper", "Hunter", "Gunslinger", "Outlaw"},
+    ORDER = {"Monarch", "Reaper", "Hunter", "Gunslinger", "Outlaw", "HonoredOne"},
 
     -- Text is display only; the numbers each ability uses sit beside its text
     -- Distances are in tiles (chess king distance), durations in enemy turns
@@ -124,6 +124,48 @@ local ClassConfig = {
                 MaxEnemyDistance = 1,
             },
         },
+
+        -- Developer-only class: only DevConfig accounts own or can equip it, and it skips balance on purpose
+        HonoredOne = {
+            DisplayName = "Honored One",
+            DevOnly = true,
+            Passive = "Absolute Barrier: Your King takes no damage from anything.",
+            Special = "Repulsion / Singularity: Right Click swaps. Repulsion fires a line to the board's edge for 10 damage, pushing enemies aside. Singularity pulls enemies in a 4 tile Pump spread 1 tile closer for 8 damage; a kill leaves an orb for 3 turns. Fire Repulsion through the orb for Oblivion.",
+            Ultimate = "Cognitive Overload: Stun every enemy on the board for 3 turns.",
+
+            -- Right Click swaps the Special between these two; the button shows the one in use
+            SPECIAL_MODES = {"Repulsion", "Singularity"},
+
+            Repulsion = {
+                Text = "Repulsion: Fire a line to the board's edge. 10 damage, and each enemy is pushed 1 tile left or right. Right Click swaps to Singularity.",
+                Damage = 10,
+                -- Tiles pushed sideways off the line, left or right at 50/50
+                Knockback = 1,
+            },
+
+            -- Aims and hits like this shotgun with Range more tiles of reach
+            Singularity = {
+                Text = "Singularity: Pull enemies in a 4 tile Pump spread 1 tile closer for 8 damage. A kill leaves an orb for 3 turns; Repulsion through it sets off Oblivion. Right Click swaps to Repulsion.",
+                Weapon = "Pump",
+                Range = 1,
+                Damage = 8,
+                Pull = 1,
+                -- Enemy turns the orb stays on the board
+                OrbTurns = 3,
+            },
+
+            Oblivion = {
+                -- Tiles from the orb, so 2 makes a 5x5 blast; it hits everyone in it
+                Radius = 2,
+                Damage = 1000,
+                -- Seconds before players see the pieces fall, so the blast plays first (merge, impact frame, explosion)
+                RevealDelay = 0.75,
+            },
+
+            CognitiveOverload = {
+                StunTurns = 3,
+            },
+        },
     },
 }
 
@@ -131,6 +173,11 @@ local ClassConfig = {
 function ClassConfig.GetDisplayName(className)
     local class = className and ClassConfig.Classes[className]
     return class and class.DisplayName or "None"
+end
+
+function ClassConfig.IsDevOnly(className)
+    local class = className and ClassConfig.Classes[className]
+    return class ~= nil and class.DevOnly == true
 end
 
 -- slot is "Passive", "Special" or "Ultimate"; returns the ability's name and what it does, split from its text

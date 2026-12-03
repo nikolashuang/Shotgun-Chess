@@ -8,6 +8,7 @@ local SettingsConfig = require(ReplicatedStorage.Shared.Player.SettingsConfig)
 local KeybindConfig = require(ReplicatedStorage.Shared.Player.KeybindConfig)
 local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
+local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
 local ExpeditionRules = require(ReplicatedStorage.Shared.Expedition.ExpeditionRules)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 local ShopConfig = require(ReplicatedStorage.Shared.Shop.ShopConfig)
@@ -32,12 +33,14 @@ local ProfileService = {}
 -- Set by the server's entry script: takes a leaving player out of their match before their profile is saved
 ProfileService.OnLeaving = nil
 
--- Every class is unlocked from the start
+-- Every class is unlocked from the start, except developer-only ones
 local function GetAllClasses()
     local classes = {}
 
     for name in pairs(ClassConfig.Classes) do
-        classes[name] = true
+        if not ClassConfig.IsDevOnly(name) then
+            classes[name] = true
+        end
     end
 
     return classes
@@ -114,7 +117,7 @@ local function Reconcile(data)
         end
     end
 
-    for name in pairs(ClassConfig.Classes) do
+    for name in pairs(GetAllClasses()) do
         data.Classes[name] = true
     end
 
@@ -378,6 +381,13 @@ local function SetupPlayer(player)
         Data = data or NewData(),
         CanSave = data ~= nil,
     }
+
+    -- Developer-only classes belong to developers alone
+    for name in pairs(ClassConfig.Classes) do
+        if ClassConfig.IsDevOnly(name) then
+            Profiles[player].Data.Classes[name] = DevConfig.IsDev(player) or nil
+        end
+    end
 
     ProfileService.Sync(player)
 end

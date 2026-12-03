@@ -30,6 +30,7 @@ local ClassComponents = {
     Gunslinger = require(script.Parent.Classes.GunslingerClass),
     Outlaw = require(script.Parent.Classes.OutlawClass),
     Monarch = require(script.Parent.Classes.MonarchClass),
+    HonoredOne = require(script.Parent.Classes.HonoredOneClass),
 }
 
 local BoardRemote = ReplicatedStorage.Remotes.BoardRemote
@@ -912,7 +913,7 @@ end
 -- its King's own weapons (shotgun, knife, bleed, revolver) and attacks by the pieces it summoned
 -- Returns true when the piece dies
 function MatchClass:DamagePiece(piece, amount, attacker, isKingHit)
-    -- Deadman Walking's snipers can't be hurt
+    -- Deadman Walking's snipers and the Honored One's King can't be hurt
     if piece.isImmune then return false end
 
     amount = self:AbsorbShield(piece, amount)
@@ -2632,6 +2633,9 @@ end
 -- Every enemy hit on a player's King goes through here, so the Expedition's Artifacts can step in
 function MatchClass:HurtKing(side, amount)
     local king = side.King
+
+    -- Absolute Barrier (Honored One)
+    if king.isImmune then return end
 
     if amount > 0 and self:HasArtifact("DoubleEdgedDoll", side) then
         amount += ArtifactPool.DoubleEdgedDoll.TAKEN

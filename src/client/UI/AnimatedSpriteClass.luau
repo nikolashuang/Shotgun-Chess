@@ -55,7 +55,7 @@ function AnimatedSpriteClass:SetOutfit(outfit)
 
     if classRows then
         self.Rows = classRows
-        self.TeamOffset = ClassKingConfig.Teams[self.Team]
+        self.TeamOffset = ClassKingConfig.Teams[self.Team] + (ClassKingConfig.Columns[outfit] or 0)
         self.Image.Image = ClassKingConfig.ASSET_ID
     else
         self.Rows = SpriteConfig.Pieces[self.PieceName]

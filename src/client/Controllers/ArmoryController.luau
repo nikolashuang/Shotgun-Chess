@@ -20,6 +20,8 @@ local LoadoutRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Lo
 local EQUIPPED_COLOR = Color3.fromHex("F1D4AC")
 local DEFAULT_COLOR = Color3.fromHex("E9E3D6")
 local LOCKED_COLOR = Color3.fromHex("6A5D66")
+-- Developer-only classes show in red so it's clear they're a dev spec
+local DEV_COLOR = Color3.fromHex("E0483C")
 local SELECTED_TAB_COLOR = Color3.fromHex("9C574B")
 local TAB_COLOR = Color3.fromHex("271F29")
 local LOCKED_SHADE = 0.35
@@ -70,6 +72,7 @@ local function ShowClass()
     local class = name and ClassConfig.Classes[name]
 
     classBar.Label.Text = class and class.DisplayName or "No Class"
+    classBar.Label.TextColor3 = ClassConfig.IsDevOnly(name) and DEV_COLOR or DEFAULT_COLOR
     kingPreview:SetOutfit(class and name or nil)
     kingCaption.Text = class and class.DisplayName .. " outfit" or "Classic"
 
@@ -122,6 +125,9 @@ local function FillDropdown(dropdown)
         option.Size = UDim2.new(1, 0, 0, height)
         option.Label.Text = entry.DisplayName
         option.Label.TextColor3 = entry.Name == equipped and EQUIPPED_COLOR or DEFAULT_COLOR
+        if dropdown.Kind == "Class" and ClassConfig.IsDevOnly(entry.Name) then
+            option.Label.TextColor3 = DEV_COLOR
+        end
         option.Visible = true
         option.Parent = dropdown.List
 

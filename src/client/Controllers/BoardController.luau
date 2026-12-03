@@ -14,6 +14,7 @@ local BoardGridController = require(script.Parent.BoardGridController)
 local PieceController = require(script.Parent.PieceController)
 local AbilityController = require(script.Parent.AbilityController)
 local BoardEffectsController = require(script.Parent.BoardEffectsController)
+local HonoredEffectsController = require(script.Parent.HonoredEffectsController)
 local BoardSkinController = require(script.Parent.BoardSkinController)
 local LegendaryBoardController = require(script.Parent.LegendaryBoardController)
 local ShotgunController = require(script.Parent.ShotgunController)
@@ -288,6 +289,7 @@ local function UpdateHoverOutline()
     local isAiming = actionPanel.SelectedAction == "Fire"
         or (actionPanel.SelectedAction == "Special" and turnState ~= nil and turnState.Class == "Gunslinger")
         or AbilityController.IsThrowingBolas()
+        or AbilityController.GetHonoredAim() ~= nil
 
     outline.Visible = isChoice and not isAiming
 
@@ -553,11 +555,18 @@ local function DrawPreview()
 
     local isFanning = selectedAction == "Special" and turnState ~= nil and turnState.Class == "Gunslinger" and CanAct(ClassConfig.GetSpecialCost(turnState.Class), "Special")
     local isThrowing = AbilityController.IsThrowingBolas()
+    -- Honored One: Repulsion aims a line, Singularity a longer Pump spread
+    local honoredAim = AbilityController.GetHonoredAim()
 
-    ShotgunController.SetLineAim(isFanning and FanConfig.Range or nil)
+    ShotgunController.SetLineAim(isFanning and FanConfig.Range or honoredAim and honoredAim.LineRange or nil)
     ShotgunController.SetRevolverAimed(isFanning)
-    ShotgunController.SetAimWeapon(isThrowing and HuntingStrikeConfig.Weapon or nil)
-    ShotgunController.SetActive(isFanning or isThrowing or (selectedAction == "Fire" and CanAct(ActionCost.Fire, "Fire")))
+    ShotgunController.SetAimWeapon(isThrowing and HuntingStrikeConfig.Weapon or honoredAim and honoredAim.Weapon or nil, honoredAim and honoredAim.Tuning)
+    ShotgunController.SetActive(isFanning or isThrowing or honoredAim ~= nil or (selectedAction == "Fire" and CanAct(ActionCost.Fire, "Fire")))
+
+    -- Aiming Repulsion, the King holds its orb in his hand instead of the shotgun
+    local isCharging = honoredAim ~= nil and honoredAim.LineRange ~= nil
+    ShotgunController.SetGunHidden(isCharging)
+    HonoredEffectsController.SetHandOrb(isCharging and ShotgunController.GetGunPivot() or nil)
 
     if not kingColumn then return end
 
@@ -1101,6 +1110,7 @@ function BoardController.Init(actionPanelController)
     ShotgunController.Init(board, GetKingTile, IsEnemyTile)
     ShotgunController.OnPreviewChanged = OnShotPreviewChanged
     BoardEffectsController.Init(board, GetKingTile)
+    HonoredEffectsController.Init(board)
     BoardGridController.Init(board, BindTile)
     BoardSkinController.Init(board)
     SandboxController.Init(actionPanel)
@@ -1129,6 +1139,9 @@ function BoardController.Init(actionPanelController)
         ClearSelection = function()
             actionPanel.ClearSelection()
         end,
+        SetAbilityLabel = function(...)
+            actionPanel.SetAbilityLabel(...)
+        end,
     })
 
     for _, tile in pairs(board:GetChildren()) do
@@ -1155,6 +1168,7 @@ function BoardController.Init(actionPanelController)
             teammatePieces = {}
             PieceController.Clear()
             BoardEffectsController.Clear()
+            HonoredEffectsController.Clear()
             TerrainController.Clear()
             SummonPanelController.SetAllowed(nil)
 
@@ -1240,6 +1254,8 @@ function BoardController.Init(actionPanelController)
             BoardEffectsController.SpringTrap(...)
         elseif action == "SmokeChanged" then
             BoardEffectsController.SetSmoke(...)
+        elseif action == "HonoredFx" then
+            HonoredEffectsController.Play(...)
         elseif action == "EnergyDropped" then
             BoardEffectsController.ShowEnergy(...)
         elseif action == "KingHealed" then
@@ -1284,6 +1300,7 @@ function BoardController.Init(actionPanelController)
             actionPanel.SetClassActionsVisible(turnState.Class ~= nil)
             SandboxController.SetActive(turnState.Sandbox == true and turnState.Phase ~= "Over")
             actionPanel.SetClass(turnState.Class)
+            AbilityController.ShowHonoredMode()
             actionPanel.SetSpecialCost(ClassConfig.GetSpecialCost(turnState.Class))
             actionPanel.SetUsedActions(turnState.UsedActions)
 
@@ -1318,6 +1335,7 @@ function BoardController.LeaveMatch()
     SandboxController.SetActive(false)
     PieceController.Clear()
     BoardEffectsController.Clear()
+    HonoredEffectsController.Clear()
     TerrainController.Clear()
     SummonPanelController.SetAllowed(nil)
     BoardController.RefreshPreview()

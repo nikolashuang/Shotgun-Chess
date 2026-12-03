@@ -207,6 +207,22 @@ function ActionPanelController.SetClass(className)
     end
 end
 
+-- Renames one class action's button (the Honored One's Special shows its current mode)
+function ActionPanelController.SetAbilityLabel(action, name, description)
+    abilities[action] = {Name = name, Description = description}
+
+    local button = buttonsByAction[action]
+    local label = button and button:FindFirstChild("Label")
+
+    if label then
+        label.Text = name
+    end
+
+    if ActionPanelController.HoveredAction == action then
+        ShowTooltip(action)
+    end
+end
+
 -- A king with no class only has normal turns and summons, so class actions are hidden
 function ActionPanelController.SetClassActionsVisible(isVisible)
     for _, action in ipairs(CLASS_ACTIONS) do
