@@ -28,6 +28,8 @@ local function LeaveMatch(player)
     player:SetAttribute("InMatch", nil)
 end
 
+ProfileService.OnLeaving = LeaveMatch
+
 local function StartMatch(player, match)
     LeaveMatch(player)
 

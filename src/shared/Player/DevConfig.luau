@@ -2,6 +2,7 @@ local DevConfig = {
     -- Only these accounts see the dev panel, and the server ignores dev requests from anyone else
     USER_IDS = {
         74246257, -- Snoothe3rd
+        1638688996, -- awesome1234_alt2
     },
 
     GOLD_GRANT = 1000,

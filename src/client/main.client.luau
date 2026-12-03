@@ -60,7 +60,7 @@ ShopController.Init()
 CrtController.Init()
 SettingsController.Init(InputController)
 ExpeditionController.Init(BoardController.StartMatch, BoardController.LeaveMatch)
-GameMenuController.Init(BoardController.LeaveMatch, ExpeditionController.ReturnToMap, SettingsController.Open, SettingsController.Close)
+GameMenuController.Init(BoardController.LeaveMatch, ExpeditionController.LeaveBattle, SettingsController.Open, SettingsController.Close)
 DevPanelController.Init()
 -- Before the profile arrives, so a first-time player's tutorial starts from the first snapshot
 TutorialController.Init(BoardController.LeaveMatch, BoardController.GetCommandPieceId)

@@ -11,6 +11,7 @@ local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
 local BoardController = require(script.Parent.BoardController)
 local PieceController = require(script.Parent.PieceController)
 local CombatHudController = require(script.Parent.CombatHudController)
+local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local ArtifactTooltip = require(script.Parent.Parent.UI.ArtifactTooltip)
 
 local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BoardRemote")
@@ -61,6 +62,8 @@ local surrenderButton = nil
 local profileView = nil
 local profileTitle = nil
 local profileMoves = nil
+-- The moves line's own size; a King's passive also takes the damage line's space so it stays readable
+local movesSize = nil
 local profileDamage = nil
 local portrait = nil
 local healthCard = nil
@@ -104,9 +107,12 @@ local function GetClassName(className)
     return className == "Outlaw" and "Bandit" or className
 end
 
--- Kings show the class they have equipped
+-- Kings show their class's passive (the class is already in their name); nil for a King with no class
 local function GetClassLine(className)
-    return "Class: " .. (className and GetClassName(className) or "None")
+    local name, description = ClassConfig.GetAbility(className, "Passive")
+    if not name then return nil end
+
+    return string.format("%s: %s", name, description)
 end
 
 local function GetPlayerKing()
@@ -174,6 +180,8 @@ local function SetPortrait(rig)
 end
 
 local function ShowProfile(profile)
+    profileMoves.Size = movesSize
+
     if not profile then
         profileTitle.Text = ""
         profileMoves.Text = "Hover a piece to see it"
@@ -187,10 +195,17 @@ local function ShowProfile(profile)
     portrait.ImageTransparency = 0
     SetPortrait(rig)
     profileTitle.Text = profile.Name
-    -- Without a moves line, the damage moves up into its spot; Kings all move alike, so theirs shows their class
-    local moves = profile.Class or not profile.HideMoves and MOVES[profile.Type] or ""
-    profileMoves.Text = moves ~= "" and moves or profile.Damage
-    profileDamage.Text = moves ~= "" and profile.Damage or ""
+    -- Kings all move alike and their class is in their name, so a King with a class shows its passive over both lines
+    if profile.Class then
+        profileMoves.Size = UDim2.new(movesSize.X.Scale, movesSize.X.Offset, profileDamage.Position.Y.Scale + profileDamage.Size.Y.Scale - profileMoves.Position.Y.Scale, 0)
+        profileMoves.Text = profile.Class
+        profileDamage.Text = ""
+    else
+        -- Without a moves line, the damage moves up into its spot
+        local moves = not profile.HideMoves and MOVES[profile.Type] or ""
+        profileMoves.Text = moves ~= "" and moves or profile.Damage
+        profileDamage.Text = moves ~= "" and profile.Damage or ""
+    end
 
     if rig.Health and rig.MaxHealth then
         CombatHudController.DrawHealthCard(healthCard, rig.Health, rig.MaxHealth)
@@ -298,6 +313,7 @@ function InfoCardController.Init()
     profileView = card:WaitForChild("ProfileView")
     profileTitle = profileView:WaitForChild("Title")
     profileMoves = profileView:WaitForChild("Moves")
+    movesSize = profileMoves.Size
     profileDamage = profileView:WaitForChild("Damage")
     portrait = profileView:WaitForChild("PortraitFrame"):WaitForChild("Portrait")
     healthCard = CombatHudController.NewHealthCard(profileView)

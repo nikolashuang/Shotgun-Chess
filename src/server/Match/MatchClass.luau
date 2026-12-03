@@ -64,6 +64,13 @@ function MatchClass.new(player, shotgunName, className, enemies, aiRating)
     self.CompanionStart = nil
     self.Companion = nil
 
+    -- Solo Expedition: called when the player leaves mid-fight, so the board can be saved (SaveState)
+    self.OnLeave = nil
+    -- A saved board's White pieces (summons, the Fallen Knight), placed by Setup in place of a fresh start
+    self.RestoredAllies = nil
+    -- A saved board's turn (SaveState's Turn field), picked up by Begin in place of a new turn
+    self.RestoredTurn = nil
+
     -- Expedition: {Health, Damage} added to every summoned piece, a function giving a promoted enemy's
     -- max health and damage bonus for the Act, and the region whose AI weights the enemies use
     self.SummonBonus = nil
@@ -523,6 +530,105 @@ function MatchClass:Start(countdown)
     end)
 end
 
+-- Stuns, bleeds and burns a saved piece (or King) still had
+local function ApplySavedStatus(unit, saved)
+    unit.StunTurns = saved.StunTurns or 0
+    unit.BleedDamage = saved.BleedDamage or 0
+    unit.BleedTurns = saved.BleedTurns or 0
+    unit.BurnDamage = saved.BurnDamage or 0
+    unit.BurnTurns = saved.BurnTurns or 0
+end
+
+MatchClass.ApplySavedStatus = ApplySavedStatus
+
+local function GetSavedStatus(unit, saved)
+    saved.StunTurns = unit.StunTurns
+    saved.BleedDamage = unit.BleedDamage
+    saved.BleedTurns = unit.BleedTurns
+    saved.BurnDamage = unit.BurnDamage
+    saved.BurnTurns = unit.BurnTurns
+
+    return saved
+end
+
+-- Solo Expedition: everything on the board, for picking the fight back up later
+-- Saved pieces use the same fields as an enemy list, plus Health and their status
+function MatchClass:SaveState()
+    local side = self:GetSide(self.Player)
+    local king = side.King
+    local pieces = {}
+
+    for _, piece in pairs(self.Pieces) do
+        if piece:IsAlive() and piece ~= king then
+            table.insert(pieces, GetSavedStatus(piece, {
+                Type = piece.Type,
+                Team = piece.Team,
+                Column = piece.Column,
+                Row = piece.Row,
+                Health = piece.Health,
+                MaxHealth = piece.MaxHealth,
+                DamageBonus = piece.DamageBonus,
+                Class = piece.ClassName,
+                Companion = piece.isCompanion or nil,
+            }))
+        end
+    end
+
+    local usedActions = {}
+    for action in pairs(side.UsedActions) do
+        table.insert(usedActions, action)
+    end
+
+    return {
+        Turn = self.Turn,
+        UltimateCharge = side.UltimateCharge,
+        -- Exactly where the turn was, so leaving and coming back never hands out a fresh turn
+        TurnState = {
+            Phase = self.Phase,
+            Energy = side.Energy,
+            HasMoved = side.HasMoved,
+            MovesMade = side.MovesMade,
+            FreeMoves = side.FreeMoves,
+            UsedActions = usedActions,
+            TurnsTaken = side.TurnsTaken,
+            BonusEnergy = side.BonusEnergy,
+            NextShotBonus = side.NextShotBonus,
+        },
+        King = GetSavedStatus(king, {Column = king.Column, Row = king.Row, Health = king.Health, Ammo = king.Ammo, StunnedOnTurn = king.StunnedOnTurn}),
+        Pieces = pieces,
+    }
+end
+
+-- Solo Expedition: carries on the saved turn instead of starting a new one; left during the enemy's turn, the
+-- enemies take their turn first
+function MatchClass:RestoreTurn(side)
+    local saved = self.RestoredTurn
+    self.RestoredTurn = nil
+
+    side.Energy = math.min(saved.Energy, side.MaxEnergy)
+    side.HasMoved = saved.HasMoved
+    side.MovesMade = saved.MovesMade
+    side.FreeMoves = saved.FreeMoves
+    side.TurnsTaken = saved.TurnsTaken
+    side.BonusEnergy = saved.BonusEnergy
+    side.NextShotBonus = saved.NextShotBonus
+    side.UsedActions = {}
+
+    for _, action in ipairs(saved.UsedActions) do
+        side.UsedActions[action] = true
+    end
+
+    self.TurnStartedAt = time()
+
+    if saved.Phase == "EnemyTurn" then
+        self:SendTurnState()
+        self:StartEnemyTurn()
+        return
+    end
+
+    self:SendTurnState()
+end
+
 function MatchClass:Setup()
     self:SendAll("MatchStarted", self.Size)
 
@@ -535,7 +641,21 @@ function MatchClass:Setup()
     end
 
     for _, enemy in ipairs(self.Enemies) do
-        self:AddPiece(enemy.Type, "Black", enemy.Column, enemy.Row, nil, nil, enemy.Class, enemy)
+        local piece = self:AddPiece(enemy.Type, "Black", enemy.Column, enemy.Row, enemy.Health, nil, enemy.Class, enemy)
+        ApplySavedStatus(piece, enemy)
+    end
+
+    -- Summons keep the stats they had (summon upgrades included), so they're placed without an owner and given one after
+    for _, ally in ipairs(self.RestoredAllies or {}) do
+        local piece = self:AddPiece(ally.Type, "White", ally.Column, ally.Row, ally.Health, nil, ally.Class, ally)
+        ApplySavedStatus(piece, ally)
+
+        if ally.Companion then
+            piece.isCompanion = true
+            self.Companion = piece
+        else
+            piece.Owner = self:GetSide(self.Player)
+        end
     end
 
     self.HasEnemyKing = self:CountPieces("King", "Black") > 0
@@ -585,6 +705,11 @@ end
 function MatchClass:Begin()
     local whites = self:GetTeamSides("White")
 
+    if self.RestoredTurn then
+        self:RestoreTurn(whites[1])
+        return
+    end
+
     for _, side in ipairs(whites) do
         side:GainEnergy()
 
@@ -615,6 +740,10 @@ end
 -- Leaving a duel early forfeits it; in 2v2 the teammate fights on alone or surrenders
 function MatchClass:Leave(player)
     local side = self:GetSide(player)
+
+    if self.OnLeave and self.isActive and self.Phase ~= "Over" then
+        self.OnLeave()
+    end
 
     -- A co-op player leaving mid-fight falls like a dead King; the rest fight on
     if self.isCoop and self.isActive and side then

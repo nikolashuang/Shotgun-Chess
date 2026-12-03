@@ -118,6 +118,17 @@ local function UpdateDuelsLock(card)
     card.Label.Text = isUnlocked and "Duels" or "Duels [Lv " .. ProgressionConfig.DUELS_UNLOCK_LEVEL .. "]"
     card.Label.TextTransparency = isUnlocked and 0 or 0.5
     card.Art.Image.ImageColor3 = isUnlocked and Color3.new(1, 1, 1) or LOCKED_COLOR
+
+    -- The same chains and padlock as the other locked cards, taken off once the level is reached
+    local isLockShown = card.Art:FindFirstChild("Lock") ~= nil
+
+    if not isUnlocked and not isLockShown then
+        SingleplayerController.AddLock(card.Art)
+    elseif isUnlocked and isLockShown then
+        for name in pairs(ExpeditionArt.LockColumn) do
+            card.Art[name]:Destroy()
+        end
+    end
 end
 
 --QUEUE--

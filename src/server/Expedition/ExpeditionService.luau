@@ -595,12 +595,25 @@ local function GetFight(run, nodeId)
 end
 
 -- Builds the fight for everyone in the group: one King per player on a board that grows with the party
+-- A solo fight left midway is saved on the run (SavedBattle) and picks up from there next time
 local function BuildMatch(group, nodeId)
     local run = group.Lead
     if not group.Party and run.PendingArtifact then return nil end
 
+    local saved = not group.Party and run.SavedBattle or nil
+    -- A saved fight has to be finished before going anywhere else
+    if saved and saved.Node ~= nodeId then return nil end
+
     local node, isEncounter = GetFight(run, nodeId)
-    if not node then return nil end
+    if not node then
+        -- The node can't be fought any more (the dev panel moved the run on), so the save is dropped
+        if saved then
+            run.SavedBattle = nil
+            Share(group)
+        end
+
+        return nil
+    end
 
     -- A drop never picked up on the last result screen is gone once the next fight starts
     for _, groupRun in pairs(group.Runs) do
@@ -632,11 +645,33 @@ local function BuildMatch(group, nodeId)
     local tiles = rules and rules.KingTiles or GetKingTiles(count, kingColumn, kingRow)
 
     local enemies = nil
+    local allies = nil
 
-    if isEncounter then
+    -- The army a solo fight first rolled is kept, so starting it again can't reroll it
+    local rolled = not group.Party and run.FightEnemies or nil
+    if rolled and rolled.Node ~= nodeId then
+        rolled = nil
+    end
+
+    if saved then
+        tiles = {{saved.King.Column, saved.King.Row}}
+        enemies = {}
+        allies = {}
+
+        for _, piece in ipairs(saved.Pieces) do
+            table.insert(piece.Team == "White" and allies or enemies, piece)
+        end
+    elseif rolled then
+        enemies = rolled.Enemies
+    elseif isEncounter then
         enemies = GetEncounterEnemies(run, tiles)
     elseif ExpeditionRules.IsBattle(node.Type) then
         enemies = GetBattleEnemies(run, node, tiles)
+    end
+
+    if enemies and not group.Party and not saved and not rolled then
+        run.FightEnemies = {Node = nodeId, Enemies = enemies}
+        Changed(group.Players[1])
     end
 
     if not enemies then return nil end
@@ -659,6 +694,7 @@ local function BuildMatch(group, nodeId)
     end
 
     match.Rules = rules
+    match.RestoredAllies = allies
     match.RegionAI = ExpeditionRules.GetRegion(run)
     match.ScaleEnemy = function(pieceType)
         return ExpeditionRules.GetEnemyHealth(pieceType, act), ExpeditionRules.GetEnemyDamageBonus(pieceType, act)
@@ -692,8 +728,48 @@ local function BuildMatch(group, nodeId)
         sides[member.Player] = side
     end
 
-    -- The Fallen Knight starts beside the first King
-    if run.Companion then
+    if saved then
+        local side = sides[members[1].Player]
+        local king = side.King
+
+        king.Health = math.min(saved.King.Health, king.MaxHealth)
+        king.Ammo = math.min(saved.King.Ammo, king:GetMaxAmmo())
+        MatchClass.ApplySavedStatus(king, saved.King)
+        king.StunnedOnTurn = saved.King.StunnedOnTurn
+        side.UltimateCharge = saved.UltimateCharge
+        match.Turn = saved.Turn
+        match.RestoredTurn = saved.TurnState
+    end
+
+    -- Leaving a solo fight midway saves the board. Regional Encounters run their own board rules, so they start over
+    -- against the same army, but the King keeps the damage he took
+    if not group.Party then
+        local player = members[1].Player
+
+        match.OnLeave = function()
+            local memberRun = group.Runs[player]
+            if GetRun(player) ~= memberRun then return end
+
+            if rules then
+                local king = sides[player].King
+                memberRun.Health = math.max(math.min(king.Health, memberRun.Health), 1)
+
+                local companion = match.Companion
+                if memberRun.Companion and companion then
+                    memberRun.Companion.Health = math.max(math.min(companion.Health, memberRun.Companion.Health), 1)
+                end
+            else
+                local state = match:SaveState()
+                state.Node = nodeId
+                memberRun.SavedBattle = state
+            end
+
+            Changed(player)
+        end
+    end
+
+    -- The Fallen Knight starts beside the first King (a saved board already has him where he was)
+    if run.Companion and not saved then
         local firstKing = sides[members[1].Player].King
 
         match.CompanionStart = {
@@ -707,6 +783,11 @@ local function BuildMatch(group, nodeId)
     match.OnEnd = function(result)
         if group.Party then
             ExpeditionParty.SetFighting(group.Party, false)
+        end
+
+        for _, groupRun in pairs(group.Runs) do
+            groupRun.SavedBattle = nil
+            groupRun.FightEnemies = nil
         end
 
         -- Players who left (or whose run was abandoned or replaced) while the fight went on are left out
@@ -1485,6 +1566,9 @@ local function DevOpen(group, value)
 
     run.Encounter = nil
     run.DevBattle = nil
+    -- A saved or already-rolled fight would otherwise block the dev fight or replace its army
+    run.SavedBattle = nil
+    run.FightEnemies = nil
 
     local nodeId = nil
 
@@ -1548,6 +1632,8 @@ local function DevAction(player, action, value)
         run.Act = value
         run.Path = {}
         run.Encounter = nil
+        run.SavedBattle = nil
+        run.FightEnemies = nil
         run.Points = ExpeditionRules.GetStartPoints(run.Mode, value)
     end
 

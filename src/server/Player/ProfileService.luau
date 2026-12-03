@@ -29,6 +29,9 @@ local Profiles = {}
 -- Gold, Level and Exp are mirrored to player attributes; the rest is sent to the client as a snapshot
 local ProfileService = {}
 
+-- Set by the server's entry script: takes a leaving player out of their match before their profile is saved
+ProfileService.OnLeaving = nil
+
 -- Every class is unlocked from the start
 local function GetAllClasses()
     local classes = {}
@@ -401,6 +404,11 @@ function ProfileService.Init()
     end
 
     Players.PlayerRemoving:Connect(function(player)
+        -- Leaving the match first lets a solo Expedition fight save its board before the profile is written
+        if ProfileService.OnLeaving then
+            ProfileService.OnLeaving(player)
+        end
+
         ProfileService.Save(player)
         Profiles[player] = nil
     end)

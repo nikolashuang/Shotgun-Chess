@@ -55,7 +55,7 @@ local ShotgunConfig = {
 
         BuckBarrel = {
             DisplayName = "Buck Barrel",
-            Description = "Knocks enemies back a tile. Hits harder at long range.",
+            Description = "Knocks enemies back a tile. Less falloff damage.",
             Price = 7100,
 
             MaxAmmo = 4,

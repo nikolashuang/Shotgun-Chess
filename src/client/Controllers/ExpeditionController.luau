@@ -1853,6 +1853,12 @@ function ExpeditionController.Play()
     local run = GetRun()
     if not run or not selectedNode then return end
 
+    -- A fight left midway has to be finished first, from wherever the player clicks
+    if run.SavedBattle and not IsParty() then
+        StartBattle(run.SavedBattle.Node)
+        return
+    end
+
     local node = ExpeditionRules.GetNode(run, selectedNode)
     if not node then return end
 
@@ -1862,6 +1868,11 @@ function ExpeditionController.Play()
     end
 
     ExpeditionRemote:FireServer("Enter", selectedNode)
+end
+
+-- Leaving a battle through the in-game Menu goes to the main menu; the run stays saved for later
+function ExpeditionController.LeaveBattle()
+    isInBattle = false
 end
 
 -- Brings the player back to the map after a battle from it
