@@ -29,10 +29,15 @@ local BADGE_TEXT_COLOR = Color3.fromHex("F1D4AC")
 local BADGE_STROKE_COLOR = Color3.fromHex("271F29")
 local BADGE_TILT = 12
 -- Shotgun row width over height, so rows keep their shape at any screen size
-local ROW_ASPECT = 11
+local ROW_ASPECT = 4.5
+local SELECTED_STROKE_COLOR = Color3.fromHex("F1D4AC")
 
 local player = Players.LocalPlayer
 local rows = {}
+local rowStrokeColor = nil
+-- The Shotguns section: a scrolling list on the left, the selected gun's info and Buy button on the right
+local shotgunInfo = nil
+local selectedShotgun = ShotgunConfig.ORDER[1]
 local boostCards = {}
 local crateIndex = 1
 local crates = nil
@@ -81,6 +86,46 @@ local function Prompt(item, label)
     MarketplaceService:PromptProductPurchase(player, item.ProductId)
 end
 
+-- Close to far, times the number of blasts, the same as the Armory shows
+local function GetDamageText(weapon)
+    local damage = string.format("%g-%g", weapon.MaxDamage, weapon.MinDamage)
+
+    if weapon.Blasts > 1 then
+        damage ..= " x" .. weapon.Blasts
+    end
+
+    return damage
+end
+
+local function ShowShotgun(name)
+    selectedShotgun = name
+
+    local weapon = ShotgunConfig.Shotguns[name]
+    local gold = player:GetAttribute("Gold") or 0
+    local buyLabel = shotgunInfo.Buy.Label
+
+    AtlasImage.SetRect(shotgunInfo.Icon, SpriteConfig.Guns[name].Rect)
+    shotgunInfo.GunName.Text = weapon.DisplayName
+    shotgunInfo.Price.Text = weapon.Price > 0 and FormatNumber(weapon.Price) .. " Gold" or "Starter"
+    shotgunInfo.Description.Text = weapon.Description
+    shotgunInfo.Stats.Text = string.format("Ammo %d   Range %d   Damage %s", weapon.MaxAmmo, weapon.MaxRange, GetDamageText(weapon))
+
+    if ProfileController.Data.Shotguns[name] then
+        buyLabel.Text = "Owned"
+        buyLabel.TextColor3 = OWNED_COLOR
+    elseif gold >= weapon.Price then
+        buyLabel.Text = "Buy"
+        buyLabel.TextColor3 = AFFORDABLE_COLOR
+    else
+        buyLabel.Text = "Not Enough Gold"
+        buyLabel.TextColor3 = LOCKED_COLOR
+    end
+
+    for rowName, row in pairs(rows) do
+        row.UIStroke.Color = rowName == name and SELECTED_STROKE_COLOR or rowStrokeColor
+    end
+end
+
 local function RefreshShotguns()
     local gold = player:GetAttribute("Gold") or 0
 
@@ -90,14 +135,13 @@ local function RefreshShotguns()
         if ProfileController.Data.Shotguns[name] then
             row.Tag.Text = "Owned"
             row.Tag.TextColor3 = OWNED_COLOR
-        elseif gold >= weapon.Price then
-            row.Tag.Text = "Buy"
-            row.Tag.TextColor3 = AFFORDABLE_COLOR
         else
-            row.Tag.Text = "Locked"
-            row.Tag.TextColor3 = LOCKED_COLOR
+            row.Tag.Text = FormatNumber(weapon.Price) .. " Gold"
+            row.Tag.TextColor3 = gold >= weapon.Price and AFFORDABLE_COLOR or LOCKED_COLOR
         end
     end
+
+    ShowShotgun(selectedShotgun)
 end
 
 local function RefreshBoosts()
@@ -110,27 +154,45 @@ local function RefreshBoosts()
 end
 
 local function BuildShotguns(list, template)
+    rowStrokeColor = template.UIStroke.Color
+
     for i, name in ipairs(ShotgunConfig.ORDER) do
         local weapon = ShotgunConfig.Shotguns[name]
 
         local row = template:Clone()
         row.Name = name
         row.Label.Text = weapon.DisplayName
-        row.Price.Text = weapon.Price > 0 and FormatNumber(weapon.Price) .. " Gold" or "Starter"
         row.LayoutOrder = i
         AtlasImage.SetRect(row.Icon, SpriteConfig.Guns[name].Rect)
         row.Visible = true
         row.Parent = list
 
         row.Activated:Connect(function()
-            if ProfileController.Data.Shotguns[name] then return end
-            if (player:GetAttribute("Gold") or 0) < weapon.Price then return end
-
-            LoadoutRemote:FireServer("Buy", "Shotgun", name)
+            ShowShotgun(name)
         end)
 
         rows[name] = row
     end
+
+    shotgunInfo.Buy.Activated:Connect(function()
+        local weapon = ShotgunConfig.Shotguns[selectedShotgun]
+        if ProfileController.Data.Shotguns[selectedShotgun] then return end
+        if (player:GetAttribute("Gold") or 0) < weapon.Price then return end
+
+        LoadoutRemote:FireServer("Buy", "Shotgun", selectedShotgun)
+    end)
+
+    -- Rows keep their shape as the list resizes; the list scrolls once more guns are added
+    local function ResizeRows()
+        local height = list.AbsoluteSize.X / ROW_ASPECT
+
+        for _, row in pairs(rows) do
+            row.Size = UDim2.new(1, -list.ScrollBarThickness, 0, height)
+        end
+    end
+
+    list:GetPropertyChangedSignal("AbsoluteSize"):Connect(ResizeRows)
+    ResizeRows()
 end
 
 local function GetCrateId()
@@ -224,10 +286,9 @@ local function BuildCards(container, template, items, fill)
 end
 
 -- Sections are sized from the page's width (each has an Aspect attribute), and the canvas follows the layout
-local function BindPage(page, shotgunList)
+local function BindPage(page)
     local layout = page:WaitForChild("UIListLayout")
     local padding = page:WaitForChild("UIPadding")
-    local listLayout = shotgunList:WaitForChild("UIListLayout")
 
     local function Resize()
         local width = page.AbsoluteSize.X - padding.PaddingLeft.Offset - padding.PaddingRight.Offset - page.ScrollBarThickness
@@ -239,15 +300,6 @@ local function BindPage(page, shotgunList)
                 section.Size = UDim2.new(1, 0, 0, width / aspect)
             end
         end
-
-        local rowHeight = width / ROW_ASPECT
-        local count = #ShotgunConfig.ORDER
-
-        for _, row in pairs(rows) do
-            row.Size = UDim2.new(1, 0, 0, rowHeight)
-        end
-
-        shotgunList.Size = UDim2.new(1, 0, 0, rowHeight * count + listLayout.Padding.Offset * (count - 1))
     end
 
     local function UpdateCanvas()
@@ -306,8 +358,9 @@ function ShopController.Init()
 
     ShowCrate()
 
-    local shotgunList = page:WaitForChild("ShotgunList")
-    BuildShotguns(shotgunList, templates:WaitForChild("ShotgunRow"))
+    local shotgunSection = page:WaitForChild("ShotgunSection")
+    shotgunInfo = shotgunSection:WaitForChild("Info")
+    BuildShotguns(shotgunSection:WaitForChild("List"), templates:WaitForChild("ShotgunRow"))
 
     BuildCards(page:WaitForChild("GoldRow"), templates:WaitForChild("GoldCard"), ShopConfig.GoldPacks, function(card, item)
         card.Amount.Text = FormatNumber(item.Gold) .. " Gold"
@@ -361,7 +414,7 @@ function ShopController.Init()
         card.Buy.Label.Text = "R$ " .. FormatNumber(item.Robux)
     end)
 
-    BindPage(page, shotgunList)
+    BindPage(page)
 
     player:GetAttributeChangedSignal("Gold"):Connect(RefreshShotguns)
     player:GetAttributeChangedSignal("GoldBoost"):Connect(RefreshBoosts)

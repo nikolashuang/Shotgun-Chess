@@ -83,6 +83,8 @@ function ExpeditionRules.NewRun(mode, random)
         MinskyShops = {},
         -- An Artifact waiting for the player to pick a slot for it (holding the max already)
         PendingArtifact = nil,
+        -- An Elite's dropped Artifact, waiting on the result screen to be taken or left
+        LootArtifact = nil,
 
         -- Copy of the run from just before its last Rest Site choice, restored on death (Normal only)
         Checkpoint = nil,

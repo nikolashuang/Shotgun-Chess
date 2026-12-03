@@ -242,6 +242,22 @@ local function ResolveArtifact(player, choice, slot)
     Changed(player)
 end
 
+-- An Elite's drop: taking it fills a free slot, or opens the replace prompt when they're full
+local function ResolveLoot(player, choice)
+    local run = GetRun(player)
+    if not run or not run.LootArtifact then return end
+    if choice ~= "Take" and choice ~= "Leave" then return end
+
+    local name = run.LootArtifact
+    run.LootArtifact = nil
+
+    if choice == "Take" then
+        GiveArtifact(run, name)
+    end
+
+    Changed(player)
+end
+
 --RUN FLOW--
 
 local function NewSummary(run, nodeId, nodeType)
@@ -495,7 +511,7 @@ local function FailEncounter(group, nodeId, node)
     return CompleteNode(group, nodeId, summaries)
 end
 
--- What winning gives: battles raise the allocation (Elites also drop an Artifact for everyone), encounter fights
+-- What winning gives: battles raise the allocation (Elites also drop an Artifact each player can take or leave), encounter fights
 -- pay out and never raise it, and the Fallen Knight joins the run
 local function CompleteFight(group, nodeId, node, isEncounter, rules)
     local lead = group.Lead
@@ -532,12 +548,17 @@ local function CompleteFight(group, nodeId, node, isEncounter, rules)
         lead.Points += ExpeditionConfig.Enemies.POINTS_PER_BATTLE
     end
 
+    -- Nothing is added yet: the result screen shows the drop and the player picks it up or leaves it
     if node.Type == "Elite" then
         for player, summary in pairs(summaries) do
             local run = group.Runs[player]
+            local options = GetArtifactOptions(run)
 
-            summary.Artifact = GiveArtifact(run)
-            summary.ArtifactPending = run.PendingArtifact ~= nil
+            if #options > 0 then
+                run.LootArtifact = options[Random.new():NextInteger(1, #options)]
+                summary.Loot = run.LootArtifact
+                summary.LootFull = not ExpeditionRules.HasArtifactRoom(run)
+            end
         end
     end
 
@@ -580,6 +601,11 @@ local function BuildMatch(group, nodeId)
 
     local node, isEncounter = GetFight(run, nodeId)
     if not node then return nil end
+
+    -- A drop never picked up on the last result screen is gone once the next fight starts
+    for _, groupRun in pairs(group.Runs) do
+        groupRun.LootArtifact = nil
+    end
 
     if not isEncounter and run.DevBattle then
         run.DevBattle = nil
@@ -1571,6 +1597,8 @@ function ExpeditionService.Init(startMatch)
             end
         elseif action == "Artifact" then
             ResolveArtifact(player, first, second)
+        elseif action == "Loot" then
+            ResolveLoot(player, first)
         elseif action == "DevEncounter" or action == "DevOpen" or action == "DevAct" or action == "DevArtifact" then
             DevAction(player, action, first)
         end

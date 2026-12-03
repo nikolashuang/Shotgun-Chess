@@ -1118,8 +1118,9 @@ function MatchClass:HasArtifact(name, side)
 end
 
 -- Shows the Artifact's name over the board when it does something
-function MatchClass:ShowArtifact(name)
-    self:SendAll("ArtifactTriggered", ArtifactPool[name].DisplayName)
+-- Only the Artifact's owner sees it go off; teammates and rivals don't need the callout
+function MatchClass:ShowArtifact(name, side)
+    side:Send("ArtifactTriggered", ArtifactPool[name].DisplayName)
 end
 
 -- Artifacts that change the King and his shotgun, once the run's health and upgrades are on him
@@ -1199,7 +1200,7 @@ function MatchClass:ApplyTurnArtifacts(side)
     local watch = ArtifactPool.PristinePocketWatch
     if self:HasArtifact("PristinePocketWatch", side) and side.TurnsTaken % watch.EVERY == 0 then
         side:AddEnergy(watch.ENERGY)
-        self:ShowArtifact("PristinePocketWatch")
+        self:ShowArtifact("PristinePocketWatch", side)
     end
 
     -- The Stealth Cloth wears off once the King's next turn starts
@@ -1265,7 +1266,7 @@ function MatchClass:SaveKing(side, amount)
         log.GuardianReady = false
         log.GuardianUsed = true
         king.LastingShield = (king.LastingShield or 0) + ArtifactPool.GuardianToken.SHIELD
-        self:ShowArtifact("GuardianToken")
+        self:ShowArtifact("GuardianToken", side)
 
         amount = self:AbsorbShield(king, amount)
         if amount < king.Health then return amount end
@@ -1277,7 +1278,7 @@ function MatchClass:SaveKing(side, amount)
         log.TotemUsed = true
         king.Health = math.max(math.ceil(king.MaxHealth * totem.HEALTH_SHARE), 1)
         side.BonusEnergy += totem.ENERGY
-        self:ShowArtifact("GuardianTotem")
+        self:ShowArtifact("GuardianTotem", side)
 
         return 0
     end

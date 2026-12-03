@@ -6,6 +6,7 @@ local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
 local BoardRules = require(ReplicatedStorage.Shared.Board.BoardRules)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
+local ArtifactTooltip = require(script.Parent.Parent.UI.ArtifactTooltip)
 
 local SELECTED_COLOR = Color3.fromHex("F1D4AC")
 local DEFAULT_COLOR = Color3.fromHex("9C574B")
@@ -22,7 +23,6 @@ local abilityPanel = nil
 -- The class ability under each class action, shown on its button and in the tooltip when hovered
 local abilities = {}
 local shownClass = nil
-local tooltip = nil
 
 local ActionPanelController = {}
 
@@ -64,20 +64,17 @@ local function SetHighlight(button, enabled)
     stroke.Color = enabled and SELECTED_COLOR or DEFAULT_COLOR
 end
 
--- Hovering the Special or Ultimate shows what the class's ability does
+-- Hovering the Special or Ultimate shows what the class's ability does, following the mouse
 local function ShowTooltip(action)
     local ability = action and abilities[action]
+    local button = action and buttonsByAction[action]
 
-    if not tooltip or not ability then
-        if tooltip then
-            tooltip.Visible = false
-        end
+    if not ability or not button then
+        ArtifactTooltip.Hide()
         return
     end
 
-    tooltip.Title.Text = ability.Name
-    tooltip.Body.Text = ability.Description
-    tooltip.Visible = true
+    ArtifactTooltip.ShowText(ability.Name, ability.Description, button)
 end
 
 local init = false
@@ -87,11 +84,6 @@ function ActionPanelController.Init()
 
     local root = Players.LocalPlayer.PlayerGui:WaitForChild("GameHUD"):WaitForChild("Root")
     abilityPanel = root:WaitForChild("AbilityPanel")
-    tooltip = abilityPanel:FindFirstChild("Tooltip")
-
-    if tooltip then
-        tooltip.Visible = false
-    end
 
     for _, panel in ipairs({root:WaitForChild("ActionPanel"), abilityPanel}) do
         for _, button in pairs(panel:GetChildren()) do
@@ -120,7 +112,7 @@ function ActionPanelController.Init()
                 if ActionPanelController.HoveredAction ~= action then return end
 
                 ActionPanelController.HoveredAction = nil
-                ShowTooltip(nil)
+                ArtifactTooltip.Hide(button)
                 if ActionPanelController.OnHoverChanged then ActionPanelController.OnHoverChanged() end
             end)
         end

@@ -22,6 +22,7 @@ local SingleplayerController = require(script.Parent.Controllers.SingleplayerCon
 local ShopController = require(script.Parent.Controllers.ShopController)
 local SummonPanelController = require(script.Parent.Controllers.SummonPanelController)
 local TurnController = require(script.Parent.Controllers.TurnController)
+local TutorialController = require(script.Parent.Controllers.TutorialController)
 local WorldLockController = require(script.Parent.Controllers.WorldLockController)
 
 WorldLockController.Init()
@@ -61,4 +62,6 @@ SettingsController.Init(InputController)
 ExpeditionController.Init(BoardController.StartMatch, BoardController.LeaveMatch)
 GameMenuController.Init(BoardController.LeaveMatch, ExpeditionController.ReturnToMap, SettingsController.Open, SettingsController.Close)
 DevPanelController.Init()
+-- Before the profile arrives, so a first-time player's tutorial starts from the first snapshot
+TutorialController.Init(BoardController.LeaveMatch, BoardController.GetCommandPieceId)
 ProfileController.Init()

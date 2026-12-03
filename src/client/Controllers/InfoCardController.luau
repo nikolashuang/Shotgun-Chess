@@ -11,6 +11,7 @@ local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
 local BoardController = require(script.Parent.BoardController)
 local PieceController = require(script.Parent.PieceController)
 local CombatHudController = require(script.Parent.CombatHudController)
+local ArtifactTooltip = require(script.Parent.Parent.UI.ArtifactTooltip)
 
 local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BoardRemote")
 
@@ -64,7 +65,6 @@ local profileDamage = nil
 local portrait = nil
 local healthCard = nil
 local artifactRow = nil
-local artifactTooltip = nil
 -- "Pieces" shows a piece's profile (the King's until another is hovered),
 -- "Surrender" turns the card into the Surrender button (only while a duel offers it)
 local view = "Pieces"
@@ -121,7 +121,8 @@ local function GetPlayerKing()
         HideMoves = true,
         Name = state and state.Class and string.format("%s King", GetClassName(state.Class)) or "King",
         Class = GetClassLine(state and state.Class),
-        Damage = state and state.Shotgun and GetGunDamage(state.Shotgun, state.Class, state.DamageBonus or 0, state.ShotgunTuning) .. " dmg" or "",
+        -- Hovering the gun on the HUD explains it instead
+        Damage = "",
     }
 end
 
@@ -267,18 +268,6 @@ local function UpdateArtifacts()
     end
 end
 
--- Hovering one shows what it does, just above the card
-local function ShowArtifactTooltip(slot)
-    local name = slot and slot:GetAttribute("Artifact")
-    local artifact = name and ExpeditionConfig.Artifacts.Pool[name]
-
-    artifactTooltip.Visible = artifact ~= nil and artifactRow.Visible
-    if not artifact then return end
-
-    artifactTooltip.Title.Text = artifact.DisplayName
-    artifactTooltip.Body.Text = artifact.Description
-end
-
 -- The duel controllers show the Surrender button while surrendering is allowed; its tab follows, and the card leaves
 -- the tab once it goes away
 local function UpdateSurrenderTab()
@@ -316,27 +305,11 @@ function InfoCardController.Init()
     tabRow = card:WaitForChild("Tabs")
 
     artifactRow = card:FindFirstChild("Artifacts")
-    artifactTooltip = root:FindFirstChild("ArtifactTooltip")
 
-    if artifactRow and artifactTooltip then
-        artifactTooltip.Visible = false
-
+    if artifactRow then
         for i = 1, ExpeditionConfig.Artifacts.MAX do
-            local slot = artifactRow:WaitForChild("Slot" .. i)
-
-            slot.MouseEnter:Connect(function()
-                ShowArtifactTooltip(slot)
-            end)
-            slot.MouseLeave:Connect(function()
-                ShowArtifactTooltip(nil)
-            end)
+            ArtifactTooltip.Bind(artifactRow:WaitForChild("Slot" .. i))
         end
-
-        artifactRow:GetPropertyChangedSignal("Visible"):Connect(function()
-            if not artifactRow.Visible then ShowArtifactTooltip(nil) end
-        end)
-    else
-        artifactRow = nil
     end
 
     for _, name in ipairs({"Pieces", "Surrender"}) do

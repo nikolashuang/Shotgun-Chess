@@ -19,7 +19,6 @@ local LoadoutRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Lo
 
 local EQUIPPED_COLOR = Color3.fromHex("F1D4AC")
 local DEFAULT_COLOR = Color3.fromHex("E9E3D6")
-local NO_CLASS = "None"
 local LOCKED_COLOR = Color3.fromHex("6A5D66")
 local SELECTED_TAB_COLOR = Color3.fromHex("9C574B")
 local TAB_COLOR = Color3.fromHex("271F29")
@@ -113,7 +112,7 @@ local function FillDropdown(dropdown)
         end
     end
 
-    local equipped = player:GetAttribute(dropdown.Kind) or (dropdown.Kind == "Class" and NO_CLASS or nil)
+    local equipped = player:GetAttribute(dropdown.Kind)
     local height = dropdown.Bar.AbsoluteSize.Y
 
     for i, entry in ipairs(dropdown.GetOptions()) do
@@ -127,9 +126,7 @@ local function FillDropdown(dropdown)
         option.Parent = dropdown.List
 
         option.Activated:Connect(function()
-            if entry.Name == NO_CLASS then
-                LoadoutRemote:FireServer("Unequip", dropdown.Kind)
-            elseif entry.Name ~= equipped then
+            if entry.Name ~= equipped then
                 LoadoutRemote:FireServer("Equip", dropdown.Kind, entry.Name)
             end
 
@@ -167,7 +164,7 @@ local function BindDropdown(kind, box, barName, getOptions)
 end
 
 local function GetOwnedClasses()
-    local options = {{Name = NO_CLASS, DisplayName = "No Class"}}
+    local options = {}
 
     for _, name in ipairs(ClassConfig.ORDER) do
         if ProfileController.Data.Classes[name] then

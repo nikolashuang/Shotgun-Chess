@@ -12,6 +12,7 @@ local DevService = require(ServerScriptService.Player.DevService)
 local PurchaseService = require(ServerScriptService.Player.PurchaseService)
 local CrateService = require(ServerScriptService.Player.CrateService)
 local MirrorRules = require(ServerScriptService.Match.MirrorRules)
+local TutorialService = require(ServerScriptService.Tutorial.TutorialService)
 
 local BoardRemote = ReplicatedStorage.Remotes.BoardRemote
 
@@ -47,6 +48,7 @@ if isDuelPlace then
 else
     ExpeditionService.Init(StartMatch)
     DuelService.Init(StartMatch)
+    TutorialService.Init(StartMatch)
     DevService.Init()
     CrateService.Init()
 end

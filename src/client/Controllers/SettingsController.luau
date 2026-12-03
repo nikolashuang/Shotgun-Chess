@@ -30,7 +30,7 @@ local capturingAction = nil
 local draggingSlider = nil
 
 -- Settings overlay shared by the main menu and matches, with tabs across the top: General (volumes, CRT filter),
--- Gameplay (speed, aim snap) and Keybinds
+-- Gameplay (speed) and Keybinds
 -- Every setting, keybinds included, is saved in the profile
 local SettingsController = {}
 
@@ -224,29 +224,6 @@ local function BindSpeed()
     RefreshSpeed(SpeedController.Mode)
 end
 
--- The server keeps the same player attribute, which is what shots are worked out from
-local function BindAimSnap()
-    local row = gameplayPage:WaitForChild("AimSnap")
-    local value = row:WaitForChild("Value")
-    local player = Players.LocalPlayer
-
-    local function Toggle()
-        local isOn = player:GetAttribute("AimSnap") == false
-        player:SetAttribute("AimSnap", isOn)
-        ProfileRemote:FireServer("SetSetting", "AimSnap", isOn)
-    end
-
-    row:WaitForChild("Previous").Activated:Connect(Toggle)
-    row:WaitForChild("Next").Activated:Connect(Toggle)
-
-    local function RefreshAimSnap()
-        value.Text = player:GetAttribute("AimSnap") == false and "Off" or "On"
-    end
-
-    player:GetAttributeChangedSignal("AimSnap"):Connect(RefreshAimSnap)
-    RefreshAimSnap()
-end
-
 function SettingsController.Open()
     ShowPage(settingsPage)
     overlay.Enabled = true
@@ -273,7 +250,6 @@ function SettingsController.Init(inputController)
     BindSliders()
     BindCrt()
     BindSpeed()
-    BindAimSnap()
 
     for _, page in ipairs({settingsPage, gameplayPage, keybindsPage}) do
         page:WaitForChild("CloseButton").Activated:Connect(SettingsController.Close)

@@ -3,7 +3,6 @@ local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
-local Players = game:GetService("Players")
 
 local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
 local BoardRules = require(ReplicatedStorage.Shared.Board.BoardRules)
@@ -191,11 +190,6 @@ local function UpdatePreviewTiles(previewKey, getHitTiles, shotType)
     end
 end
 
--- The Snap to Enemy setting, which the server mirrors as the same player attribute
-function ShotgunController.IsNoSnap()
-    return Players.LocalPlayer:GetAttribute("AimSnap") == false
-end
-
 function ShotgunController.GetMouseBoardPosition()
     local inset = GuiService:GetGuiInset()
     local mouse = UserInputService:GetMouseLocation() - inset
@@ -231,7 +225,7 @@ local function DrawArc()
         if lineRange then
             hitTiles = select(2, ShotgunRules.GetPreciseShot(column, row, targetX, targetY, lineRange))
         else
-            hitTiles = select(2, ShotgunRules.GetFireResult(column, row, targetX, targetY, weapon, mode, isBlockingTile, ShotgunController.IsNoSnap()))
+            hitTiles = select(2, ShotgunRules.GetFireResult(column, row, targetX, targetY, weapon, mode, isBlockingTile))
         end
 
         hitTiles = hitTiles or {}
@@ -253,13 +247,13 @@ local function DrawArc()
         return
     end
 
-    local pointBlankColumn, pointBlankRow = ShotgunRules.GetPointBlankTarget(column, row, targetX, targetY, isBlockingTile, ShotgunController.IsNoSnap())
+    local pointBlankColumn, pointBlankRow = ShotgunRules.GetPointBlankTarget(column, row, targetX, targetY, isBlockingTile)
 
     if pointBlankColumn then
         local pointBlankAngle = math.atan2(pointBlankRow - 0.5 - originY, pointBlankColumn - 0.5 - originX)
 
         UpdatePreviewTiles("PointBlank" .. BoardRules.GetTileName(pointBlankColumn, pointBlankRow), function()
-            return select(2, ShotgunRules.GetFireResult(column, row, targetX, targetY, weapon, "Normal", isBlockingTile, ShotgunController.IsNoSnap()))
+            return select(2, ShotgunRules.GetFireResult(column, row, targetX, targetY, weapon, "Normal", isBlockingTile))
         end, not aimWeapon and "PointBlank" or nil)
         AimGun(pointBlankAngle)
         HideDots(1)

@@ -215,9 +215,8 @@ end
 
 --POINT BLANK--
 
--- Returns the adjacent enemy tile the shot is pointed into, if any
--- noSnap (the player's Snap to Enemy setting off): only a cursor right on the adjacent enemy goes point blank
-function ShotgunRules.GetPointBlankTarget(kingColumn, kingRow, targetX, targetY, isBlocking, noSnap)
+-- Returns the adjacent enemy tile when the cursor is right on it
+function ShotgunRules.GetPointBlankTarget(kingColumn, kingRow, targetX, targetY, isBlocking)
     if not isBlocking then return nil end
 
     -- Cursor directly on an adjacent enemy
@@ -229,18 +228,7 @@ function ShotgunRules.GetPointBlankTarget(kingColumn, kingRow, targetX, targetY,
         return column, row
     end
 
-    if noSnap then return nil end
-
-    -- Otherwise the neighbor in the aim direction, snapped to the nearest of 8 directions
-    local originX, originY = ShotgunRules.GetKingOrigin(kingColumn, kingRow)
-    local angle = math.atan2(targetY - originY, targetX - originX)
-
-    column, row = GetNeighbor(kingColumn, kingRow, math.round(angle / DIRECTION_STEP))
-
-    if not BoardRules.IsOnBoard(column, row) then return nil end
-    if not isBlocking(column, row) then return nil end
-
-    return column, row
+    return nil
 end
 
 -- Every pellet lands inside the one target tile
@@ -329,7 +317,7 @@ function ShotgunRules.GetAmmoCost(weapon, mode)
 end
 
 -- Returns pellets, hitTiles and the shot type, or nil when the aim is invalid
-function ShotgunRules.GetFireResult(kingColumn, kingRow, targetX, targetY, weapon, mode, isBlocking, noSnap)
+function ShotgunRules.GetFireResult(kingColumn, kingRow, targetX, targetY, weapon, mode, isBlocking)
     if mode == "Alt" then
         if weapon.AltMode == "Knife" then
             return {}, ShotgunRules.GetKnifeTiles(kingColumn, kingRow, targetX, targetY), "Knife"
@@ -340,7 +328,7 @@ function ShotgunRules.GetFireResult(kingColumn, kingRow, targetX, targetY, weapo
 
     local originX, originY = ShotgunRules.GetKingOrigin(kingColumn, kingRow)
 
-    local pointBlankColumn, pointBlankRow = ShotgunRules.GetPointBlankTarget(kingColumn, kingRow, targetX, targetY, isBlocking, noSnap)
+    local pointBlankColumn, pointBlankRow = ShotgunRules.GetPointBlankTarget(kingColumn, kingRow, targetX, targetY, isBlocking)
     if pointBlankColumn then
         local pellets, hitTiles = nil, nil
 

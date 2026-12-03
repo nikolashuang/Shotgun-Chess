@@ -1,8 +1,8 @@
 local CombatConfig = require(script.Parent.CombatConfig)
 
 local ClassConfig = {
-    -- Kings start with no class; classes are unlocked by defeating regional Kings
-    STARTER = nil,
+    -- Equipped until the player picks another in the Armory; only the tutorial plays without a class
+    STARTER = "Monarch",
     ORDER = {"Monarch", "Reaper", "Hunter", "Gunslinger", "Outlaw"},
 
     -- Text is display only; the numbers each ability uses sit beside its text

@@ -18,6 +18,7 @@ local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local ProfileController = require(script.Parent.ProfileController)
 local PartyController = require(script.Parent.PartyController)
 local ScreenPages = require(script.Parent.Parent.UI.ScreenPages)
+local ArtifactTooltip = require(script.Parent.Parent.UI.ArtifactTooltip)
 
 local ExpeditionRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("ExpeditionRemote")
 
@@ -223,7 +224,8 @@ local isSelectedPlayable = false
 local isPartyRunOver = false
 local runPanel = nil
 local artifactPrompt = nil
-local artifactTooltip = nil
+local resultLoot = nil
+local isLootTaken = false
 local noticePanel = nil
 local abandonPanel = nil
 local shopPanel = nil
@@ -852,43 +854,6 @@ local function AddHover(button)
     end)
 end
 
---ARTIFACT TOOLTIP--
-
-local TOOLTIP_GAP = 6
-
--- Hovering a held Artifact shows what it does, just under the slot
-local function ShowArtifactTooltip(slot)
-    local name = slot and slot:GetAttribute("Artifact")
-    local artifact = name and ExpeditionConfig.Artifacts.Pool[name]
-
-    if not artifact then
-        artifactTooltip.Visible = false
-        return
-    end
-
-    local root = artifactTooltip.Parent
-    artifactTooltip.Title.Text = artifact.DisplayName
-    artifactTooltip.Body.Text = artifact.Description
-    artifactTooltip.Position = UDim2.fromOffset(slot.AbsolutePosition.X - root.AbsolutePosition.X,
-        slot.AbsolutePosition.Y + slot.AbsoluteSize.Y + TOOLTIP_GAP - root.AbsolutePosition.Y)
-    artifactTooltip.Visible = true
-end
-
-local function BindArtifactTooltip(slot)
-    slot.MouseEnter:Connect(function()
-        ShowArtifactTooltip(slot)
-    end)
-
-    slot.MouseLeave:Connect(function()
-        ShowArtifactTooltip(nil)
-    end)
-
-    -- A slot can empty out or close while it's hovered
-    slot:GetPropertyChangedSignal("Visible"):Connect(function()
-        if not slot.Visible then ShowArtifactTooltip(nil) end
-    end)
-end
-
 --CO-OP VOTE ICONS--
 
 local VOTE_ICON_STROKE = Color3.fromHex("F1D4AC")
@@ -1514,6 +1479,33 @@ local function GetRewardLines(summary)
     return lines
 end
 
+--LOOT--
+
+-- The Rewards text shrinks to make room for an Elite's drop
+local LOOT_REWARDS_HEIGHT = 0.08
+local rewardsHeight = nil
+
+local function SetLootTaken(isTaken)
+    isLootTaken = isTaken
+    resultLoot.TakeButton.Label.Text = isTaken and "Taken" or "Take"
+    resultLoot.TakeButton:SetAttribute("Enabled", not isTaken)
+end
+
+-- An Elite's Artifact waits on the result screen: take it, or leave it behind by continuing
+local function ShowLoot(summary)
+    local name = summary.Loot
+    resultLoot.Visible = name ~= nil
+    resultRewards.Size = UDim2.new(resultRewards.Size.X, UDim.new(name and LOOT_REWARDS_HEIGHT or rewardsHeight, 0))
+    if not name then return end
+
+    local artifact = ExpeditionConfig.Artifacts.Pool[name]
+    resultLoot.Item:SetAttribute("Artifact", name)
+    ExpeditionArt.SetArtifactIcon(resultLoot.Item, name)
+    resultLoot.Title.Text = artifact and artifact.DisplayName or name
+    resultLoot.Hint.Text = summary.LootFull and "Artifacts full: taking it swaps one out" or "Hover to read it"
+    SetLootTaken(false)
+end
+
 local function ShowNotice(title, body)
     noticePanel.Title.Text = title
     noticePanel.Body.Text = body
@@ -1528,6 +1520,7 @@ local function ShowResult(summary)
         isPartyRunOver = IsParty() and (summary.ExpeditionComplete or not summary.Victory and not summary.Checkpoint)
         resultTitle.Text = summary.Failed and "Payload Lost" or summary.Victory and "Victory!" or "Defeat"
         resultRewards.Text = table.concat(lines, "\n")
+        ShowLoot(summary)
         resultOverlay.Visible = true
         return
     end
@@ -1964,20 +1957,18 @@ function ExpeditionController.Init(startMatchCallback, leaveMatchCallback)
     end)
 
     artifactPrompt = root:WaitForChild("ArtifactPrompt")
-    artifactTooltip = root:WaitForChild("ArtifactTooltip")
-    artifactTooltip.Visible = false
 
     for i = 1, ExpeditionConfig.Artifacts.MAX do
         local promptSlot = artifactPrompt:WaitForChild("Slots"):WaitForChild("Slot" .. i)
 
         promptSlot.Activated:Connect(function()
-            ShowArtifactTooltip(nil)
+            ArtifactTooltip.Hide()
             ExpeditionRemote:FireServer("Artifact", "Replace", i)
         end)
 
-        BindArtifactTooltip(promptSlot)
+        ArtifactTooltip.Bind(promptSlot)
         AddHover(promptSlot)
-        BindArtifactTooltip(runPanel:WaitForChild("ArtifactSlots"):WaitForChild("Slot" .. i))
+        ArtifactTooltip.Bind(runPanel:WaitForChild("ArtifactSlots"):WaitForChild("Slot" .. i))
     end
 
     artifactPrompt:WaitForChild("DeclineButton").Activated:Connect(function()
@@ -2131,8 +2122,28 @@ function ExpeditionController.Init(startMatchCallback, leaveMatchCallback)
     local resultPanel = resultOverlay:WaitForChild("ResultPanel")
     resultTitle = resultPanel:WaitForChild("Title")
     resultRewards = resultPanel:WaitForChild("Rewards")
+    rewardsHeight = resultRewards.Size.Y.Scale
+
+    resultLoot = resultPanel:WaitForChild("Loot")
+    resultLoot.Visible = false
+    ArtifactTooltip.Bind(resultLoot:WaitForChild("Item"))
+    AddHover(resultLoot.Item)
+
+    resultLoot:WaitForChild("TakeButton").Activated:Connect(function()
+        if isLootTaken then return end
+
+        SetLootTaken(true)
+        ExpeditionRemote:FireServer("Loot", "Take")
+    end)
+    AddHover(resultLoot.TakeButton)
 
     resultPanel:WaitForChild("ContinueButton").Activated:Connect(function()
+        -- Continuing without taking the Elite's drop leaves it behind
+        if resultLoot.Visible and not isLootTaken then
+            ExpeditionRemote:FireServer("Loot", "Leave")
+        end
+
+        resultLoot.Visible = false
         resultOverlay.Visible = false
         leaveMatch()
         hud.Enabled = false

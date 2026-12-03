@@ -12,6 +12,7 @@ local ExpeditionRules = require(ReplicatedStorage.Shared.Expedition.ExpeditionRu
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 local ShopConfig = require(ReplicatedStorage.Shared.Shop.ShopConfig)
 local SkinConfig = require(ReplicatedStorage.Shared.Skins.SkinConfig)
+local TutorialConfig = require(ReplicatedStorage.Shared.Tutorial.TutorialConfig)
 
 local ProfileRemote = ReplicatedStorage.Remotes.ProfileRemote
 
@@ -49,7 +50,7 @@ local function NewData()
         Expedition = nil,
         Equipped = {
             Shotgun = ShotgunConfig.STARTER,
-            Class = nil,
+            Class = ClassConfig.STARTER,
             BoardSkin = SkinConfig.DEFAULT_BOARD,
         },
         -- Kind -> skin name -> true, for skins won from crates
@@ -63,11 +64,16 @@ local function NewData()
         Receipts = {},
         -- Index entry id -> true for every kind of enemy the player has killed; the Index only shows these
         IndexKills = {},
+        -- The version of the tutorial last finished or skipped; anything below TutorialConfig.VERSION plays it again
+        TutorialVersion = 0,
     }
 end
 
 -- Fills in fields added after a profile was first saved
 local function Reconcile(data)
+    -- Replaced by TutorialVersion, so every player (testers included) goes through the tutorial once
+    data.TutorialDone = nil
+
     local default = NewData()
 
     for key, value in pairs(default) do
@@ -82,6 +88,11 @@ local function Reconcile(data)
         if data.Skins[kind] == nil then
             data.Skins[kind] = {}
         end
+    end
+
+    -- No Class was removed, so profiles without one get the starter class
+    if not ClassConfig.Classes[data.Equipped.Class] then
+        data.Equipped.Class = ClassConfig.STARTER
     end
 
     if data.Equipped.BoardSkin == nil then
@@ -188,7 +199,6 @@ function ProfileService.Sync(player)
     player:SetAttribute("BoardSkin", data.Equipped.BoardSkin)
     -- Matches read this to shorten the wait for enemy animations
     player:SetAttribute("GameSpeed", SettingsConfig.SPEEDS[data.Settings.Speed] or 1)
-    player:SetAttribute("AimSnap", data.Settings.AimSnap ~= false)
     player:SetAttribute("GoldBoost", data.Boosts.Gold)
     player:SetAttribute("ExpBoost", data.Boosts.Exp)
 
@@ -202,7 +212,16 @@ function ProfileService.Sync(player)
         Keybinds = data.Keybinds,
         Skins = data.Skins,
         IndexKills = data.IndexKills,
+        TutorialDone = data.TutorialVersion >= TutorialConfig.VERSION,
     })
+end
+
+function ProfileService.SetTutorialDone(player)
+    local profile = Profiles[player]
+    if not profile or profile.Data.TutorialVersion >= TutorialConfig.VERSION then return end
+
+    profile.Data.TutorialVersion = TutorialConfig.VERSION
+    ProfileService.Sync(player)
 end
 
 -- Marks an Index entry as killed; only a first kill is sent on to the client
@@ -413,8 +432,6 @@ function ProfileService.Init()
 
             if name == "Speed" then
                 player:SetAttribute("GameSpeed", SettingsConfig.SPEEDS[value])
-            elseif name == "AimSnap" then
-                player:SetAttribute("AimSnap", value)
             end
         elseif action == "SetKeybinds" then
             local profile = Profiles[player]

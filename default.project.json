@@ -31,6 +31,9 @@
         },
         "PartyRemote": {
           "$className": "RemoteEvent"
+        },
+        "TutorialRemote": {
+          "$className": "RemoteEvent"
         }
       }
     },

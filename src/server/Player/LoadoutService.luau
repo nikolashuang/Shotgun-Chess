@@ -39,8 +39,8 @@ function LoadoutService.GetLoadout(player)
         shotgun = ShotgunConfig.STARTER
     end
 
-    if class and not LoadoutService.IsUnlocked(player, "Class", class) then
-        class = nil
+    if not class or not LoadoutService.IsUnlocked(player, "Class", class) then
+        class = ClassConfig.STARTER
     end
 
     return shotgun, class
@@ -50,14 +50,6 @@ local function Equip(player, kind, name)
     if not LoadoutService.IsUnlocked(player, kind, name) then return end
 
     ProfileService.Get(player).Data.Equipped[kind] = name
-    ProfileService.Sync(player)
-end
-
-local function UnequipClass(player)
-    local profile = ProfileService.Get(player)
-    if not profile then return end
-
-    profile.Data.Equipped.Class = nil
     ProfileService.Sync(player)
 end
 
@@ -81,13 +73,6 @@ function LoadoutService.Init()
 
     LoadoutRemote.OnServerEvent:Connect(function(player, action, kind, name)
         if kind ~= "Shotgun" and kind ~= "Class" and kind ~= "BoardSkin" then return end
-
-        if action == "Unequip" then
-            if kind ~= "Class" then return end
-
-            UnequipClass(player)
-            return
-        end
 
         if typeof(name) ~= "string" then return end
 

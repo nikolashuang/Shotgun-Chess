@@ -1,10 +1,26 @@
 -- Game version shown in the corner of every screen, and the patch notes on the main menu
 -- Bump the last number for each release (a day can have several), and the middle one (resetting the last) only for a huge update
 local PatchNotes = {
-    VERSION = "0.7.8",
+    VERSION = "0.7.9",
 
     -- Newest first
     Releases = {
+        {
+            Version = "0.7.9",
+            Date = "Dec 2",
+            Title = "Free Aim and Tooltips",
+            Notes = {
+                "Removed Snap to Enemy. Shotgun blasts always aim freely now; to blast point blank, aim right at the enemy next to you.",
+                "Ability descriptions on the game HUD now follow your mouse and show above everything else on screen.",
+                "Hover your gun on the game HUD to see what it does, along with its ammo, range and damage.",
+                "Your King's info card no longer lists your gun's damage, since hovering the gun shows it.",
+                "Removed No Class from the Armory. The tutorial is played without a class; after that you start as Monarch and can change class in the Armory.",
+                "Tooltips are bigger and easier to read.",
+                "Shop: the Shotguns section is now a scrollable list of guns beside an info panel. Pick a gun to see what it does, its ammo, range and damage, and buy it from the button at the bottom.",
+                "Shotgun descriptions in the Armory are bigger and easier to read.",
+                "Co-op and duels: when an Artifact goes off (Pristine Pocket Watch, Guardian Token, Guardian Totem), only its owner sees the callout now.",
+            },
+        },
         {
             Version = "0.7.8",
             Date = "Dec 2",

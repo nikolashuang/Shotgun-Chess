@@ -675,7 +675,7 @@ local function OnTileClicked(column, row)
             return
         end
 
-        local _, hitTiles, shotType = ShotgunRules.GetFireResult(kingColumn, kingRow, targetX, targetY, weapon, mode, IsEnemyTile, ShotgunController.IsNoSnap())
+        local _, hitTiles, shotType = ShotgunRules.GetFireResult(kingColumn, kingRow, targetX, targetY, weapon, mode, IsEnemyTile)
         if not hitTiles then return end
 
         -- Minsky's Flame Doll: a Reload cools the gun down
@@ -1298,6 +1298,11 @@ function BoardController.Init(actionPanelController)
             BoardController.RefreshPreview()
         end
     end)
+end
+
+-- The ally picked to command, if any (the tutorial moves its highlight on once one is)
+function BoardController.GetCommandPieceId()
+    return commandPieceId
 end
 
 -- Ends the match on the server and clears the board for the next one

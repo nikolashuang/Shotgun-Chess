@@ -113,9 +113,7 @@ end
 
 -- Returns pellets, hitTiles and shot type without spending ammo
 function KingClass:GetShot(targetX, targetY, mode, isBlocking)
-    local noSnap = self.Player ~= nil and self.Player:GetAttribute("AimSnap") == false
-
-    return ShotgunRules.GetFireResult(self.Column, self.Row, targetX, targetY, self.Shotgun, mode, isBlocking, noSnap)
+    return ShotgunRules.GetFireResult(self.Column, self.Row, targetX, targetY, self.Shotgun, mode, isBlocking)
 end
 
 function KingClass:SpendAmmo(mode)

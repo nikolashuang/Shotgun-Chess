@@ -6,6 +6,7 @@ local Players = game:GetService("Players")
 local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
 local AtlasImage = require(script.Parent.Parent.UI.AtlasImage)
+local ArtifactTooltip = require(script.Parent.Parent.UI.ArtifactTooltip)
 local ShotgunController = require(script.Parent.ShotgunController)
 local SummonPanelController = require(script.Parent.SummonPanelController)
 local PieceController = require(script.Parent.PieceController)
@@ -72,6 +73,20 @@ local function UpdateFireLabel(mode)
     else
         fireLabel.Text = "Shoot"
     end
+end
+
+-- Hovering the gun icon explains what the equipped shotgun does, with the same stats as the Armory
+local function ShowGunTooltip()
+    local weapon = ShotgunRules.GetWeapon(shotgunName)
+    if not weapon then return end
+
+    local damage = string.format("%g-%g", weapon.MaxDamage, weapon.MinDamage)
+    if weapon.Blasts > 1 then
+        damage ..= " x" .. weapon.Blasts
+    end
+
+    local body = string.format("%s\n\nAmmo %d   Range %d   Damage %s", weapon.Description, weapon.MaxAmmo, weapon.MaxRange, damage)
+    ArtifactTooltip.ShowText(weapon.DisplayName, body, gunIcon)
 end
 
 -- One slug per shell in the magazine, spent shells show as empty slots
@@ -314,6 +329,10 @@ function CombatHudController.Init()
 
     fireLabel = actionPanel:WaitForChild("FireButton"):WaitForChild("Label")
     gunIcon = ammoBar:WaitForChild("GunIcon")
+    gunIcon.MouseEnter:Connect(ShowGunTooltip)
+    gunIcon.MouseLeave:Connect(function()
+        ArtifactTooltip.Hide(gunIcon)
+    end)
     slugFrame = ammoBar:WaitForChild("Slugs")
     chargeFill = ultimateButton:WaitForChild("ChargeBar"):WaitForChild("ChargeFill")
     chargeText = ultimateButton:WaitForChild("ChargeText")
