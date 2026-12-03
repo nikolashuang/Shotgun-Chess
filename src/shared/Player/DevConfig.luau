@@ -5,7 +5,7 @@ local DevConfig = {
         1638688996, -- awesome1234_alt2
     },
 
-    GOLD_GRANT = 1000,
+    GOLD_GRANT = 100000,
     -- Most gold one gift can send
     MAX_GIFT_GOLD = 1000000,
 }
