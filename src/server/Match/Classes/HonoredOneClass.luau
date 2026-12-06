@@ -90,8 +90,24 @@ function HonoredOneClass:Repulsion(targetX, targetY)
     local _, hitTiles = ShotgunRules.GetPreciseShot(king.Column, king.Row, targetX, targetY, LINE_RANGE)
     if not hitTiles then return false end
 
+    -- Running into the orb consumes Repulsion: the line stops on the orb's tile
+    local orb = self.Orb
+    local isIntoOrb = false
+
+    if orb then
+        for index, tile in ipairs(hitTiles) do
+            if tile.Column == orb.Column and tile.Row == orb.Row then
+                isIntoOrb = true
+                for extra = #hitTiles, index + 1, -1 do
+                    table.remove(hitTiles, extra)
+                end
+                break
+            end
+        end
+    end
+
     local last = hitTiles[#hitTiles]
-    match:SendAll("HonoredFx", {Kind = "Repulsion", From = {Column = king.Column, Row = king.Row}, To = {Column = last.Column, Row = last.Row}})
+    match:SendAll("HonoredFx", {Kind = "Repulsion", From = {Column = king.Column, Row = king.Row}, To = {Column = last.Column, Row = last.Row}, IntoOrb = isIntoOrb})
 
     local stepColumn = hitTiles[1].Column - king.Column
     local stepRow = hitTiles[1].Row - king.Row
@@ -124,17 +140,13 @@ function HonoredOneClass:Repulsion(targetX, targetY)
         table.insert(hits, hit)
     end
 
-    -- No pellets: the beam is the client's HonoredFx; tiles still flash and take their hits as it passes
+    -- No pellets: the ball is the client's HonoredFx; tiles still flash and take their hits as it passes
     self:SendBlast({}, hitTiles, hits)
 
-    local orb = self.Orb
-    if not orb then return true end
-
-    for _, tile in ipairs(hitTiles) do
-        if tile.Column == orb.Column and tile.Row == orb.Row then
-            self:Oblivion()
-            break
-        end
+    if isIntoOrb then
+        -- Players see the blast once the ball reaches the orb: the impact frame, then the flight
+        local distance = math.sqrt((last.Column - king.Column) ^ 2 + (last.Row - king.Row) ^ 2)
+        self:Oblivion(RepulsionConfig.ImpactHold + distance / RepulsionConfig.BallSpeed)
     end
 
     return true
@@ -223,7 +235,8 @@ function HonoredOneClass:Special(payload)
 end
 
 -- Hits every piece in the blast, allies included; the caster's own King is saved by Absolute Barrier
-function HonoredOneClass:Oblivion()
+-- delay is how long until the Repulsion ball reaches the orb on players' screens, added to the reveal
+function HonoredOneClass:Oblivion(delay)
     local match = self.Match
     local side = self.Side
     local orb = self.Orb
@@ -247,7 +260,7 @@ function HonoredOneClass:Oblivion()
         match:DamagePiece(piece, OblivionConfig.Damage, isEnemy and side or nil, isEnemy)
 
         -- Everyone sees the pieces fall once the blast lands on their screen
-        task.delay(OblivionConfig.RevealDelay, function()
+        task.delay(OblivionConfig.RevealDelay + delay, function()
             match:ShowDamage(piece)
         end)
     end

@@ -146,6 +146,11 @@ end
 local function AssignTypes(nodes, order, random)
     local weights = MapConfig.Weights
 
+    -- The layer under the Boss is all Rest Sites, set first so the layer below never rolls one back to back with it
+    for column = 1, MapConfig.WIDTH do
+        nodes[ExpeditionMap.GetNodeId(MapConfig.LAYERS, column)].Type = "Rest"
+    end
+
     for _, nodeId in ipairs(order) do
         local node = nodes[nodeId]
 
@@ -153,6 +158,8 @@ local function AssignTypes(nodes, order, random)
             node.Type = "Battle"
             continue
         end
+
+        if node.Layer == MapConfig.LAYERS then continue end
 
         local nodeType = PickWeighted(random, weights)
 
@@ -186,7 +193,7 @@ local function AssignTypes(nodes, order, random)
             local node = nodes[nodeId]
             local isLast = table.find(MapConfig.REQUIRED, node.Type) and counts[node.Type] == 1
 
-            if node.Layer > 1 and not isLast and not HasNeighborOfType(nodes, nodeId, required) then
+            if node.Layer > 1 and node.Layer < MapConfig.LAYERS and not isLast and not HasNeighborOfType(nodes, nodeId, required) then
                 table.insert(candidates, nodeId)
             end
         end
@@ -196,6 +203,170 @@ local function AssignTypes(nodes, order, random)
             counts[node.Type] -= 1
             node.Type = required
             counts[required] = 1
+        end
+    end
+end
+
+-- Fewest (or with isMost, most) Rest Sites on any route from the bottom up to each node, and the parent that route
+-- came through
+local function CountRouteRests(nodes, order, isMost)
+    local counts = {}
+    local via = {}
+
+    for _, nodeId in ipairs(order) do
+        local node = nodes[nodeId]
+        local best, bestParent = 0, nil
+
+        for _, parentId in ipairs(node.Parents) do
+            local count = counts[parentId]
+            if bestParent == nil or (isMost and count > best) or (not isMost and count < best) then
+                best, bestParent = count, parentId
+            end
+        end
+
+        counts[nodeId] = best + (node.Type == "Rest" and 1 or 0)
+        via[nodeId] = bestParent
+    end
+
+    return counts, via
+end
+
+-- The worst route's Rest count up to the top layer, and that route bottom to top
+local function GetExtremeRoute(nodes, order, isMost)
+    local counts, via = CountRouteRests(nodes, order, isMost)
+
+    local worstId = nil
+    for column = 1, MapConfig.WIDTH do
+        local nodeId = ExpeditionMap.GetNodeId(MapConfig.LAYERS, column)
+        if not worstId or (isMost and counts[nodeId] > counts[worstId]) or (not isMost and counts[nodeId] < counts[worstId]) then
+            worstId = nodeId
+        end
+    end
+
+    local route = {}
+    local nodeId = worstId
+    while nodeId do
+        table.insert(route, 1, nodeId)
+        nodeId = via[nodeId]
+    end
+
+    return counts[worstId], route
+end
+
+-- Turns nodes on the route with the fewest Rest Sites into Rest Sites until every route has enough, picking the
+-- node furthest from that route's other Rest Sites so they spread out (and never land back to back)
+local function AddRouteRests(nodes, order, random)
+    for _ = 1, 40 do
+        local fewest, route = GetExtremeRoute(nodes, order, false)
+        if fewest >= MapConfig.MIN_RESTS_PER_ROUTE then return true end
+
+        -- The start of the Act counts as an edge too, so the first extra Rest lands mid-Act rather than at the bottom
+        local restLayers = {0}
+        for _, routeId in ipairs(route) do
+            if nodes[routeId].Type == "Rest" then
+                table.insert(restLayers, nodes[routeId].Layer)
+            end
+        end
+
+        local shops = 0
+        for _, otherId in ipairs(order) do
+            if nodes[otherId].Type == "Shop" then
+                shops += 1
+            end
+        end
+
+        local best, bestGap = nil, -1
+        for _, routeId in ipairs(route) do
+            local node = nodes[routeId]
+            -- The Act's only Shop stays
+            local canPlace = node.Layer > 1 and node.Type ~= "Rest" and (node.Type ~= "Shop" or shops > 1)
+                and not HasNeighborOfType(nodes, routeId, "Rest")
+
+            if canPlace then
+                local gap = math.huge
+                for _, layer in ipairs(restLayers) do
+                    gap = math.min(gap, math.abs(layer - node.Layer))
+                end
+                -- Ties are broken by the seed so the same seed always builds the same map
+                gap += random:NextNumber() * 0.5
+
+                if gap > bestGap then
+                    best, bestGap = node, gap
+                end
+            end
+        end
+
+        if not best then return false end
+        best.Type = "Rest"
+    end
+
+    return false
+end
+
+-- Turns Rest Sites on the route with the most back into Battles or Mysteries until no route has too many, skipping any
+-- whose loss would leave another route short; the top row before the Boss always stays
+local function TrimRouteRests(nodes, order, random)
+    local weights = {Battle = MapConfig.Weights.Battle, Mystery = MapConfig.Weights.Mystery}
+
+    for _ = 1, 40 do
+        local most, route = GetExtremeRoute(nodes, order, true)
+        if most <= MapConfig.MAX_RESTS_PER_ROUTE then return true end
+
+        local trimmed = false
+        for _, routeId in ipairs(route) do
+            local node = nodes[routeId]
+
+            if node.Type == "Rest" and node.Layer < MapConfig.LAYERS then
+                node.Type = PickWeighted(random, weights)
+
+                if GetExtremeRoute(nodes, order, false) >= MapConfig.MIN_RESTS_PER_ROUTE then
+                    trimmed = true
+                    break
+                end
+
+                node.Type = "Rest"
+            end
+        end
+
+        if not trimmed then return false end
+    end
+
+    return false
+end
+
+-- When the spread-out Rests can't fit between the limits (rare), whole rows of Rest Sites are evenly spaced below the top one instead,
+-- which every route has to pass through. Any other Rest Sites under the top row go back to Battles so none are back to back
+local function AddRestRows(nodes, order)
+    local extra = MapConfig.MIN_RESTS_PER_ROUTE - 1
+    local rows = {}
+
+    for i = 1, extra do
+        rows[math.round(1 + i * (MapConfig.LAYERS - 1) / (extra + 1))] = true
+    end
+
+    for _, nodeId in ipairs(order) do
+        local node = nodes[nodeId]
+
+        if node.Layer < MapConfig.LAYERS then
+            if rows[node.Layer] then
+                node.Type = "Rest"
+            elseif node.Type == "Rest" then
+                node.Type = "Battle"
+            end
+        end
+    end
+
+    -- Keeps the Act's Shop if a row of Rests replaced it
+    for _, nodeId in ipairs(order) do
+        if nodes[nodeId].Type == "Shop" then return end
+    end
+
+    for _, nodeId in ipairs(order) do
+        local node = nodes[nodeId]
+
+        if node.Layer > 1 and node.Type == "Battle" then
+            node.Type = "Shop"
+            return
         end
     end
 end
@@ -241,6 +412,9 @@ function ExpeditionMap.Build(seed)
     end
 
     AssignTypes(nodes, order, random)
+    if not AddRouteRests(nodes, order, random) or not TrimRouteRests(nodes, order, random) then
+        AddRestRows(nodes, order)
+    end
 
     local starts = {}
 

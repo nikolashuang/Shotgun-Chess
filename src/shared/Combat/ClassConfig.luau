@@ -141,6 +141,10 @@ local ClassConfig = {
                 Damage = 10,
                 -- Tiles pushed sideways off the line, left or right at 50/50
                 Knockback = 1,
+                -- The ball's speed (tiles per second) and the impact frame before it launches (seconds); the server
+                -- uses them to time Oblivion when the ball runs into the orb
+                BallSpeed = 18,
+                ImpactHold = 0.12,
             },
 
             -- Aims and hits like this shotgun with Range more tiles of reach
@@ -158,7 +162,8 @@ local ClassConfig = {
                 -- Tiles from the orb, so 2 makes a 5x5 blast; it hits everyone in it
                 Radius = 2,
                 Damage = 1000,
-                -- Seconds before players see the pieces fall, so the blast plays first (merge, impact frame, explosion)
+                -- Seconds before players see the pieces fall, so the blast plays first (merge, impact frame, explosion);
+                -- counted from when Repulsion's ball reaches the orb
                 RevealDelay = 0.75,
             },
 

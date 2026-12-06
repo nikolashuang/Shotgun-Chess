@@ -77,6 +77,16 @@ local function StoreRun(player, party, run)
     end
 end
 
+-- The shotgun and class equipped in the Armory when the run starts stay with the King for the whole run;
+-- a run saved before loadouts were locked takes whatever is equipped at its next fight
+local function LockLoadout(player, run)
+    if not run.Shotgun or not run.Class then
+        run.Shotgun, run.Class = LoadoutService.GetLoadout(player)
+    end
+
+    return run.Shotgun, run.Class
+end
+
 -- Every step of a run is written to the DataStore soon after, so leaving (or a crash) never loses it
 -- Saves wait SAVE_DELAY so a burst of steps becomes one write
 local SAVE_DELAY = 3
@@ -379,6 +389,9 @@ local function FailRun(group, nodeId)
 
         if canRewind then
             local rewound = ExpeditionRules.Rewind(run)
+            -- A checkpoint from before the loadout was locked keeps the run's loadout
+            rewound.Shotgun = rewound.Shotgun or run.Shotgun
+            rewound.Class = rewound.Class or run.Class
             StoreRun(player, group.Party, rewound)
             group.Runs[player] = rewound
             summary.Checkpoint = true
@@ -680,7 +693,7 @@ local function BuildMatch(group, nodeId)
     local members = {}
 
     for _, player in ipairs(group.Players) do
-        local shotgun, class = LoadoutService.GetLoadout(player)
+        local shotgun, class = LockLoadout(player, group.Runs[player])
         table.insert(members, {Player = player, Shotgun = shotgun, Class = class})
     end
 
@@ -695,6 +708,7 @@ local function BuildMatch(group, nodeId)
 
     match.Rules = rules
     match.RestoredAllies = allies
+    match.HideThreats = run.Mode == "Elite"
     match.RegionAI = ExpeditionRules.GetRegion(run)
     match.ScaleEnemy = function(pieceType)
         return ExpeditionRules.GetEnemyHealth(pieceType, act), ExpeditionRules.GetEnemyDamageBonus(pieceType, act)
@@ -1479,6 +1493,7 @@ local function Start(player, mode)
     if not data or data.Expedition then return end
 
     data.Expedition = ExpeditionRules.NewRun(mode, Random.new())
+    LockLoadout(player, data.Expedition)
 
     Changed(player)
     ExpeditionRemote:FireClient(player, "Started")
@@ -1493,7 +1508,9 @@ local function StartParty(party)
     party.Runs = {}
 
     for i, member in ipairs(party.Members) do
-        StoreRun(member, party, i == 1 and lead or ExpeditionRules.NewRun(party.Mode, random))
+        local run = i == 1 and lead or ExpeditionRules.NewRun(party.Mode, random)
+        LockLoadout(member, run)
+        StoreRun(member, party, run)
     end
 
     local group = GetGroup(party.Members[1])

@@ -77,10 +77,9 @@ local REST_TEXT = {
     GunMaintenance = "You service your shotgun. +%d ammo capacity.",
 }
 
--- Ammo a Gun Maintenance adds for the equipped shotgun (the Double Barrel gets enough for a whole shot)
-local function GetMaintenanceAmmo()
+-- Ammo a Gun Maintenance adds for the run's shotgun (the Double Barrel gets enough for a whole shot)
+local function GetMaintenanceAmmo(shotgunName)
     local restConfig = ExpeditionConfig.Rest
-    local shotgunName = Players.LocalPlayer:GetAttribute("Shotgun")
 
     return restConfig.AmmoByShotgun[shotgunName] or restConfig.AMMO
 end
@@ -282,6 +281,13 @@ local ExpeditionController = {}
 
 local function GetRun()
     return previewRun or ProfileController.Data.Expedition
+end
+
+-- The run keeps the loadout equipped when it started, whatever the Armory has now
+local function GetRunLoadout(run)
+    local player = Players.LocalPlayer
+
+    return run and run.Shotgun or player:GetAttribute("Shotgun"), run and run.Class or player:GetAttribute("Class")
 end
 
 -- In a co-op party every choice on the map is a vote; the server starts fights for everyone once one wins
@@ -679,7 +685,8 @@ local function DrawKingCard(run)
     -- The class the King has equipped for the run's fights
     local classText = card:FindFirstChild("ClassText")
     if classText then
-        classText.Text = "Class: " .. ClassConfig.GetDisplayName(Players.LocalPlayer:GetAttribute("Class"))
+        local _, className = GetRunLoadout(run)
+        classText.Text = "Class: " .. ClassConfig.GetDisplayName(className)
     end
     bar.Fill.Size = UDim2.fromScale(math.clamp(run.Health / run.MaxHealth, 0, 1), 1)
     bar.Fill.BackgroundColor3 = HEALTH_FILL_COLOR
@@ -711,8 +718,8 @@ local function FormatDamage(value)
 end
 
 -- The equipped shotgun's damage at each tile of range, close to far, with the run's bonus in it and shown after
-local function DrawShotgunRow(upgrades)
-    local shotgunName = Players.LocalPlayer:GetAttribute("Shotgun")
+local function DrawShotgunRow(run, upgrades)
+    local shotgunName = GetRunLoadout(run)
     if not ShotgunRules.GetWeapon(shotgunName) then
         shotgunName = ShotgunConfig.STARTER
     end
@@ -741,7 +748,7 @@ local function UpdateRunPanel(run)
     DrawKingCard(run)
     runPanel.Silver.Amount.Text = string.format("%d Silver", run.Silver)
 
-    DrawShotgunRow(upgrades)
+    DrawShotgunRow(run, upgrades)
     runPanel.Summons.Amount.Text = string.format("Summons %+d HP  %+d dmg", upgrades.SummonHealth, upgrades.SummonDamage)
 
     local lines = {}
@@ -1099,7 +1106,7 @@ local function ShowRest(run, nodeId)
     local choices = restPanel.Choices
     choices.Rest.Description.Text = string.format("Heal %d%% of your missing health", math.round(healShare * 100))
     choices.GunMaintenance.Label.Text = "Gun Maintenance"
-    choices.GunMaintenance.Description.Text = string.format("+%d ammo capacity", GetMaintenanceAmmo())
+    choices.GunMaintenance.Description.Text = string.format("+%d ammo capacity", GetMaintenanceAmmo((GetRunLoadout(GetRun()))))
     restPanel.Visible = true
 
     task.spawn(function()
@@ -1536,7 +1543,7 @@ local function ShowResult(summary)
 
     if summary.Type == "Rest" then
         restPanel.Visible = false
-        local text = string.format(REST_TEXT[summary.Choice], summary.Choice == "Rest" and (summary.Healed or 0) or GetMaintenanceAmmo())
+        local text = string.format(REST_TEXT[summary.Choice], summary.Choice == "Rest" and (summary.Healed or 0) or GetMaintenanceAmmo((GetRunLoadout(GetRun()))))
         ShowNotice("Rest Site", text .. (summary.Checkpoint and "\nCheckpoint saved." or ""))
     elseif summary.Type == "Shop" then
         shopPanel.Visible = false

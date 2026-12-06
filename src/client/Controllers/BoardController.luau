@@ -6,6 +6,7 @@ local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
 local BoardRules = require(ReplicatedStorage.Shared.Board.BoardRules)
 local PieceRules = require(ReplicatedStorage.Shared.Board.PieceRules)
 local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
+local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local CombatConfig = require(ReplicatedStorage.Shared.Combat.CombatConfig)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
@@ -24,6 +25,7 @@ local SpeedController = require(script.Parent.SpeedController)
 local TerrainController = require(script.Parent.TerrainController)
 local PromotionController = require(script.Parent.PromotionController)
 local SandboxController = require(script.Parent.SandboxController)
+local SoundController = require(script.Parent.SoundController)
 
 local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BoardRemote")
 
@@ -47,6 +49,8 @@ local ATTACK_COLOR = Color3.fromHex("C8644F")
 local COMMAND_MOVE_COLOR = Color3.fromHex("E9E3D6")
 local COMMAND_OUTLINE_COLOR = Color3.fromHex("332A35")
 local MOVE_OUTLINE_COLOR = Color3.fromHex("F1D4AC")
+-- Move tiles an enemy could attack on its next turn (hidden in Elite Expeditions)
+local THREAT_COLOR = Color3.fromRGB(220, 60, 60)
 
 -- In pixels
 local MOVE_OUTLINE_THICKNESS = 2
@@ -97,6 +101,53 @@ local function CanKingStep(column, row)
     if IsOccupied(column, row) then return false end
 
     return TerrainController.CanKingEnter(kingColumn, kingRow, column, row)
+end
+
+-- Whether an enemy could attack the King next turn if he stepped onto this tile: piece captures, and enemy Kings'
+-- shotguns aimed straight at it. Stunned enemies sit out their next turn
+local function IsThreatened(column, row)
+    local function IsTarget(checkColumn, checkRow)
+        return checkColumn == column and checkRow == row
+    end
+
+    -- The King has left his tile and stands on the new one
+    local function IsBlocked(checkColumn, checkRow)
+        if IsTarget(checkColumn, checkRow) then return true end
+        if checkColumn == kingColumn and checkRow == kingRow then return false end
+        if TerrainController.IsWall(checkColumn, checkRow) then return true end
+
+        return PieceController.GetAt(checkColumn, checkRow) ~= nil
+    end
+
+    local function IsWhiteBlocking(checkColumn, checkRow)
+        if IsTarget(checkColumn, checkRow) then return true end
+        if checkColumn == kingColumn and checkRow == kingRow then return false end
+
+        local piece = PieceController.GetAt(checkColumn, checkRow)
+        return piece ~= nil and piece.Team == "White"
+    end
+
+    for _, piece in pairs(PieceController.GetTeamPieces("Black")) do
+        if piece.StunKind then continue end
+
+        local pieceColumn, pieceRow = piece.Rig.Column, piece.Rig.Row
+
+        if piece.Type == "King" then
+            local weapon = ShotgunRules.GetWeapon(piece.ShotgunName or ShotgunConfig.ENEMY_KING)
+
+            if weapon and BoardRules.GetDistance(pieceColumn, pieceRow, column, row) <= weapon.MaxRange then
+                local _, hitTiles = ShotgunRules.GetFireResult(pieceColumn, pieceRow, column - 0.5, row - 0.5, weapon, "Normal", IsWhiteBlocking)
+
+                for _, tile in pairs(hitTiles or {}) do
+                    if IsTarget(tile.Column, tile.Row) then return true end
+                end
+            end
+        elseif PieceRules.IsValidAttack(piece.Type, piece.Team, pieceColumn, pieceRow, column, row, IsBlocked, IsTarget) then
+            return true
+        end
+    end
+
+    return false
 end
 
 local function IsEnemyTile(column, row)
@@ -243,6 +294,15 @@ local function HighlightTile(column, row, color, transparency, isOutlined, outli
 
     SetOverlay(tile, color, transparency)
     table.insert(previewTiles, tile)
+end
+
+-- A King move tile, red when an enemy could attack it next turn
+local function HighlightKingStep(column, row)
+    if not turnState.HideThreats and IsThreatened(column, row) then
+        HighlightTile(column, row, THREAT_COLOR, 0.35, true, COMMAND_OUTLINE_COLOR)
+    else
+        HighlightTile(column, row, COMMAND_MOVE_COLOR, 0.35, true, COMMAND_OUTLINE_COLOR)
+    end
 end
 
 local function GetHoverOutline()
@@ -563,10 +623,10 @@ local function DrawPreview()
     ShotgunController.SetAimWeapon(isThrowing and HuntingStrikeConfig.Weapon or honoredAim and honoredAim.Weapon or nil, honoredAim and honoredAim.Tuning)
     ShotgunController.SetActive(isFanning or isThrowing or honoredAim ~= nil or (selectedAction == "Fire" and CanAct(ActionCost.Fire, "Fire")))
 
-    -- Aiming Repulsion, the King holds its orb in his hand instead of the shotgun
-    local isCharging = honoredAim ~= nil and honoredAim.LineRange ~= nil
+    -- Aiming Repulsion or Singularity, the King holds its orb in his hand instead of the shotgun (red or blue)
+    local isCharging = honoredAim ~= nil
     ShotgunController.SetGunHidden(isCharging)
-    HonoredEffectsController.SetHandOrb(isCharging and ShotgunController.GetGunPivot() or nil)
+    HonoredEffectsController.SetHandOrb(isCharging and ShotgunController.GetGunPivot() or nil, isCharging and (honoredAim.LineRange and "RepulsionCharge" or "SingularityCharge") or nil)
 
     if not kingColumn then return end
 
@@ -597,7 +657,7 @@ local function DrawPreview()
         if moveType then
             for _, move in pairs(PieceRules.GetMoves(moveType, "White", kingColumn, kingRow, IsOccupied)) do
                 if TerrainController.CanKingEnter(kingColumn, kingRow, move.Column, move.Row) then
-                    HighlightTile(move.Column, move.Row, COMMAND_MOVE_COLOR, 0.35, true, COMMAND_OUTLINE_COLOR)
+                    HighlightKingStep(move.Column, move.Row)
                 end
             end
             return
@@ -609,7 +669,7 @@ local function DrawPreview()
                 local row = kingRow + rowOffset
 
                 if CanKingStep(column, row) then
-                    HighlightTile(column, row, COMMAND_MOVE_COLOR, 0.35, true, COMMAND_OUTLINE_COLOR)
+                    HighlightKingStep(column, row)
                 end
             end
         end
@@ -913,6 +973,9 @@ local function OnShotFired(pellets, hitTiles, damaged, shotType)
             if not kingRig then return end
 
             kingRig.Sprite:Play("Recoil")
+            if shotType ~= "Knife" then
+                SoundController.Play("Shot")
+            end
 
             ShotgunController.PlayShot(pellets, hitTiles, function(column, row)
                 local result = damageByTile[BoardRules.GetTileName(column, row)]
@@ -1050,6 +1113,7 @@ local function OnEnemyShotFired(shooterId, pellets, hitTiles, damaged)
         damageByTile[BoardRules.GetTileName(result.Column, result.Row)] = result
     end
 
+    SoundController.Play("Shot")
     ShotgunController.PlayShot(pellets, hitTiles, function(column, row)
         local result = damageByTile[BoardRules.GetTileName(column, row)]
         if not result then return end
@@ -1220,6 +1284,8 @@ function BoardController.Init(actionPanelController)
         elseif action == "PieceHidden" then
             -- A teammate's or rival's King under the Stealth Cloth
             PieceController.SetHidden(...)
+        elseif action == "PieceSummoned" then
+            SoundController.Play("PieceMove")
         elseif action == "ShotFired" then
             OnShotFired(...)
         elseif action == "FanFired" then

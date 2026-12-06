@@ -434,6 +434,8 @@ function MatchClass:GetTurnState(side)
         KingMaxHealth = side.King.MaxHealth,
         -- Practice Sandbox shows its build tools
         Sandbox = self.isSandbox or nil,
+        -- Elite Expeditions don't show which King moves an enemy could attack
+        HideThreats = self.HideThreats or nil,
         KingStunned = side.King:IsStunned(),
         -- Ended, but the team is still going, so the End Turn can be taken back
         CanResume = self:CanResumeTurn(side),
@@ -1968,6 +1970,7 @@ function MatchClass:Summon(side, pieceType, column, row)
 
     self:SpendEnergy(side, cost, "Summon")
     self:AddPiece(pieceType, side.Team, column, row, nil, side)
+    self:SendAll("PieceSummoned")
     self:CallAbility(side, "OnSummoned", pieceType)
 
     self:FinishEvent()

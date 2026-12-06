@@ -8,6 +8,7 @@ local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local AnimatedSpriteClass = require(script.Parent.AnimatedSpriteClass)
 local EffectSpriteClass = require(script.Parent.EffectSpriteClass)
 local SpeedController = require(script.Parent.Parent.Controllers.SpeedController)
+local SoundController = require(script.Parent.Parent.Controllers.SoundController)
 
 -- In tiles
 local HOP_HEIGHT = 0.35
@@ -524,7 +525,10 @@ function PieceRigClass:HopTo(column, row)
     self.Column = column
     self.Row = row
 
-    self:Hop(fromColumn, fromRow, column, row)
+    -- The move sound lands with the piece
+    self:Hop(fromColumn, fromRow, column, row, function()
+        SoundController.Play("PieceMove")
+    end)
 end
 
 -- Hops up to a target, calls onHit, then hops back to its own tile

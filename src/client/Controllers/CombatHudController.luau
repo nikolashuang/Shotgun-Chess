@@ -10,6 +10,7 @@ local ArtifactTooltip = require(script.Parent.Parent.UI.ArtifactTooltip)
 local ShotgunController = require(script.Parent.ShotgunController)
 local SummonPanelController = require(script.Parent.SummonPanelController)
 local PieceController = require(script.Parent.PieceController)
+local SoundController = require(script.Parent.SoundController)
 
 local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BoardRemote")
 
@@ -18,6 +19,12 @@ local ALT_MODE_NAMES = {
 }
 
 local DIVIDER_COLOR = Color3.fromHex("271F29")
+-- Seconds into each pump sound where it slams, when the shell drops into its slot
+local SHELL_LOAD_DELAY = 0.18
+local SHELL_POP_TIME = 0.2
+local SHELL_POP_START_SCALE = 0.4
+-- A shot fired mid-reload holds the reload this long before it finishes loading
+local SHOT_PAUSE = 0.45
 -- Energy the planned action is about to spend
 local ENERGY_PREVIEW_COLOR = Color3.fromHex("C8644F")
 -- It blinks between red and the empty bar's color, so the energy looks like it's draining
@@ -42,6 +49,9 @@ local fireLabel = nil
 local gunIcon = nil
 local slugFrame = nil
 local slugs = {}
+local ammo = 0
+-- While a reload plays out, the shells loaded so far
+local reload = nil
 local chargeFill = nil
 local chargeText = nil
 local energyFill = nil
@@ -89,8 +99,78 @@ local function ShowGunTooltip()
     ArtifactTooltip.ShowText(weapon.DisplayName, body, gunIcon)
 end
 
+local function DrawSlugs()
+    local loaded = reload and reload.Loaded or ammo
+
+    for i, slug in ipairs(slugs) do
+        AtlasImage.SetRect(slug, i <= loaded and "ShellFull" or "ShellEmpty")
+    end
+end
+
+local function PopSlug(slug)
+    local scale = slug:FindFirstChildOfClass("UIScale")
+    if not scale then
+        scale = Instance.new("UIScale")
+        scale.Parent = slug
+    end
+
+    scale.Scale = SHELL_POP_START_SCALE
+    TweenService:Create(scale, TweenInfo.new(SHELL_POP_TIME, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = 1}):Play()
+end
+
+local function FinishReloadIfDone()
+    if reload.Loaded >= reload.Target and reload.Pending == 0 then
+        reload = nil
+    end
+end
+
+-- Sent before the new turn state; shells load into the HUD one per pump instead of appearing all at once
+local function OnReloaded()
+    local thisReload = {Loaded = ammo, Target = #slugs, Pending = 0}
+    reload = thisReload
+
+    thisReload.Pumps = SoundController.PlayReload(#slugs - ammo, function()
+        thisReload.Pending += 1
+
+        -- The shell drops in on the pump's slam; time spent paused doesn't count
+        local waited = 0
+        while waited < SHELL_LOAD_DELAY do
+            local delta = task.wait()
+            if not thisReload.Pumps.IsPaused() then
+                waited += delta
+            end
+        end
+
+        thisReload.Pending -= 1
+        if reload ~= thisReload then return end
+
+        if thisReload.Loaded < thisReload.Target then
+            thisReload.Loaded += 1
+            if slugs[thisReload.Loaded] then
+                PopSlug(slugs[thisReload.Loaded])
+            end
+        end
+
+        FinishReloadIfDone()
+        DrawSlugs()
+    end)
+end
+
+-- Shooting mid-reload spends shells already loaded, pauses for the shot, then loads the rest
+local function OnShotDuringReload()
+    local spent = reload.Target - ammo
+    reload.Target = ammo
+    reload.Loaded = math.max(reload.Loaded - spent, 0)
+    reload.Pumps.Remaining = math.max(reload.Target - reload.Loaded - reload.Pending, 0)
+    reload.Pumps.Pause(SHOT_PAUSE)
+
+    FinishReloadIfDone()
+end
+
 -- One slug per shell in the magazine, spent shells show as empty slots
-local function UpdateAmmo(ammo, maxAmmo)
+local function UpdateAmmo(newAmmo, maxAmmo)
+    ammo = newAmmo
+
     while #slugs < maxAmmo do
         local slug = AtlasImage.New("Slug", "ShellFull")
         slug.UIAspectRatioConstraint.DominantAxis = Enum.DominantAxis.Height
@@ -103,9 +183,10 @@ local function UpdateAmmo(ammo, maxAmmo)
         table.remove(slugs):Destroy()
     end
 
-    for i, slug in ipairs(slugs) do
-        AtlasImage.SetRect(slug, i <= ammo and "ShellFull" or "ShellEmpty")
+    if reload and ammo < reload.Target then
+        OnShotDuringReload()
     end
+    DrawSlugs()
 end
 
 -- Divider lines split a bar into one segment per point
@@ -374,7 +455,13 @@ function CombatHudController.Init()
     BoardRemote.OnClientEvent:Connect(function(action, ...)
         if action == "TurnState" then
             Update(...)
+        elseif action == "Reloaded" then
+            OnReloaded()
         elseif action == "MatchStarted" then
+            if reload then
+                reload.Pumps.Remaining = 0
+                reload = nil
+            end
             ClearCompanions()
 
             if rivalCard then

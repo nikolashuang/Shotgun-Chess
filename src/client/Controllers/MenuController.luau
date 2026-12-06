@@ -1,6 +1,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
 
 local MenuArt = require(ReplicatedStorage.Shared.UI.MenuArt)
 local PlayerCard = require(script.Parent.Parent.UI.PlayerCard)
@@ -182,39 +183,322 @@ local function BindBackground(background)
     Fit()
 end
 
--- The campfire in the background art plays its frames while the menu is open
-local function BindFire(menu, fire)
-    local frameSize = MenuArt.FIRE_FRAME
+-- Runs step every frame, only while the menu is open
+local function RunWhileOpen(menu, step)
+    local connection = nil
 
-    local fireRect = MenuArt.FIRE_RECT
-
-    fire.Image = MenuArt.FIRE
-    fire.ImageRectSize = frameSize
-    fire.Position = UDim2.fromScale(fireRect[1], fireRect[2])
-    fire.Size = UDim2.fromScale(fireRect[3], fireRect[4])
-
-    -- Reopening the menu mid-frame starts a new loop, so the old one stops on its next frame
-    local playing = 0
-
-    local function Play()
-        playing += 1
-        local id = playing
-        local frame = 0
-
-        while menu.Enabled and id == playing do
-            fire.ImageRectOffset = Vector2.new(frame % MenuArt.FIRE_COLUMNS * frameSize.X, frame // MenuArt.FIRE_COLUMNS * frameSize.Y)
-
-            frame = (frame + 1) % MenuArt.FIRE_FRAMES
-            task.wait(MenuArt.FIRE_TIME)
+    local function Refresh()
+        if menu.Enabled and not connection then
+            connection = RunService.RenderStepped:Connect(step)
+        elseif not menu.Enabled and connection then
+            connection:Disconnect()
+            connection = nil
         end
     end
 
-    menu:GetPropertyChangedSignal("Enabled"):Connect(function()
-        if menu.Enabled then
-            task.spawn(Play)
+    menu:GetPropertyChangedSignal("Enabled"):Connect(Refresh)
+    Refresh()
+end
+
+-- How brightly the light beam shines at a point of the background art (0 outside it)
+local function BeamLight(x, y)
+    local apex = MenuArt.BEAM_APEX
+    local angles = MenuArt.BEAM_ANGLES
+    local dx, dy = apex.X - x, y - apex.Y
+    local angle = math.deg(math.atan2(dy, dx))
+
+    local edge = math.min(
+        math.clamp((angle - angles[1]) / (angles[2] - angles[1]), 0, 1),
+        math.clamp((angles[4] - angle) / (angles[4] - angles[3]), 0, 1)
+    )
+    local fade = math.clamp(1.15 - math.sqrt(dx * dx + dy * dy) / MenuArt.BEAM_REACH, 0, 1)
+
+    return edge * fade
+end
+
+local function NewMote(parent, isDebris)
+    local mote = Instance.new("Frame")
+    mote.Name = isDebris and "Debris" or "Dust"
+    mote.BorderSizePixel = 0
+    mote.BackgroundColor3 = isDebris and MenuArt.DEBRIS_COLOR or MenuArt.DUST_NEAR
+    mote.BackgroundTransparency = 1
+    mote.Parent = parent
+
+    return {
+        Frame = mote,
+        IsDebris = isDebris,
+        X = 0,
+        Y = 0,
+        VX = 0,
+        VY = 0,
+        Phase = math.random() * math.pi * 2,
+        Twinkle = 0.6 + math.random() * 1.4,
+        IsBig = not isDebris and math.random() < MenuArt.DUST_BIG_SHARE,
+    }
+end
+
+-- Drops a mote somewhere lit, so the motes gather where the light is instead of over the dark side
+local function Respawn(mote, fromTop)
+    local size = MenuArt.BACKGROUND_SIZE
+
+    for _ = 1, 20 do
+        mote.X = math.random(500, size.X)
+        mote.Y = fromTop and math.random(-10, 120) or math.random(0, size.Y)
+        if BeamLight(mote.X, mote.Y) > 0.15 then break end
+    end
+
+    if mote.IsDebris then
+        mote.VX = -4 - math.random() * 8
+        mote.VY = 8 + math.random() * 10
+    else
+        mote.VX = (math.random() - 0.5) * 10
+        mote.VY = (math.random() - 0.5) * 6 + 2
+    end
+end
+
+-- Dust and small stone chips float through the light beam; they only show while the beam is on them
+local function BindDust(menu, art)
+    local size = MenuArt.BACKGROUND_SIZE
+    local pixel = MenuArt.ART_PIXEL
+
+    local layer = Instance.new("Frame")
+    layer.Name = "Dust"
+    layer.BackgroundTransparency = 1
+    layer.Size = UDim2.fromScale(1, 1)
+    layer.ZIndex = 3
+    layer.Parent = art
+
+    local motes = {}
+    for i = 1, MenuArt.DUST_COUNT + MenuArt.DEBRIS_COUNT do
+        local mote = NewMote(layer, i > MenuArt.DUST_COUNT)
+        Respawn(mote, false)
+        table.insert(motes, mote)
+    end
+
+    -- Debris tumbles by swapping between these block shapes (in art pixels)
+    local debrisShapes = {Vector2.new(2, 2), Vector2.new(2, 1), Vector2.new(1, 2), Vector2.new(2, 2)}
+
+    local function Step(dt)
+        local now = os.clock()
+
+        for _, mote in ipairs(motes) do
+            -- Air currents: a slow sway on top of each mote's own drift
+            mote.X += (mote.VX + math.sin(now * 0.7 + mote.Phase) * 6) * dt
+            mote.Y += (mote.VY + math.cos(now * 0.5 + mote.Phase) * 4) * dt
+
+            if mote.X < 0 or mote.Y > size.Y + 10 or mote.Y < -20 or mote.X > size.X + 10 then
+                Respawn(mote, mote.IsDebris)
+            end
+
+            local blocks = mote.IsBig and Vector2.new(2, 2) or Vector2.new(1, 1)
+            if mote.IsDebris then
+                blocks = debrisShapes[math.floor(now * 3 + mote.Phase) % #debrisShapes + 1]
+            end
+
+            -- Snap to the art's pixel grid so motes step like the rest of the pixel art
+            local x = math.floor(mote.X / pixel) * pixel
+            local y = math.floor(mote.Y / pixel) * pixel
+            local light = BeamLight(x, y)
+            local glow = math.min(light * MenuArt.DUST_BOOST, 1)
+            local twinkle = 0.55 + 0.45 * math.sin(now * mote.Twinkle + mote.Phase)
+
+            local frame = mote.Frame
+            frame.Position = UDim2.fromScale(x / size.X, y / size.Y)
+            frame.Size = UDim2.fromScale(blocks.X * pixel / size.X, blocks.Y * pixel / size.Y)
+
+            if mote.IsDebris then
+                frame.BackgroundTransparency = 1 - light * 0.8
+            else
+                frame.BackgroundTransparency = 1 - glow * twinkle
+                frame.BackgroundColor3 = MenuArt.DUST_FAR:Lerp(MenuArt.DUST_NEAR, glow)
+            end
         end
-    end)
-    task.spawn(Play)
+    end
+
+    RunWhileOpen(menu, Step)
+end
+
+-- A fairy is a bright head over a small body with flapping wings, in a diamond of glow (7x7 art pixels)
+local FAIRY_CELLS = 7
+-- How see-through each ring of glow is at the dim and bright ends of its pulse, core outward
+local FAIRY_RINGS = {{0, 0}, {0.35, 0.05}, {0.75, 0.5}, {0.95, 0.85}}
+-- Right wing cells from the head in each flap pose (the left wing mirrors them); the outer column is the faint tip
+local WING_POSES = {
+    {{1, -1}, {2, -1}, {2, -2}, {3, -2}, {3, -3}},
+    {{1, 0}, {2, 0}, {2, -1}, {3, 0}, {3, -1}},
+}
+-- Wing beats (pose changes) per second
+local WING_BEATS = 8
+
+local function NewFairy(parent, color)
+    local pixel = MenuArt.ART_PIXEL
+    local size = MenuArt.BACKGROUND_SIZE
+    local middle = (FAIRY_CELLS - 1) / 2
+
+    local fairy = Instance.new("Frame")
+    fairy.Name = "Fairy"
+    fairy.BackgroundTransparency = 1
+    fairy.Size = UDim2.fromScale(FAIRY_CELLS * pixel / size.X, FAIRY_CELLS * pixel / size.Y)
+    fairy.Parent = parent
+
+    local cells = {}
+    for cellX = 0, FAIRY_CELLS - 1 do
+        for cellY = 0, FAIRY_CELLS - 1 do
+            -- Rings by distance from the core; the corners stay empty
+            local ring = math.abs(cellX - middle) + math.abs(cellY - middle)
+
+            if ring <= middle then
+                local cell = Instance.new("Frame")
+                cell.BorderSizePixel = 0
+                cell.Position = UDim2.fromScale(cellX / FAIRY_CELLS, cellY / FAIRY_CELLS)
+                cell.Size = UDim2.fromScale(1 / FAIRY_CELLS, 1 / FAIRY_CELLS)
+                -- The core is nearly white; the glow around it takes the fairy's colour
+                cell.BackgroundColor3 = ring == 0 and color:Lerp(Color3.new(1, 1, 1), 0.6) or color
+                cell.Parent = fairy
+
+                table.insert(cells, {Frame = cell, Ring = ring})
+            end
+        end
+    end
+
+    -- Wings, body and head sit above the glow
+    local function AddPart(offsetX, offsetY, partColor, transparency)
+        local part = Instance.new("Frame")
+        part.BorderSizePixel = 0
+        part.Position = UDim2.fromScale((middle + offsetX) / FAIRY_CELLS, (middle + offsetY) / FAIRY_CELLS)
+        part.Size = UDim2.fromScale(1 / FAIRY_CELLS, 1 / FAIRY_CELLS)
+        part.BackgroundColor3 = partColor
+        part.BackgroundTransparency = transparency
+        part.ZIndex = 2
+        part.Parent = fairy
+        return part
+    end
+
+    AddPart(0, 1, color, 0.1)
+
+    local wingColor = color:Lerp(Color3.new(1, 1, 1), 0.75)
+    local wings = {}
+    for pose, cellsInPose in ipairs(WING_POSES) do
+        wings[pose] = {}
+        for _, offset in ipairs(cellsInPose) do
+            local transparency = offset[1] == 3 and 0.55 or 0.2
+            for _, side in ipairs({1, -1}) do
+                local part = AddPart(offset[1] * side, offset[2], wingColor, transparency)
+                part.Visible = false
+                table.insert(wings[pose], part)
+            end
+        end
+    end
+
+    return {
+        Frame = fairy,
+        Cells = cells,
+        Wings = wings,
+        Pose = nil,
+        Beat = WING_BEATS * (0.8 + math.random() * 0.4),
+        Color = color,
+        -- Each fairy wanders its own looping path around the statue
+        SpeedX = 0.07 + math.random() * 0.08,
+        SpeedY = 0.06 + math.random() * 0.08,
+        Phases = {math.random() * math.pi * 2, math.random() * math.pi * 2, math.random() * math.pi * 2, math.random() * math.pi * 2},
+        Pulse = 1.5 + math.random() * 1.5,
+        NextSpark = 0,
+    }
+end
+
+-- Gold and white fairies drift around the statue, leaving sparkles that sink and fade behind them
+local function BindFairies(menu, art)
+    local size = MenuArt.BACKGROUND_SIZE
+    local pixel = MenuArt.ART_PIXEL
+    local center = MenuArt.FAIRY_CENTER
+    local range = MenuArt.FAIRY_RANGE
+
+    local layer = Instance.new("Frame")
+    layer.Name = "Fairies"
+    layer.BackgroundTransparency = 1
+    layer.Size = UDim2.fromScale(1, 1)
+    layer.ZIndex = 4
+    layer.Parent = art
+
+    local fairies = {}
+    for i = 1, MenuArt.FAIRY_COUNT do
+        table.insert(fairies, NewFairy(layer, i % 2 == 0 and MenuArt.FAIRY_WHITE or MenuArt.FAIRY_GOLD))
+    end
+
+    -- Sparkles are reused from a pool instead of made and destroyed
+    local sparks = {}
+    local sparkCount = math.ceil(MenuArt.FAIRY_COUNT * MenuArt.FAIRY_SPARK_LIFE / MenuArt.FAIRY_SPARK_RATE) + MenuArt.FAIRY_COUNT
+    for _ = 1, sparkCount do
+        local frame = Instance.new("Frame")
+        frame.Name = "Sparkle"
+        frame.BorderSizePixel = 0
+        frame.BackgroundTransparency = 1
+        frame.Size = UDim2.fromScale(pixel / size.X, pixel / size.Y)
+        frame.Parent = layer
+        table.insert(sparks, {Frame = frame, Age = math.huge, X = 0, Y = 0})
+    end
+    local nextSpark = 1
+
+    local function PlaceOnGrid(frame, x, y)
+        frame.Position = UDim2.fromScale(math.floor(x / pixel) * pixel / size.X, math.floor(y / pixel) * pixel / size.Y)
+    end
+
+    local function Step(dt)
+        local now = os.clock()
+
+        for _, fairy in ipairs(fairies) do
+            local phases = fairy.Phases
+            local x = center.X + range.X * (0.7 * math.sin(now * fairy.SpeedX + phases[1]) + 0.3 * math.sin(now * fairy.SpeedX * 2.3 + phases[3]))
+            local y = center.Y + range.Y * (0.7 * math.sin(now * fairy.SpeedY + phases[2]) + 0.3 * math.cos(now * fairy.SpeedY * 1.7 + phases[4]))
+            -- A little flutter on top of the long path
+            y += math.sin(now * 3 + phases[1]) * 6
+
+            PlaceOnGrid(fairy.Frame, x - 3 * pixel, y - 3 * pixel)
+
+            -- The glow breathes in and out around a steady core
+            local pulse = 0.5 + 0.5 * math.sin(now * fairy.Pulse + phases[2])
+            for _, cell in ipairs(fairy.Cells) do
+                local ring = FAIRY_RINGS[cell.Ring + 1]
+                cell.Frame.BackgroundTransparency = ring[1] + (ring[2] - ring[1]) * pulse
+            end
+
+            local pose = math.floor(now * fairy.Beat + phases[3]) % #WING_POSES + 1
+            if pose ~= fairy.Pose then
+                for index, parts in ipairs(fairy.Wings) do
+                    for _, part in ipairs(parts) do
+                        part.Visible = index == pose
+                    end
+                end
+                fairy.Pose = pose
+            end
+
+            if now >= fairy.NextSpark then
+                fairy.NextSpark = now + MenuArt.FAIRY_SPARK_RATE * (0.7 + math.random() * 0.6)
+
+                local spark = sparks[nextSpark]
+                nextSpark = nextSpark % #sparks + 1
+                spark.Age = 0
+                spark.X = x + (math.random() - 0.5) * 8
+                spark.Y = y + (math.random() - 0.5) * 8
+                spark.Frame.BackgroundColor3 = fairy.Color
+            end
+        end
+
+        for _, spark in ipairs(sparks) do
+            if spark.Age < MenuArt.FAIRY_SPARK_LIFE then
+                spark.Age += dt
+                spark.Y += 14 * dt
+
+                local life = math.clamp(spark.Age / MenuArt.FAIRY_SPARK_LIFE, 0, 1)
+                spark.Frame.BackgroundTransparency = 0.15 + 0.85 * life
+                PlaceOnGrid(spark.Frame, spark.X, spark.Y)
+            else
+                spark.Frame.BackgroundTransparency = 1
+            end
+        end
+    end
+
+    RunWhileOpen(menu, Step)
 end
 
 local init = false
@@ -230,7 +514,8 @@ function MenuController.Init(openSettings, openPatchNotes)
 
     local background = menu:WaitForChild("Background")
     BindBackground(background)
-    BindFire(menu, background.Art:WaitForChild("Fire"))
+    BindDust(menu, background.Art)
+    BindFairies(menu, background.Art)
     PlayerCard.Bind(menu:WaitForChild("Profile"))
 
     -- Options with a <Option>Screen ScreenGui open it in place of the menu; its Menu button comes back

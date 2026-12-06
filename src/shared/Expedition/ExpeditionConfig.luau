@@ -39,6 +39,11 @@ local ExpeditionConfig = {
         NO_REPEAT = {Rest = true, Elite = true},
         -- Every Act gets at least one of each
         REQUIRED = {"Rest", "Shop"},
+        -- The last layer before the Boss is all Rest Sites, and every route to the Boss passes at least this many
+        -- Rest Sites in total (that last one included)
+        MIN_RESTS_PER_ROUTE = 2,
+        -- and never more than this many
+        MAX_RESTS_PER_ROUTE = 3,
     },
 
     TypeNames = {

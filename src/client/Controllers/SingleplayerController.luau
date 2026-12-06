@@ -4,12 +4,13 @@ local Players = game:GetService("Players")
 local ExpeditionArt = require(ReplicatedStorage.Shared.Expedition.ExpeditionArt)
 local ArmoryArt = require(ReplicatedStorage.Shared.UI.ArmoryArt)
 local PracticeController = require(script.Parent.PracticeController)
+local StoryController = require(script.Parent.StoryController)
 
 local LOCKED_COLOR = Color3.fromHex("8A8290")
 local HOVER_COLOR = Color3.fromHex("F1D4AC")
 local DEFAULT_COLOR = Color3.fromHex("9C574B")
 
--- Picks Story, Expedition, Siege or Practice (a duel against the AI); Story and Siege are locked until they're designed
+-- Picks Story, Expedition, Siege or Practice (a duel against the AI); Siege is locked until it's designed
 local SingleplayerController = {}
 
 local function SetIsland(image, row, column)
@@ -57,24 +58,39 @@ function SingleplayerController.Init(openSettings)
     local root = screen:WaitForChild("Root")
     local header = root:WaitForChild("Header")
     local practiceView = root:WaitForChild("PracticeView")
+    local storyView = root:WaitForChild("StoryView")
     local cards = {root:WaitForChild("StoryCard"), root:WaitForChild("ExpeditionCard"), root:WaitForChild("PracticeCard"), root:WaitForChild("SiegeCard")}
 
-    -- Practice's Choose Difficulty panel replaces the cards on this screen
-    local function ShowPractice(isShown)
-        practiceView.Visible = isShown
-        header.Text = isShown and "Practice" or "Singleplayer"
+    -- Practice's Choose Difficulty panel and Story's chapter list each replace the cards on this screen
+    local function ShowView(view, title)
+        practiceView.Visible = view == practiceView
+        storyView.Visible = view == storyView
+        header.Text = title or "Singleplayer"
 
         for _, card in ipairs(cards) do
-            card.Visible = not isShown
+            card.Visible = view == nil
         end
     end
 
-    -- Story Mode is the old Campaign's future home; empty until it is written
+    local function ShowPractice(isShown)
+        ShowView(isShown and practiceView or nil, isShown and "Practice" or nil)
+    end
+
     local storyCard = root:WaitForChild("StoryCard")
     SetIsland(storyCard.Art.Image, 0, ExpeditionArt.IslandColumn.KingsThrone)
-    storyCard.Art.Image.ImageColor3 = LOCKED_COLOR
-    storyCard.Label.TextTransparency = 0.5
-    AddLock(storyCard.Art)
+    storyCard.Lock.Visible = false
+    BindHover(storyCard)
+
+    storyCard.Activated:Connect(function()
+        ShowView(storyView, "Campaign")
+    end)
+
+    local prologueButton = storyView.Panel:WaitForChild("PrologueButton")
+    BindHover(prologueButton)
+
+    prologueButton.Activated:Connect(function()
+        StoryController.Play("Prologue")
+    end)
 
     local expeditionCard = root:WaitForChild("ExpeditionCard")
     SetIsland(expeditionCard.Art.Image, 0, ExpeditionArt.IslandColumn.Gravehollow)
@@ -105,8 +121,8 @@ function SingleplayerController.Init(openSettings)
 
     -- Back steps out of Practice first, then to the main menu
     screen:WaitForChild("BackButton").Activated:Connect(function()
-        if practiceView.Visible then
-            ShowPractice(false)
+        if practiceView.Visible or storyView.Visible then
+            ShowView(nil)
             return
         end
 
@@ -116,7 +132,7 @@ function SingleplayerController.Init(openSettings)
 
     screen:GetPropertyChangedSignal("Enabled"):Connect(function()
         if screen.Enabled then
-            ShowPractice(false)
+            ShowView(nil)
         end
     end)
 end

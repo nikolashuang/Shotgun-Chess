@@ -12,8 +12,7 @@ local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
 local SpeedController = require(script.Parent.SpeedController)
 
 local HIT_COLOR = Color3.fromHex("C8644F")
-local TRACER_COLOR = Color3.fromHex("E9E3D6")
-local OUTLINE_COLOR = Color3.fromHex("271F29")
+local TRACER_COLOR = Color3.fromHex("FFF4C8")
 
 -- Sizes and speeds in tiles
 local PIXEL = SpriteConfig.CELL_TILES / SpriteConfig.CELL
@@ -21,7 +20,7 @@ local DOT_SPACING = 0.2
 local TICK_LENGTH = 2
 local PELLET_SPEED = 18
 local TRACER_LENGTH = 0.8
-local TRACER_THICKNESS = 2 * PIXEL
+local TRACER_THICKNESS = PIXEL
 local MUZZLE_OFFSET = 0.45
 local HIT_FLASH_TIME = 0.2
 
@@ -30,6 +29,10 @@ local PREVIEW_TRANSPARENCY = 0.8
 -- Gun pivot is a square this many tiles wide, centered on the King's hand
 local GUN_PIVOT_TILES = 2
 local GUN_HOLD = Vector2.new(0.7, 0.53)
+-- Shotguns sit closer in against the King's body than the revolver
+local SHOTGUN_HOLD = Vector2.new(0.55, 0.55)
+-- Held shotguns are drawn smaller than the sprite's pixel scale; the revolver keeps full size
+local SHOTGUN_SCALE = 0.8
 local GUN_KICK = 0.12
 local GUN_KICK_TIME = 0.15
 
@@ -72,12 +75,13 @@ local function ToBoardUDim(x, y)
     return UDim2.fromScale(x / BoardConfig.SIZE, 1 - y / BoardConfig.SIZE)
 end
 
-local function SetRect(image, rectName, parentTiles)
+local function SetRect(image, rectName, parentTiles, scale)
     local rect = SpriteConfig.Rects[rectName]
+    local pixel = PIXEL * (scale or 1)
 
     image.ImageRectOffset = Vector2.new(rect[1], rect[2])
     image.ImageRectSize = Vector2.new(rect[3], rect[4])
-    image.Size = UDim2.fromScale(rect[3] * PIXEL / parentTiles, rect[4] * PIXEL / parentTiles)
+    image.Size = UDim2.fromScale(rect[3] * pixel / parentTiles, rect[4] * pixel / parentTiles)
 end
 
 local function NewSprite(name, rectName, zIndex, parentTiles)
@@ -118,6 +122,53 @@ local function GetTileMark(tile)
     return mark
 end
 
+-- Barrel tip of each gun, in pixels inside its sprite; shots leave from here
+local MUZZLES = {
+    Pump = Vector2.new(38, 7),
+    DoubleBarrel = Vector2.new(32, 6),
+    BuckBarrel = Vector2.new(42, 5),
+    LongBarrel = Vector2.new(52, 6.5),
+    KnifeShotty = Vector2.new(32, 5),
+    Revolver = Vector2.new(18, 3.5),
+}
+local spriteMuzzles = {}
+for name, sprite in pairs(SpriteConfig.Guns) do
+    spriteMuzzles[sprite] = MUZZLES[name]
+end
+
+local function GetGunScale(sprite)
+    return sprite == SpriteConfig.Guns.Revolver and 1 or SHOTGUN_SCALE
+end
+
+local function GetGunHold(sprite)
+    return sprite == SpriteConfig.Guns.Revolver and GUN_HOLD or SHOTGUN_HOLD
+end
+
+-- Board position of a held gun's barrel tip, for a King on originX, originY aiming at angle
+local function GetMuzzlePosition(sprite, originX, originY, angle)
+    local muzzle = spriteMuzzles[sprite]
+    if not muzzle then return nil end
+
+    local flipped = math.cos(angle) < 0
+    local rect = SpriteConfig.Rects[flipped and sprite.FlippedRect or sprite.Rect]
+    local grip = sprite.Grip
+    local hold = GetGunHold(sprite)
+    local pixel = PIXEL * GetGunScale(sprite)
+
+    -- Sprite pixels run down; the board runs up, and the flipped sprite is mirrored top to bottom
+    local alongX = (muzzle.X - grip.X) * pixel
+    local alongY = (grip.Y - muzzle.Y) * pixel
+    if flipped then
+        alongY = -alongY
+    end
+
+    local handX = originX - 0.5 + (flipped and 1 - hold.X or hold.X)
+    local handY = originY + 0.5 - hold.Y
+    local cos, sin = math.cos(angle), math.sin(angle)
+
+    return handX + alongX * cos - alongY * sin, handY + alongX * sin + alongY * cos
+end
+
 local function PoseGun(pivot, image, sprite, angle)
     -- Use the flipped sprite when aiming left so the gun is never upside down
     local flipped = math.cos(angle) < 0
@@ -126,10 +177,11 @@ local function PoseGun(pivot, image, sprite, angle)
     local grip = sprite.Grip
     local gripY = flipped and rect[4] - grip.Y or grip.Y
 
-    SetRect(image, rectName, GUN_PIVOT_TILES)
+    SetRect(image, rectName, GUN_PIVOT_TILES, GetGunScale(sprite))
     image.AnchorPoint = Vector2.new(grip.X / rect[3], gripY / rect[4])
 
-    pivot.Position = UDim2.fromScale(flipped and 1 - GUN_HOLD.X or GUN_HOLD.X, GUN_HOLD.Y)
+    local hold = GetGunHold(sprite)
+    pivot.Position = UDim2.fromScale(flipped and 1 - hold.X or hold.X, hold.Y)
     pivot.Rotation = -math.deg(angle)
 end
 
@@ -423,6 +475,7 @@ local function NewGun(rig, sprite)
     pivot.Parent = rig
 
     local image = NewSprite("Shotgun", sprite.Rect, 4, GUN_PIVOT_TILES)
+    SetRect(image, sprite.Rect, GUN_PIVOT_TILES, GetGunScale(sprite))
     image.Position = UDim2.fromScale(0.5, 0.5)
     image.Parent = pivot
 
@@ -489,24 +542,11 @@ local function NewTracer()
     tracer.Interactable = false
     tracer.Visible = false
 
-    local stroke = Instance.new("UIStroke")
-    stroke.Color = OUTLINE_COLOR
-    stroke.Thickness = 1
-    stroke.Parent = tracer
-
     return tracer
 end
 
--- Seconds until the shot reaches a point this far from the king
-function ShotgunController.GetTravelTime(distance)
-    return math.max(distance - MUZZLE_OFFSET, 0) / (PELLET_SPEED * SpeedController.Speed)
-end
-
--- Points an enemy King's gun at the middle of its pellets and kicks it back
-local function FireEnemyGun(rig, originX, originY, pellets)
-    local gun = enemyGuns[rig]
-    if not gun or #pellets == 0 then return end
-
+-- Angle from the King to the middle of the pellets, which is where the gun points as it fires
+local function GetShotAngle(originX, originY, pellets)
     local sumX, sumY = 0, 0
 
     for _, target in ipairs(pellets) do
@@ -514,35 +554,61 @@ local function FireEnemyGun(rig, originX, originY, pellets)
         sumY += target.Y
     end
 
-    local angle = math.atan2(sumY / #pellets - originY, sumX / #pellets - originX)
+    return math.atan2(sumY / #pellets - originY, sumX / #pellets - originX)
+end
+
+-- Points an enemy King's gun at the pellets and kicks it back; returns the barrel tip
+local function FireEnemyGun(rig, originX, originY, pellets)
+    local gun = enemyGuns[rig]
+    if not gun then return nil end
+
+    local angle = GetShotAngle(originX, originY, pellets)
     PoseGun(gun.Pivot, gun.Image, gun.Sprite, angle)
     KickImage(gun.Image)
+
+    return GetMuzzlePosition(gun.Sprite, originX, originY, angle)
 end
 
 -- originColumn and originRow fire from another tile (enemy Kings, whose rig is shooterRig); otherwise the shot comes from the player's king
 function ShotgunController.PlayShot(pellets, hitTiles, onTileReached, originColumn, originRow, shooterRig)
     local column, row = originColumn, originRow
+    local isOwnShot = not column
 
-    if not column then
+    if isOwnShot then
         column, row = getKingPosition()
         if not column then return end
-
-        KickGun()
     end
 
     local originX, originY = ShotgunRules.GetKingOrigin(column, row)
+    local muzzleX, muzzleY = nil, nil
 
-    if shooterRig then
-        FireEnemyGun(shooterRig, originX, originY, pellets)
+    if #pellets > 0 then
+        if isOwnShot then
+            -- The gun swings onto the shot as it fires, so the blast leaves its barrel
+            local angle = GetShotAngle(originX, originY, pellets)
+            if gunImage then
+                AimGun(angle)
+                muzzleX, muzzleY = GetMuzzlePosition(gunSprite, originX, originY, angle)
+            end
+        elseif shooterRig then
+            muzzleX, muzzleY = FireEnemyGun(shooterRig, originX, originY, pellets)
+        end
     end
+    if isOwnShot then
+        KickGun()
+    end
+
+    -- Shooters without a held gun (sniper Bishops) fire from a little in front of themselves
+    local startOffset = muzzleX and 0 or MUZZLE_OFFSET
+    local startX, startY = muzzleX or originX, muzzleY or originY
     local tracers = {}
 
     for _, target in ipairs(pellets) do
-        local deltaX = target.X - originX
-        local deltaY = target.Y - originY
+        local deltaX = target.X - startX
+        local deltaY = target.Y - startY
         local length = math.sqrt(deltaX * deltaX + deltaY * deltaY)
 
-        if length > MUZZLE_OFFSET then
+        if length > startOffset then
             local tracer = NewTracer()
             tracer.Rotation = -math.deg(math.atan2(deltaY, deltaX))
             tracer.Parent = board
@@ -561,12 +627,12 @@ function ShotgunController.PlayShot(pellets, hitTiles, onTileReached, originColu
     local connection = nil
 
     connection = RunService.RenderStepped:Connect(function()
-        local travelled = MUZZLE_OFFSET + (time() - startTime) * PELLET_SPEED * SpeedController.Speed
+        local travelled = startOffset + (time() - startTime) * PELLET_SPEED * SpeedController.Speed
         local isFlying = false
 
         for _, tracer in pairs(tracers) do
             local head = math.min(travelled, tracer.Length)
-            local tail = math.clamp(travelled - TRACER_LENGTH, MUZZLE_OFFSET, tracer.Length)
+            local tail = math.clamp(travelled - TRACER_LENGTH, startOffset, tracer.Length)
 
             if tail >= tracer.Length then
                 tracer.Frame.Visible = false
@@ -574,7 +640,7 @@ function ShotgunController.PlayShot(pellets, hitTiles, onTileReached, originColu
                 isFlying = true
 
                 local middle = (head + tail) / 2
-                tracer.Frame.Position = ToBoardUDim(originX + tracer.DirectionX * middle, originY + tracer.DirectionY * middle)
+                tracer.Frame.Position = ToBoardUDim(startX + tracer.DirectionX * middle, startY + tracer.DirectionY * middle)
                 tracer.Frame.Size = UDim2.fromScale((head - tail) / BoardConfig.SIZE, TRACER_THICKNESS / BoardConfig.SIZE)
                 tracer.Frame.Visible = true
             end
@@ -591,9 +657,9 @@ function ShotgunController.PlayShot(pellets, hitTiles, onTileReached, originColu
 
     -- Each tile flashes as the shot reaches it
     for _, target in pairs(hitTiles) do
-        local distance = math.sqrt((target.Column - 0.5 - originX) ^ 2 + (target.Row - 0.5 - originY) ^ 2)
+        local distance = math.sqrt((target.Column - 0.5 - startX) ^ 2 + (target.Row - 0.5 - startY) ^ 2)
 
-        task.delay(ShotgunController.GetTravelTime(distance), function()
+        task.delay(math.max(distance - startOffset, 0) / (PELLET_SPEED * SpeedController.Speed), function()
             FlashTile(target.Column, target.Row)
 
             if onTileReached then
