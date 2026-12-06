@@ -1,10 +1,27 @@
 -- Game version shown in the corner of every screen, and the patch notes on the main menu
 -- Bump the last number for each release (a day can have several), and the middle one (resetting the last) only for a huge update
 local PatchNotes = {
-    VERSION = "0.7.9",
+    VERSION = "0.7.10",
 
     -- Newest first
     Releases = {
+        {
+            Version = "0.7.10",
+            Date = "Dec 6",
+            Title = "New Main Menu and Sound Effects",
+            Notes = {
+                "New main menu art: a cloaked King statue under a red beam of light, in the same pixel style as the rest of the game.",
+                "Dust and small bits of stone drift through the beam of light, and gold and white fairies with flapping wings flutter around the statue, leaving sparkles behind them.",
+                "The main menu has music. It plays on the menu, Singleplayer, Multiplayer, Armory and Shop screens, fades out when a battle or Expedition starts and picks up where it left off when you come back. The Music slider in Settings controls it.",
+                "New sound effects: every shotgun blast (yours and enemy Kings') has a punchy 8-bit shot, and pieces make a chess clack when they move and when they're summoned. The Sound slider in Settings controls them.",
+                "Reloading pumps the shotgun once for every missing shell, and the shells on the HUD load in one by one with each pump instead of appearing all at once.",
+                "Shooting in the middle of a reload pauses the pumps, fires, then finishes loading the rest.",
+                "Moving your King now shows which tiles an enemy could attack next turn: those move tiles turn red. Elite Expeditions don't show them.",
+                "Expedition: your King keeps the shotgun and class he started the run with. Changing your loadout in the Armory mid-run no longer changes them. Runs started before this update keep whatever was equipped at their next fight.",
+                "Expedition: the row right before the boss is now all Rest Sites, so every path gets one before the boss fight.",
+                "Expedition: every path through an Act passes 2 Rest Sites, one around the middle and one before the boss, and sometimes a 3rd, but never more. Two Rest Sites are never back to back.",
+            },
+        },
         {
             Version = "0.7.9",
             Date = "Dec 2",
