@@ -251,11 +251,13 @@ function ActionPanelController.SetUsedActions(usedActions)
     end
 end
 
+-- nil hides the badge (touch players)
 function ActionPanelController.SetKeyLabel(action, text)
     local button = buttonsByAction[action]
     if not button then return end
 
-    button.KeybindBadge.Text = text
+    button.KeybindBadge.Visible = text ~= nil
+    button.KeybindBadge.Text = text or ""
 end
 
 return ActionPanelController

@@ -10,6 +10,7 @@ local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
 local SpeedController = require(script.Parent.SpeedController)
+local TouchInput = require(script.Parent.Parent.UI.TouchInput)
 
 local HIT_COLOR = Color3.fromHex("C8644F")
 local TRACER_COLOR = Color3.fromHex("FFF4C8")
@@ -25,6 +26,13 @@ local MUZZLE_OFFSET = 0.45
 local HIT_FLASH_TIME = 0.2
 
 local PREVIEW_TRANSPARENCY = 0.8
+
+-- Touch aiming: pixels a finger can wander and still count as a tap, and how far ahead a fresh aim starts
+local TAP_DISTANCE = 12
+local DEFAULT_TOUCH_AIM = 3
+-- Double Tap to Fire (a mobile setting): the second tap has to land this soon and this close to the first
+local DOUBLE_TAP_TIME = 0.35
+local DOUBLE_TAP_DISTANCE = 40
 
 -- Gun pivot is a square this many tiles wide, centered on the King's hand
 local GUN_PIVOT_TILES = 2
@@ -64,12 +72,27 @@ local mode = "Normal"
 -- Set while aiming a straight-line ability instead of the shotgun
 local lineRange = nil
 
+-- On touch the finger's board position stands in for the mouse
+local touchAimX, touchAimY = nil, nil
+local touchInput = nil
+local touchStart = nil
+local touchColumn, touchRow = nil, nil
+local hasLeftKing = false
+-- With Double Tap to Fire on, lifting a finger only aims; the last lone tap, to pair with a second one
+local isDoubleTapFire = false
+local lastTapTime = 0
+local lastTapPosition = nil
+
 local ShotgunController = {}
 
 ShotgunController.OnModeChanged = nil
 -- Called with the shotgun's hit tiles and shot type whenever its preview changes; nil once it's cleared
 -- Ability aims (Fan the Hammer, bolas) don't report
 ShotgunController.OnPreviewChanged = nil
+-- Touch aiming callbacks: the finger moved onto a tile, let go after a drag (fire), or came back onto the King (cancel)
+ShotgunController.OnTouchMoved = nil
+ShotgunController.OnTouchReleased = nil
+ShotgunController.OnTouchCancelled = nil
 
 local function ToBoardUDim(x, y)
     return UDim2.fromScale(x / BoardConfig.SIZE, 1 - y / BoardConfig.SIZE)
@@ -244,7 +267,18 @@ local function UpdatePreviewTiles(previewKey, getHitTiles, shotType)
     end
 end
 
+-- Touch positions come in as Vector3s
+local function ScreenToBoard(position)
+    local relative = (Vector2.new(position.X, position.Y) - board.AbsolutePosition) / board.AbsoluteSize
+
+    return relative.X * BoardConfig.SIZE, (1 - relative.Y) * BoardConfig.SIZE
+end
+
 function ShotgunController.GetMouseBoardPosition()
+    if touchAimX then
+        return touchAimX, touchAimY
+    end
+
     local inset = GuiService:GetGuiInset()
     local mouse = UserInputService:GetMouseLocation() - inset
     local relative = (mouse - board.AbsolutePosition) / board.AbsoluteSize
@@ -454,14 +488,124 @@ function ShotgunController.SetLineAim(range)
     ClearPreviewTiles()
 end
 
+local function EndTouchAim()
+    touchInput = nil
+    touchStart = nil
+end
+
 function ShotgunController.SetActive(enabled)
+    local wasActive = active
     active = enabled and weapon ~= nil
 
     if not active then
         HideDots(1)
         ClearPreviewTiles()
         SetMode("Normal")
+        EndTouchAim()
+        touchAimX, touchAimY = nil, nil
+        return
     end
+
+    -- Phones start the aim a few tiles ahead of the King until the player drags it
+    if not wasActive and TouchInput.IsTouchDevice() then
+        local column, row = getKingPosition()
+
+        if column then
+            local originX, originY = ShotgunRules.GetKingOrigin(column, row)
+            touchAimX, touchAimY = originX, math.min(originY + DEFAULT_TOUCH_AIM, BoardConfig.SIZE - 0.5)
+        end
+    end
+end
+
+function ShotgunController.IsActive()
+    return active
+end
+
+local function MoveTouchAim(position)
+    touchAimX, touchAimY = ScreenToBoard(position)
+    touchColumn = math.clamp(math.floor(touchAimX) + 1, 1, BoardConfig.SIZE)
+    touchRow = math.clamp(math.floor(touchAimY) + 1, 1, BoardConfig.SIZE)
+
+    local kingColumn, kingRow = getKingPosition()
+    local isOnKing = touchColumn == kingColumn and touchRow == kingRow
+
+    -- Dragging back onto the King puts the gun away
+    if isOnKing and hasLeftKing then
+        EndTouchAim()
+        if ShotgunController.OnTouchCancelled then
+            ShotgunController.OnTouchCancelled()
+        end
+        return
+    end
+
+    if not isOnKing then
+        hasLeftKing = true
+    end
+
+    if ShotgunController.OnTouchMoved then
+        ShotgunController.OnTouchMoved(touchColumn, touchRow)
+    end
+end
+
+local function IsOverBoard(position)
+    local relative = (Vector2.new(position.X, position.Y) - board.AbsolutePosition) / board.AbsoluteSize
+
+    return relative.X >= 0 and relative.X <= 1 and relative.Y >= 0 and relative.Y <= 1
+end
+
+-- A finger landing on the board while aiming; dragging aims, letting go after a drag fires
+-- Tracked only through UserInputService: a tile's own touch event hands over a different InputObject
+local function BeginTouchAim(input)
+    if not active or touchInput then return end
+    if not IsOverBoard(input.Position) then return end
+
+    touchInput = input
+    touchStart = input.Position
+    hasLeftKing = false
+    MoveTouchAim(input.Position)
+end
+
+-- With Double Tap to Fire off, any tap or drag fires where the finger lifts
+-- With it on, lifting only aims, and two quick taps on the same spot fire there
+local function IsFireRelease(input)
+    if not isDoubleTapFire then return true end
+
+    local position = Vector2.new(input.Position.X, input.Position.Y)
+    local isTap = (input.Position - touchStart).Magnitude <= TAP_DISTANCE
+    local isSecondTap = isTap and lastTapPosition
+        and time() - lastTapTime <= DOUBLE_TAP_TIME
+        and (position - lastTapPosition).Magnitude <= DOUBLE_TAP_DISTANCE
+
+    if isSecondTap then
+        lastTapPosition = nil
+        return true
+    end
+
+    lastTapTime = time()
+    lastTapPosition = isTap and position or nil
+    return false
+end
+
+local function ReleaseTouchAim(input)
+    local kingColumn, kingRow = getKingPosition()
+    local isOnKing = touchColumn == kingColumn and touchRow == kingRow
+    local isFire = not isOnKing and IsFireRelease(input)
+
+    EndTouchAim()
+
+    if isOnKing then
+        lastTapPosition = nil
+        if ShotgunController.OnTouchCancelled then
+            ShotgunController.OnTouchCancelled()
+        end
+    elseif isFire and ShotgunController.OnTouchReleased then
+        ShotgunController.OnTouchReleased(touchColumn, touchRow)
+    end
+end
+
+function ShotgunController.SetDoubleTapFire(isEnabled)
+    isDoubleTapFire = isEnabled
+    lastTapPosition = nil
 end
 
 local function NewGun(rig, sprite)
@@ -690,6 +834,28 @@ function ShotgunController.Init(boardFrame, kingPositionGetter, blockingTileChec
         if input.UserInputType ~= Enum.UserInputType.MouseButton2 then return end
 
         ShotgunController.ToggleMode()
+    end)
+
+    UserInputService.TouchStarted:Connect(BeginTouchAim)
+
+    UserInputService.TouchMoved:Connect(function(input)
+        if input ~= touchInput then return end
+
+        MoveTouchAim(input.Position)
+    end)
+
+    UserInputService.TouchEnded:Connect(function(input)
+        if input ~= touchInput then return end
+
+        ReleaseTouchAim(input)
+    end)
+
+    -- Touchscreen laptops: moving the mouse hands the aim back to it
+    UserInputService.InputChanged:Connect(function(input)
+        if touchInput or not UserInputService.MouseEnabled then return end
+        if input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+
+        touchAimX, touchAimY = nil, nil
     end)
 end
 

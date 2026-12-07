@@ -8,6 +8,8 @@ local SettingsConfig = require(ReplicatedStorage.Shared.Player.SettingsConfig)
 local CrtController = require(script.Parent.CrtController)
 local SpeedController = require(script.Parent.SpeedController)
 local ProfileController = require(script.Parent.ProfileController)
+local TouchInput = require(script.Parent.Parent.UI.TouchInput)
+local ShotgunController = require(script.Parent.ShotgunController)
 
 local ProfileRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("ProfileRemote")
 
@@ -196,6 +198,37 @@ local function BindCrt()
 end
 
 -- Arrows step through the speed options and wrap around
+-- Mobile only, so the row only shows for touch players; both arrows flip it
+local doubleTapValue = nil
+
+local function SetDoubleTapFire(isEnabled)
+    ShotgunController.SetDoubleTapFire(isEnabled)
+    doubleTapValue.Text = isEnabled and "On" or "Off"
+end
+
+local function BindDoubleTapFire()
+    local row = gameplayPage:WaitForChild("DoubleTapFire")
+    doubleTapValue = row:WaitForChild("Value")
+
+    local function Toggle()
+        local isEnabled = doubleTapValue.Text ~= "On"
+
+        SetDoubleTapFire(isEnabled)
+        ProfileRemote:FireServer("SetSetting", "DoubleTapFire", isEnabled)
+    end
+
+    row:WaitForChild("Previous").Activated:Connect(Toggle)
+    row:WaitForChild("Next").Activated:Connect(Toggle)
+
+    local function UpdateRow()
+        row.Visible = TouchInput.IsTouchDevice()
+    end
+
+    UpdateRow()
+    TouchInput.Changed:Connect(UpdateRow)
+    SetDoubleTapFire(SettingsConfig.DEFAULTS.DoubleTapFire)
+end
+
 local function BindSpeed()
     local row = gameplayPage:WaitForChild("Speed")
     local value = row:WaitForChild("Value")
@@ -250,6 +283,7 @@ function SettingsController.Init(inputController)
     BindSliders()
     BindCrt()
     BindSpeed()
+    BindDoubleTapFire()
 
     for _, page in ipairs({settingsPage, gameplayPage, keybindsPage}) do
         page:WaitForChild("CloseButton").Activated:Connect(SettingsController.Close)
@@ -264,6 +298,19 @@ function SettingsController.Init(inputController)
             ShowPage(page)
         end)
     end
+
+    -- Touch players have no keys to bind, so the Keybinds tab only shows with a mouse and keyboard
+    local function UpdateKeybindsTab()
+        local isTouch = TouchInput.IsTouchDevice()
+        tabs.Keybinds.Visible = not isTouch
+
+        if isTouch and keybindsPage.Visible then
+            ShowPage(settingsPage)
+        end
+    end
+
+    UpdateKeybindsTab()
+    TouchInput.Changed:Connect(UpdateKeybindsTab)
 
     input.OnBindingsChanged = Refresh
     Refresh()
@@ -280,6 +327,10 @@ function SettingsController.Init(inputController)
 
         if saved.CRT ~= nil and saved.CRT ~= CrtController.isEnabled then
             CrtController.SetEnabled(saved.CRT)
+        end
+
+        if typeof(saved.DoubleTapFire) == "boolean" then
+            SetDoubleTapFire(saved.DoubleTapFire)
         end
 
         if saved.Speed and saved.Speed ~= SpeedController.Mode then

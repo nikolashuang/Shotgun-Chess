@@ -7,6 +7,8 @@ local SettingsConfig = {
         Music = 1,
         -- Animation speed in matches; enemy thinking time is never sped up
         Speed = "Normal",
+        -- Mobile only: lifting a finger just aims the shotgun, and a double tap fires
+        DoubleTapFire = false,
     },
 
     -- Text settings only accept these values, in the order the arrows cycle through them

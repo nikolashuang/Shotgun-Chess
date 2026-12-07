@@ -10,6 +10,7 @@ local DuelResult = require(script.Parent.Parent.UI.DuelResult)
 local SingleplayerController = require(script.Parent.SingleplayerController)
 local PartyController = require(script.Parent.PartyController)
 local ScreenPages = require(script.Parent.Parent.UI.ScreenPages)
+local TouchInput = require(script.Parent.Parent.UI.TouchInput)
 
 local DuelRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("DuelRemote")
 local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BoardRemote")
@@ -135,7 +136,7 @@ end
 
 local function UpdateQueue()
     queueCard.Label.Text = isQueued and "Searching..." or "Global Queue"
-    queueStatus.Text = queueNote or (isQueued and "Click again to cancel" or "")
+    queueStatus.Text = queueNote or (isQueued and (TouchInput.IsTouchDevice() and "Tap" or "Click") .. " again to cancel" or "")
 end
 
 local function SetQueueNote(text)

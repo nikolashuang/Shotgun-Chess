@@ -1,9 +1,9 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
 
 local AdvisorConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Sprites"):WaitForChild("AdvisorConfig"))
+local TouchInput = require(script.Parent.TouchInput)
 
 local FONT = Font.new("rbxasset://fonts/families/Fondamento.json")
 local NAME_FONT = Font.new("rbxasset://fonts/families/Fondamento.json", Enum.FontWeight.Bold)
@@ -166,7 +166,7 @@ function AdvisorDialogueClass.new(displayOrder)
         Size = UDim2.fromScale(0.3, 0.16),
         BackgroundTransparency = 1,
         FontFace = FONT,
-        Text = UserInputService.TouchEnabled and not UserInputService.MouseEnabled and "Tap to proceed" or "Click to proceed",
+        Text = TouchInput.IsTouchDevice() and "Tap to proceed" or "Click to proceed",
         TextColor3 = NAME_COLOR,
         TextScaled = true,
         TextXAlignment = Enum.TextXAlignment.Right,

@@ -2,7 +2,6 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
 
 local BoardRules = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Board"):WaitForChild("BoardRules"))
 local TutorialConfig = require(ReplicatedStorage.Shared:WaitForChild("Tutorial"):WaitForChild("TutorialConfig"))
@@ -12,8 +11,10 @@ local ActionPanelController = require(script.Parent.ActionPanelController)
 local SummonPanelController = require(script.Parent.SummonPanelController)
 local ScreenPages = require(script.Parent.Parent.UI.ScreenPages)
 local AdvisorDialogueClass = require(script.Parent.Parent.UI.AdvisorDialogueClass)
+local TouchInput = require(script.Parent.Parent.UI.TouchInput)
 
 local TutorialRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("TutorialRemote")
+local ProfileRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("ProfileRemote")
 
 local FONT = Font.new("rbxasset://fonts/families/Fondamento.json", Enum.FontWeight.Bold)
 local DARK_COLOR = Color3.fromHex("332A35")
@@ -207,7 +208,7 @@ local function ShowLesson(step, data, stage)
     local label = stage.Label
     local labelTarget = label and (GetTiles(data, label) or {FindTarget(label)})[1]
     if labelTarget then
-        local isTouch = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+        local isTouch = TouchInput.IsTouchDevice()
 
         local frame = Create("TextLabel", {
             Name = "ClickHere",
@@ -241,11 +242,21 @@ end
 
 -- The stage the player's input has reached (the latest one whose When holds), or the first; the first can be moved
 -- on by the line he's saying. Returns the stage and a key that changes whenever it does
+-- Touch players can get their own lines for a step (Shooting explains drag to aim), with their own prompt line
+local function GetLines(step)
+    return TouchInput.IsTouchDevice() and step.TouchLines or step.Lines
+end
+
+local function GetPromptLine(step)
+    return TouchInput.IsTouchDevice() and step.TouchLines and step.TouchPromptLine or step.PromptLine
+end
+
 local function GetStage(step)
     local stages = step.Stages or {}
+    local promptLine = GetPromptLine(step)
 
     -- No action is pointed at until he says which box or key to press; only what he's talking about lights up
-    if step.PromptLine and (lesson.Line or 0) < step.PromptLine then
+    if promptLine and (lesson.Line or 0) < promptLine then
         local outline = lesson.Line and step.LineHighlights and step.LineHighlights[lesson.Line]
         if outline then
             return {Outline = outline}, "Line" .. lesson.Line
@@ -566,11 +577,25 @@ local function LandKing()
     isIntroDone = true
 end
 
+-- Touch players aim by dragging, have no keys, and tap rather than click
+local TOUCH_WORDING = {
+    {" or press {key:%a+}", ""},
+    {"Click", "Tap"},
+    {"click", "tap"},
+}
+
 -- {key:Action} becomes the key the player has that action bound to
 local function FillKeys(lines)
     local filled = {}
+    local isTouch = TouchInput.IsTouchDevice()
 
     for index, line in ipairs(lines) do
+        if isTouch then
+            for _, swap in ipairs(TOUCH_WORDING) do
+                line = line:gsub(swap[1], swap[2])
+            end
+        end
+
         filled[index] = line:gsub("{key:(%a+)}", function(action)
             local keyCode = InputController.GetBinding(action)
             return keyCode and InputController.GetKeyLabel(keyCode) or action
@@ -602,7 +627,7 @@ local function ShowStep(name, data)
         end
     end
 
-    advisor:Say(FillKeys(step.Lines), #step.Allowed > 0, OnLine)
+    advisor:Say(FillKeys(GetLines(step)), #step.Allowed > 0, OnLine)
 
     if not isRunning or token ~= stepToken then return end
 
@@ -813,6 +838,39 @@ function TutorialController.Play()
     end)
 end
 
+-- A player who learned on PC is offered the tutorial the first time they play on a phone or tablet
+-- Asked once: a first-time player taking the tutorial on mobile counts too
+local function OfferMobileTutorial(isTutorial)
+    if not hasProfile or ProfileController.Data.MobileSeen ~= false then return end
+    if not TouchInput.IsPhoneOrTablet() then return end
+
+    ProfileController.Data.MobileSeen = true
+    ProfileRemote:FireServer("SetMobileSeen")
+
+    if isTutorial then return end
+
+    local panel = playerGui:WaitForChild("MainMenu"):WaitForChild("Root"):WaitForChild("MobileTutorialPanel")
+    panel.Visible = true
+
+    local confirm, cancel = nil, nil
+    local function Answer(takeTutorial)
+        confirm:Disconnect()
+        cancel:Disconnect()
+        panel.Visible = false
+
+        if takeTutorial then
+            TutorialController.Play()
+        end
+    end
+
+    confirm = panel:WaitForChild("ConfirmButton").Activated:Connect(function()
+        Answer(true)
+    end)
+    cancel = panel:WaitForChild("CancelButton").Activated:Connect(function()
+        Answer(false)
+    end)
+end
+
 -- Every session opens with the logo and curtains; behind the shut curtains a first-time player gets the tutorial
 -- board, everyone else the main menu they part on
 local function PlaySessionOpening()
@@ -834,6 +892,8 @@ local function PlaySessionOpening()
     if isTutorial and isRunning then
         LandKing()
     end
+
+    OfferMobileTutorial(isTutorial)
 end
 
 local init = false

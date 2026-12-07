@@ -849,22 +849,39 @@ local function SetHoveredRig(rig)
     end
 end
 
+local function HoverTile(tile)
+    local column = tile:GetAttribute("Column")
+    local row = tile:GetAttribute("Row")
+
+    hoveredTile = tile
+    SetHoveredRig(GetRigAt(column, row))
+    BoardEffectsController.SetHoveredTile(column, row)
+    UpdateArrows()
+
+    if AbilityController.WantsHoverRefresh(actionPanel.SelectedAction) or SandboxController.Tool then
+        BoardController.RefreshPreview()
+    else
+        UpdateHoverOutline()
+    end
+end
+
+-- Touch has no hover, so a tap hovers the tile first; while aiming, the finger drags the shot instead
+local function OnTileTouched(tile)
+    HoverTile(tile)
+
+    -- ShotgunController picks the finger up itself to drag the aim
+    if ShotgunController.IsActive() then return end
+
+    OnTileClicked(tile:GetAttribute("Column"), tile:GetAttribute("Row"))
+end
+
 local function BindTile(tile)
     local column = tile:GetAttribute("Column")
     local row = tile:GetAttribute("Row")
     if not column or not row then return end
 
     tile.MouseEnter:Connect(function()
-        hoveredTile = tile
-        SetHoveredRig(GetRigAt(column, row))
-        BoardEffectsController.SetHoveredTile(column, row)
-        UpdateArrows()
-
-        if AbilityController.WantsHoverRefresh(actionPanel.SelectedAction) or SandboxController.Tool then
-            BoardController.RefreshPreview()
-        else
-            UpdateHoverOutline()
-        end
+        HoverTile(tile)
     end)
 
     tile.MouseLeave:Connect(function()
@@ -882,6 +899,10 @@ local function BindTile(tile)
     end)
 
     tile.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch then
+            OnTileTouched(tile)
+            return
+        end
         if input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
 
         OnTileClicked(column, row)
@@ -1173,6 +1194,16 @@ function BoardController.Init(actionPanelController)
     PieceController.Init(board)
     ShotgunController.Init(board, GetKingTile, IsEnemyTile)
     ShotgunController.OnPreviewChanged = OnShotPreviewChanged
+    ShotgunController.OnTouchMoved = function(column, row)
+        local tile = GetTile(column, row)
+        if tile and tile ~= hoveredTile then
+            HoverTile(tile)
+        end
+    end
+    ShotgunController.OnTouchReleased = OnTileClicked
+    ShotgunController.OnTouchCancelled = function()
+        actionPanel.ClearSelection()
+    end
     BoardEffectsController.Init(board, GetKingTile)
     HonoredEffectsController.Init(board)
     BoardGridController.Init(board, BindTile)

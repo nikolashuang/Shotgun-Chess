@@ -72,6 +72,8 @@ local function NewData()
         IndexKills = {},
         -- The version of the tutorial last finished or skipped; anything below TutorialConfig.VERSION plays it again
         TutorialVersion = 0,
+        -- Played on a phone or tablet before; the first mobile visit offers the tutorial again with touch controls
+        MobileSeen = false,
     }
 end
 
@@ -219,6 +221,7 @@ function ProfileService.Sync(player)
         Skins = data.Skins,
         IndexKills = data.IndexKills,
         TutorialDone = data.TutorialVersion >= TutorialConfig.VERSION,
+        MobileSeen = data.MobileSeen,
     })
 end
 
@@ -459,6 +462,11 @@ function ProfileService.Init()
             if not keybinds then return end
 
             profile.Data.Keybinds = keybinds
+        elseif action == "SetMobileSeen" then
+            local profile = Profiles[player]
+            if not profile then return end
+
+            profile.Data.MobileSeen = true
         end
     end)
 

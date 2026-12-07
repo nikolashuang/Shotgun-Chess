@@ -5,6 +5,7 @@ local ExpeditionArt = require(ReplicatedStorage.Shared.Expedition.ExpeditionArt)
 local ArtifactTooltip = require(script.Parent.Parent.Parent.UI.ArtifactTooltip)
 local ExpeditionRun = require(script.Parent.ExpeditionRun)
 local ExpeditionUI = require(script.Parent.ExpeditionUI)
+local TouchInput = require(script.Parent.Parent.Parent.UI.TouchInput)
 
 local ExpeditionRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("ExpeditionRemote")
 
@@ -60,7 +61,7 @@ function ResultScreen.GetRewardLines(summary)
         table.insert(lines, "Waiting for the rest of the party.")
 
         if summary.Type == "Shop" then
-            table.insert(lines, "Click the Shop on the map to go back in.")
+            table.insert(lines, (TouchInput.IsTouchDevice() and "Tap" or "Click") .. " the Shop on the map to go back in.")
         end
     end
 

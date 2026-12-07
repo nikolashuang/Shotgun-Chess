@@ -2,6 +2,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local KeybindConfig = require(ReplicatedStorage.Shared.Player.KeybindConfig)
+local TouchInput = require(script.Parent.Parent.UI.TouchInput)
 
 local actionPanel = nil
 local turnController = nil
@@ -20,9 +21,12 @@ function InputController.GetBinding(action)
     return bindings[action]
 end
 
+-- Touch players have no keys, so their buttons show no key labels
 local function RefreshLabels()
+    local isTouch = TouchInput.IsTouchDevice()
+
     for action, keyCode in pairs(bindings) do
-        local label = InputController.GetKeyLabel(keyCode)
+        local label = not isTouch and InputController.GetKeyLabel(keyCode) or nil
 
         if action == "EndTurn" then
             turnController.SetKeyLabel(label)
@@ -130,6 +134,7 @@ function InputController.Init(actionPanelController, turnControllerModule)
     turnController = turnControllerModule
 
     InputController.ResetBindings()
+    TouchInput.Changed:Connect(RefreshLabels)
 
     UserInputService.InputBegan:Connect(function(input, processed)
         if input.UserInputType ~= Enum.UserInputType.Keyboard then return end

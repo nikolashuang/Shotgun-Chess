@@ -17,6 +17,7 @@ local TreasureHunt = require(script.Parent.Expedition.TreasureHunt)
 local MysteryPanel = require(script.Parent.Expedition.MysteryPanel)
 local ResultScreen = require(script.Parent.Expedition.ResultScreen)
 local ExpeditionDev = require(script.Parent.Expedition.ExpeditionDev)
+local TouchInput = require(script.Parent.Parent.UI.TouchInput)
 
 local ExpeditionRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("ExpeditionRemote")
 
@@ -375,14 +376,21 @@ local function SelectNode(nodeId)
         rewards.Exp.Amount.Text = tostring(exp)
     end
     -- Clicking the node itself goes in (or votes for it), so the play card only says what a click does
+    -- Touch players tap to inspect and press Confront to go, so a stray tap never starts an encounter
     isSelectedPlayable = (state == "Available" or state == "Current") and not run.PendingArtifact and not ExpeditionRun.Preview
-    playButton.Visible = false
+    local isTouch = TouchInput.IsTouchDevice()
+    playButton.Visible = isSelectedPlayable and isTouch
 
     if isSelectedPlayable then
         local action = ExpeditionRules.IsBattle(node.Type) and "fight" or state == "Current" and "return" or "enter"
         local isVote = ExpeditionRun.IsParty() and state ~= "Current"
 
-        info.Text ..= "\nClick to " .. (isVote and "vote to " or "") .. action
+        if isTouch then
+            playButton.Label.Text = "Confront"
+            info.Text ..= "\nConfront to " .. (isVote and "vote to " or "") .. action
+        else
+            info.Text ..= "\nClick to " .. (isVote and "vote to " or "") .. action
+        end
     end
 end
 
@@ -431,7 +439,7 @@ local function NewNodeButton(run, theme, nodeId, node, state)
     button.Activated:Connect(function()
         SelectNode(nodeId)
 
-        if isSelectedPlayable then
+        if isSelectedPlayable and not TouchInput.IsTouchDevice() then
             ExpeditionController.Play()
         end
     end)

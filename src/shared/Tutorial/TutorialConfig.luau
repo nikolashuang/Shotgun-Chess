@@ -109,6 +109,14 @@ local TutorialConfig = {
                 "But given your choice of weaponry, perhaps we can disregard tradition.",
                 "Click the Shoot box or press {key:Fire}, then aim at the target and click to fire.",
             },
+            -- Phones and tablets aim by dragging, so the Advisor walks through it before asking for the shot
+            TouchLines = {
+                "Traditionally, a King relies upon his subjects to eliminate enemies.",
+                "But given your choice of weaponry, perhaps we can disregard tradition.",
+                "Tap the Shoot box, then tap where you wish to fire. For a finer aim, drag your finger across the board; the blast follows it.",
+                "Lift your finger to fire. Should you reconsider, drag your finger back onto your King and the shotgun is lowered.",
+            },
+            TouchPromptLine = 4,
             Allowed = {"Fire"},
             PromptLine = 3,
             Stages = {

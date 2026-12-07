@@ -1,10 +1,40 @@
 -- Game version shown in the corner of every screen, and the patch notes on the main menu
 -- Bump the last number for each release (a day can have several), and the middle one (resetting the last) only for a huge update
 local PatchNotes = {
-    VERSION = "0.7.10",
+    VERSION = "0.8.1",
 
     -- Newest first
     Releases = {
+        {
+            Version = "0.8.1",
+            Date = "Dec 6",
+            Title = "Tap to Fire",
+            Notes = {
+                "Shooting on touch is easier: tap anywhere on the board to fire there right away. Dragging to aim and lifting your finger still fires too.",
+                "Dragging your finger back onto your King still turns Shoot mode off.",
+                "New mobile-only setting in Settings > Gameplay: Double Tap to Fire. With it on, lifting your finger only aims, and two quick taps on the same spot fire there, so you can line up a shot before taking it.",
+                "The tutorial's shooting lesson on touch now explains tap to fire.",
+            },
+        },
+        {
+            Version = "0.8.0",
+            Date = "Dec 6",
+            Title = "Mobile Port",
+            Notes = {
+                "Shotgun Chess now plays on phones and tablets!",
+                "Tap a tile to do anything a click does: move, summon, command and use abilities. With no action picked, tapping a piece shows its info card.",
+                "Shooting on touch: tap Shoot, then press your finger on the board and drag to aim. The blast follows your finger, and lifting it fires. A quick tap only moves your aim, so you can't fire by accident.",
+                "Changed your mind? Drag your finger back onto your King and Shoot mode turns off.",
+                "Expedition map on touch: tap a node to see what it is, then press Confront in the info card to go. A stray tap never starts an encounter.",
+                "On phones, every screen fits below Roblox's buttons at the top and stretches to the full width, while the board, art and icons keep their shape.",
+                "Phones and tablets get a Quit button on the main menu, with an \"Are you sure?\" check first.",
+                "On touch, buttons no longer show keyboard keys, the Keybinds tab is hidden in Settings, and the game says Tap instead of Click.",
+                "The tutorial explains the touch controls, including drag to aim. Played the tutorial on PC? The first time you play on mobile, you'll be asked if you'd like to take it again.",
+                "Roblox's chat, player list and voice chat are turned off for everyone, so they don't cover the game.",
+                "Knife Shotty's slash still needs a right click, so it can't be used on touch yet.",
+                "Heads up: mobile is brand new, so there may still be bugs. If something doesn't work right on your phone or tablet, let us know in the Discord!",
+            },
+        },
         {
             Version = "0.7.10",
             Date = "Dec 6",

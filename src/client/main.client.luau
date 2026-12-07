@@ -1,4 +1,5 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterGui = game:GetService("StarterGui")
 
 local DuelConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Duel"):WaitForChild("DuelConfig"))
 local ActionPanelController = require(script.Parent.Controllers.ActionPanelController)
@@ -25,6 +26,11 @@ local SummonPanelController = require(script.Parent.Controllers.SummonPanelContr
 local TurnController = require(script.Parent.Controllers.TurnController)
 local TutorialController = require(script.Parent.Controllers.TutorialController)
 local WorldLockController = require(script.Parent.Controllers.WorldLockController)
+local MobileInsets = require(script.Parent.UI.MobileInsets)
+
+-- Roblox's chat, player list, backpack and the rest crowd small screens; only its menu button can't be hidden
+StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, false)
+MobileInsets.Init()
 
 WorldLockController.Init()
 

@@ -5,6 +5,7 @@ local RunService = game:GetService("RunService")
 
 local MenuArt = require(ReplicatedStorage.Shared.UI.MenuArt)
 local PlayerCard = require(script.Parent.Parent.UI.PlayerCard)
+local TouchInput = require(script.Parent.Parent.UI.TouchInput)
 
 local HOVER_OFFSET = 0.02
 local HOVER_TIME = 0.12
@@ -90,8 +91,9 @@ end
 
 -- Hovering slides the button right and opens a gold ribbon behind its label from the middle outward
 local function BindHover(button)
-    local restPosition = button.Position
-    local hoverPosition = restPosition + UDim2.fromScale(HOVER_OFFSET, 0)
+    -- Only the X slides, so a button moved up or down later (Developer, when Quit shows) keeps its new height
+    local restX = button.Position.X
+    local hoverX = restX + UDim.new(HOVER_OFFSET, 0)
     local label = button.Label
     local restColor = label.TextColor3
     local tweenInfo = TweenInfo.new(HOVER_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -124,12 +126,12 @@ local function BindHover(button)
 
     button.MouseEnter:Connect(function()
         FitRibbon(ribbon, button, label)
-        TweenTo(hoverPosition, 1)
+        TweenTo(UDim2.new(hoverX, button.Position.Y), 1)
         label.TextColor3 = HOVER_COLOR
     end)
 
     button.MouseLeave:Connect(function()
-        TweenTo(restPosition, 0)
+        TweenTo(UDim2.new(restX, button.Position.Y), 0)
         label.TextColor3 = restColor
     end)
 
@@ -142,7 +144,7 @@ local function BindHover(button)
             ribbonTween:Cancel()
         end
 
-        button.Position = restPosition
+        button.Position = UDim2.new(restX, button.Position.Y)
         label.TextColor3 = restColor
         reveal.Value = 0
     end
@@ -538,6 +540,37 @@ function MenuController.Init(openSettings, openPatchNotes)
     for _, name in ipairs({"MultiplayerScreen", "ArmoryScreen", "ShopScreen", "ExpeditionScreen"}) do
         playerGui:WaitForChild(name):WaitForChild("SettingsButton").Activated:Connect(openSettings)
     end
+
+    -- Quit is only for touch players; PC players already have Esc, so the Developer button takes its slot there
+    local quitButton = root:WaitForChild("QuitButton")
+    local devButton = root:WaitForChild("DevButton")
+    local quitY = quitButton.Position.Y
+    local belowQuitY = devButton.Position.Y
+
+    local function UpdateQuit()
+        local isTouch = TouchInput.IsTouchDevice()
+
+        quitButton.Visible = isTouch
+        devButton.Position = UDim2.new(devButton.Position.X, isTouch and belowQuitY or quitY)
+        if not isTouch then
+            root:WaitForChild("QuitPanel").Visible = false
+        end
+    end
+
+    UpdateQuit()
+    TouchInput.Changed:Connect(UpdateQuit)
+
+    -- Quit opens QuitPanel like any other panel option, so a stray tap only asks first
+    local quitPanel = root:WaitForChild("QuitPanel")
+
+    quitPanel:WaitForChild("ConfirmButton").Activated:Connect(function()
+        -- Kicking yourself is the only way a game can close itself
+        Players.LocalPlayer:Kick("Thanks for playing Shotgun Chess!")
+    end)
+
+    quitPanel:WaitForChild("CancelButton").Activated:Connect(function()
+        quitPanel.Visible = false
+    end)
 
     for _, button in pairs(root:GetChildren()) do
         if not button:IsA("TextButton") then continue end

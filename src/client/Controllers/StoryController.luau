@@ -5,6 +5,7 @@ local UserInputService = game:GetService("UserInputService")
 local ContentProvider = game:GetService("ContentProvider")
 
 local StoryConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Story"):WaitForChild("StoryConfig"))
+local TouchInput = require(script.Parent.Parent.UI.TouchInput)
 
 local FONT = Font.new("rbxasset://fonts/families/Fondamento.json", Enum.FontWeight.Bold)
 local DARK_COLOR = Color3.fromHex("332A35")
@@ -196,7 +197,7 @@ local function Build()
         Size = UDim2.fromOffset(190, 26),
         BackgroundTransparency = 1,
         FontFace = FONT,
-        Text = "Click to proceed",
+        Text = TouchInput.IsTouchDevice() and "Tap to proceed" or "Click to proceed",
         TextColor3 = GLOW_COLOR,
         TextTransparency = 0.25,
         TextScaled = true,
