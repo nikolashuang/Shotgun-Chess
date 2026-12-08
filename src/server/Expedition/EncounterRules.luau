@@ -75,6 +75,8 @@ function EncounterRules.Generate(points, kind, random, settings)
     settings = settings or {}
 
     local pool = settings.Pool or {"Pawn", "Knight", "Bishop", "Rook"}
+    -- The Fallen Knight's army fills with Fallen Pawns instead
+    local pawnType = table.find(pool, "FallenPawn") and "FallenPawn" or "Pawn"
     local ambush = settings.Ambush
 
     local enemies = {}
@@ -101,7 +103,7 @@ function EncounterRules.Generate(points, kind, random, settings)
     end
 
     -- Hold back a couple of pawns, spend most of the rest on the region's majors, then fill with pawns
-    local hasPawns = table.find(pool, "Pawn") ~= nil
+    local hasPawns = table.find(pool, pawnType) ~= nil
     local reserved = hasPawns and EnemyConfig.RESERVED_PAWNS or 0
     local spend = math.max(points - reserved, 0)
     local majors = {}
@@ -112,7 +114,7 @@ function EncounterRules.Generate(points, kind, random, settings)
         for _, pieceType in ipairs(pool) do
             local cost = Points[pieceType]
             local cap = EnemyConfig.MaxCount[pieceType]
-            local isMajor = pieceType ~= "Pawn" and pieceType ~= "Queen" and pieceType ~= "King"
+            local isMajor = pieceType ~= pawnType and pieceType ~= "Queen" and pieceType ~= "King"
 
             if isMajor and cost <= spend and (not cap or (counts[pieceType] or 0) < cap) then
                 table.insert(options, pieceType)
@@ -197,7 +199,7 @@ function EncounterRules.Generate(points, kind, random, settings)
         local tile = ambush and TakeTile(IsAboveKing) or TakeTile()
         if not tile then break end
 
-        Place("Pawn", tile[1], tile[2])
+        Place(pawnType, tile[1], tile[2])
     end
 
     return enemies

@@ -617,12 +617,18 @@ local function BuildMatch(group, nodeId)
     -- A saved fight has to be finished before going anywhere else
     if saved and saved.Node ~= nodeId then return nil end
 
+    -- A dev battle left midway sits on whatever node came next, so it comes back as the same kind of battle
+    if saved and saved.DevBattle then
+        run.DevBattle = saved.DevBattle
+    end
+
+    local devBattle = run.DevBattle
     local node, isEncounter = GetFight(run, nodeId)
     if not node then
         -- The node can't be fought any more (the dev panel moved the run on), so the save is dropped
         if saved then
             run.SavedBattle = nil
-            Share(group)
+            ChangedGroup(group)
         end
 
         return nil
@@ -709,6 +715,8 @@ local function BuildMatch(group, nodeId)
     match.Rules = rules
     match.RestoredAllies = allies
     match.HideThreats = run.Mode == "Elite"
+    -- Battles and Elite Battles have their own background music
+    match.Music = (not isEncounter and (node.Type == "Battle" or node.Type == "Elite")) and "Battle" or nil
     match.RegionAI = ExpeditionRules.GetRegion(run)
     match.ScaleEnemy = function(pieceType)
         return ExpeditionRules.GetEnemyHealth(pieceType, act), ExpeditionRules.GetEnemyDamageBonus(pieceType, act)
@@ -775,6 +783,7 @@ local function BuildMatch(group, nodeId)
             else
                 local state = match:SaveState()
                 state.Node = nodeId
+                state.DevBattle = not isEncounter and devBattle or nil
                 memberRun.SavedBattle = state
             end
 

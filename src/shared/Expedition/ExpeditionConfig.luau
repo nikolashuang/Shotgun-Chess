@@ -74,7 +74,7 @@ local ExpeditionConfig = {
     --ENEMIES--
 
     Enemies = {
-        Points = {Pawn = 1, Knight = 3, Bishop = 3, Rook = 5, Queen = 9, King = 0, Necromancer = 7, Regent = 4, FallenBishop = 3, FallenRook = 5},
+        Points = {Pawn = 1, Knight = 3, Bishop = 3, Rook = 5, Queen = 9, King = 0, Necromancer = 7, Regent = 4, FallenPawn = 1, FallenBishop = 3, FallenRook = 5},
 
         ELITE_BONUS = 6,
         BOSS_BONUS = 12,
@@ -254,8 +254,8 @@ local ExpeditionConfig = {
             POINTS = 3,
             TILE = {5, 10},
             ArmyBonus = {Health = 2, Damage = 1},
-            -- No Kings or Queens in his army; his Bishops and Rooks are Fallen ones
-            POOL = {"Pawn", "Knight", "FallenBishop", "FallenRook"},
+            -- His army is only Fallen pieces: no Kings, Queens or plain pieces
+            POOL = {"FallenPawn", "FallenBishop", "FallenRook"},
         },
         -- A dark maze of walls haunted by Ghosts and Zombies, with chests of Gold along the way
         HauntedMansion = {

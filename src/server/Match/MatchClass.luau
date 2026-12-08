@@ -633,7 +633,7 @@ function MatchClass:RestoreTurn(side)
 end
 
 function MatchClass:Setup()
-    self:SendAll("MatchStarted", self.Size)
+    self:SendAll("MatchStarted", self.Size, self.Music)
 
     for _, side in pairs(self.Sides) do
         local king = side.King

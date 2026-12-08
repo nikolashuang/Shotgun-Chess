@@ -3,6 +3,7 @@ local DevConfig = {
     USER_IDS = {
         74246257, -- Snoothe3rd
         1638688996, -- awesome1234_alt2
+        7461671429, -- ballMantiny
     },
 
     GOLD_GRANT = 100000,

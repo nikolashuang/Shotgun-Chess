@@ -44,10 +44,23 @@ end
 function AIBoard.GetControlledTiles(context, pieceType, team, column, row, ignoreKey)
     local tiles = {}
 
-    if pieceType == "Pawn" or pieceType == "FallenPawn" then
+    if pieceType == "Pawn" then
         local forward = PieceRules.GetForward(team)
         tiles[GetKey(column - 1, row + forward)] = true
         tiles[GetKey(column + 1, row + forward)] = true
+        return tiles
+    end
+
+    -- The Fallen Pawn strikes every tile around it like a King
+    if pieceType == "FallenPawn" then
+        for deltaColumn = -1, 1 do
+            for deltaRow = -1, 1 do
+                if deltaColumn ~= 0 or deltaRow ~= 0 then
+                    tiles[GetKey(column + deltaColumn, row + deltaRow)] = true
+                end
+            end
+        end
+
         return tiles
     end
 

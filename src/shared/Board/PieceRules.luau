@@ -33,6 +33,9 @@ local SLIDES = {
     Queen = table.move(DIAGONAL, 1, #DIAGONAL, #ORTHOGONAL + 1, table.clone(ORTHOGONAL)),
 }
 
+-- Every Fallen piece also steps 1 tile in any direction like a King, on top of its own movement
+local KING_STEPPERS = {FallenPawn = true, FallenBishop = true, FallenRook = true}
+
 local PieceRules = {}
 
 function PieceRules.GetForward(team)
@@ -85,6 +88,22 @@ function PieceRules.GetMoves(pieceType, team, column, row, isBlocked)
         end
     end
 
+    if KING_STEPPERS[pieceType] then
+        for _, offset in pairs(KING) do
+            local toColumn, toRow = column + offset[1], row + offset[2]
+            local isListed = false
+
+            for _, move in ipairs(moves) do
+                if move.Column == toColumn and move.Row == toRow then
+                    isListed = true
+                    break
+                end
+            end
+
+            if not isListed then TryAdd(toColumn, toRow) end
+        end
+    end
+
     return moves
 end
 
@@ -132,6 +151,22 @@ function PieceRules.GetAttacks(pieceType, team, column, row, isBlocked, isEnemy)
             end
 
             TryAttack(toColumn, toRow)
+        end
+    end
+
+    if KING_STEPPERS[pieceType] then
+        for _, offset in pairs(KING) do
+            local toColumn, toRow = column + offset[1], row + offset[2]
+            local isListed = false
+
+            for _, attack in ipairs(attacks) do
+                if attack.Column == toColumn and attack.Row == toRow then
+                    isListed = true
+                    break
+                end
+            end
+
+            if not isListed then TryAttack(toColumn, toRow) end
         end
     end
 
