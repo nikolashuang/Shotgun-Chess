@@ -24,7 +24,17 @@ local SHELL_LOAD_DELAY = 0.18
 local SHELL_POP_TIME = 0.2
 local SHELL_POP_START_SCALE = 0.4
 -- A shot fired mid-reload holds the reload this long before it finishes loading
-local SHOT_PAUSE = 0.45
+local SHOT_PAUSE = 0.55
+-- Up to this many shells keep the HUD's own full-size row
+local FULL_SIZE_SLUGS = 5
+-- Past that, shells shrink to fit up to this many per row, wrapping onto new rows under the first
+local SLUGS_PER_ROW = 7
+-- Gap between slug rows, as a fraction of the slug frame's height
+local SLUG_ROW_GAP = 0.08
+-- Rows may spill past the slug frame into the space around the ammo bar, so they shrink less:
+-- each extra row adds this much of the frame's height, up to SLUG_MAX_HEIGHT (3 rows)
+local SLUG_EXTRA_ROW_HEIGHT = 0.3
+local SLUG_MAX_HEIGHT = 1.6
 -- Energy the planned action is about to spend
 local ENERGY_PREVIEW_COLOR = Color3.fromHex("C8644F")
 -- It blinks between red and the empty bar's color, so the energy looks like it's draining
@@ -48,6 +58,11 @@ local PORTRAIT_INSET = 10
 local fireLabel = nil
 local gunIcon = nil
 local slugFrame = nil
+-- The HUD's single-row layout, swapped for slugGrid when the slugs need more than one row
+local slugList = nil
+local slugGrid = nil
+-- The slug frame's size in the HUD; it stretches to the ammo bar's edge while the slugs are in rows
+local slugFrameSize = nil
 local slugs = {}
 local ammo = 0
 -- While a reload plays out, the shells loaded so far
@@ -121,6 +136,7 @@ end
 local function FinishReloadIfDone()
     if reload.Loaded >= reload.Target and reload.Pending == 0 then
         reload = nil
+        ShotgunController.EndReload()
     end
 end
 
@@ -128,9 +144,13 @@ end
 local function OnReloaded()
     local thisReload = {Loaded = ammo, Target = #slugs, Pending = 0}
     reload = thisReload
+    ShotgunController.BeginReload()
 
     thisReload.Pumps = SoundController.PlayReload(#slugs - ammo, function()
         thisReload.Pending += 1
+        if reload == thisReload then
+            ShotgunController.LoadShell()
+        end
 
         -- The shell drops in on the pump's slam; time spent paused doesn't count
         local waited = 0
@@ -167,6 +187,42 @@ local function OnShotDuringReload()
     FinishReloadIfDone()
 end
 
+-- Up to FULL_SIZE_SLUGS slugs keep the HUD's own row; past that they shrink into rows of SLUGS_PER_ROW
+-- that use the ammo bar's width up to its right edge
+local function LayoutSlugs()
+    if #slugs <= FULL_SIZE_SLUGS then
+        slugGrid.Parent = nil
+        slugList.Parent = slugFrame
+        slugFrame.Size = slugFrameSize
+        return
+    end
+
+    slugList.Parent = nil
+    slugGrid.Parent = slugFrame
+
+    local rows = math.ceil(#slugs / SLUGS_PER_ROW)
+    local ammoBar = slugFrame.Parent
+    local barWidth = ammoBar.AbsoluteSize.X
+    if barWidth == 0 then return end
+
+    local width = ammoBar.AbsolutePosition.X + barWidth - slugFrame.AbsolutePosition.X
+    slugFrame.Size = UDim2.new(width / barWidth, 0, slugFrameSize.Y.Scale, slugFrameSize.Y.Offset)
+
+    local frameSize = slugFrame.AbsoluteSize
+    -- Same gap between shells as the HUD's own row
+    local columnGap = slugList.Padding.Scale * barWidth * slugFrameSize.X.Scale + slugList.Padding.Offset
+    local rowGap = frameSize.Y * SLUG_ROW_GAP
+    local aspect = slugs[1].UIAspectRatioConstraint.AspectRatio
+
+    local totalHeight = frameSize.Y * math.min(1 + SLUG_EXTRA_ROW_HEIGHT * (rows - 1), SLUG_MAX_HEIGHT)
+    local fitHeight = (totalHeight - rowGap * (rows - 1)) / rows
+    local fitWidth = (width - columnGap * (SLUGS_PER_ROW - 1)) / SLUGS_PER_ROW
+    local cellHeight = math.min(fitHeight, fitWidth / aspect)
+
+    slugGrid.CellSize = UDim2.fromOffset(cellHeight * aspect, cellHeight)
+    slugGrid.CellPadding = UDim2.fromOffset(columnGap, rowGap)
+end
+
 -- One slug per shell in the magazine, spent shells show as empty slots
 local function UpdateAmmo(newAmmo, maxAmmo)
     ammo = newAmmo
@@ -182,6 +238,7 @@ local function UpdateAmmo(newAmmo, maxAmmo)
     while #slugs > maxAmmo do
         table.remove(slugs):Destroy()
     end
+    LayoutSlugs()
 
     if reload and ammo < reload.Target then
         OnShotDuringReload()
@@ -415,6 +472,20 @@ function CombatHudController.Init()
         ArtifactTooltip.Hide(gunIcon)
     end)
     slugFrame = ammoBar:WaitForChild("Slugs")
+    slugList = slugFrame:WaitForChild("UIListLayout")
+    slugFrameSize = slugFrame.Size
+    slugGrid = Instance.new("UIGridLayout")
+    slugGrid.FillDirection = Enum.FillDirection.Horizontal
+    slugGrid.FillDirectionMaxCells = SLUGS_PER_ROW
+    slugGrid.HorizontalAlignment = Enum.HorizontalAlignment.Left
+    slugGrid.VerticalAlignment = Enum.VerticalAlignment.Center
+    slugGrid.SortOrder = Enum.SortOrder.LayoutOrder
+    -- Cell sizes are in pixels, so they follow the screen size
+    ammoBar:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+        if #slugs > 0 then
+            LayoutSlugs()
+        end
+    end)
     chargeFill = ultimateButton:WaitForChild("ChargeBar"):WaitForChild("ChargeFill")
     chargeText = ultimateButton:WaitForChild("ChargeText")
     energyBar = energyPanel:WaitForChild("EnergyBar")
@@ -461,6 +532,7 @@ function CombatHudController.Init()
             if reload then
                 reload.Pumps.Remaining = 0
                 reload = nil
+                ShotgunController.EndReload()
             end
             ClearCompanions()
 

@@ -491,7 +491,8 @@ local function OnShotPreviewChanged(hitTiles, shotType)
         for _, tile in pairs(hitTiles) do
             local piece = IsEnemyTile(tile.Column, tile.Row) and PieceController.GetAt(tile.Column, tile.Row)
 
-            if piece then
+            -- A Guard Pawn's shield takes hits from in front of it
+            if piece and not PieceRules.IsShieldBlocked(piece.Type, piece.Team, piece.Rig.Row, kingRow) then
                 shotDamage[piece.Id] = GetShotDamage(piece, weapon, shotType)
             end
         end
@@ -511,7 +512,7 @@ local function UpdateCommandDamage()
     if selectedPiece and column and actionPanel.SelectedAction == "Command" and CanAct(ActionCost.Command, "Command") then
         local target = IsEnemyTile(column, row) and PieceController.GetAt(column, row)
 
-        if target then
+        if target and not PieceRules.IsShieldBlocked(target.Type, target.Team, target.Rig.Row, selectedPiece.Rig.Row) then
             for _, attack in pairs(GetCommandAttacks(selectedPiece)) do
                 if attack.Column == column and attack.Row == row then
                     -- Unyielding (Monarch) adds to each empowered piece's next attack
@@ -1010,7 +1011,7 @@ local function OnShotFired(pellets, hitTiles, damaged, shotType)
                     PieceController.Move(result.Id, result.KnockColumn, result.KnockRow)
                     BoardController.RefreshPreview()
                 end
-            end)
+            end, nil, nil, nil, shotType == "Knife")
         end)
     end
 end
@@ -1124,7 +1125,8 @@ local function OnPieceAdded(id, pieceType, team, column, row, _health, _maxHealt
     ShotgunController.AttachEnemyGun(PieceController.Get(id).Rig.Rig, column, row, shotgunName)
 end
 
-local function OnEnemyShotFired(shooterId, pellets, hitTiles, damaged)
+-- shotType is only sent for other players' Kings, so a rival's Knife swing doesn't rack the slide
+local function OnEnemyShotFired(shooterId, pellets, hitTiles, damaged, shotType)
     local shooter = PieceController.Get(shooterId)
     if not shooter then return end
 
@@ -1144,7 +1146,15 @@ local function OnEnemyShotFired(shooterId, pellets, hitTiles, damaged)
         else
             DamageKing(result.Health)
         end
-    end, shooter.Rig.Column, shooter.Rig.Row, shooter.Rig.Rig)
+    end, shooter.Rig.Column, shooter.Rig.Row, shooter.Rig.Rig, shotType == "Knife")
+end
+
+-- Another player's King reloading, so everyone sees the gun being loaded
+local function OnKingReloaded(id, shells)
+    local king = PieceController.Get(id)
+    if not king then return end
+
+    ShotgunController.PlayEnemyReload(king.Rig.Rig, shells)
 end
 
 local init = false
@@ -1371,6 +1381,8 @@ function BoardController.Init(actionPanelController)
             OnKingAttacked(...)
         elseif action == "EnemyShotFired" then
             OnEnemyShotFired(...)
+        elseif action == "KingReloaded" then
+            OnKingReloaded(...)
         elseif action == "TurnState" then
             local wasAssimilating = turnState ~= nil and IsAssimilating()
             turnState = ...

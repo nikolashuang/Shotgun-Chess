@@ -44,7 +44,7 @@ end
 function AIBoard.GetControlledTiles(context, pieceType, team, column, row, ignoreKey)
     local tiles = {}
 
-    if pieceType == "Pawn" then
+    if pieceType == "Pawn" or pieceType == "GuardPawn" or pieceType == "ScoutPawn" then
         local forward = PieceRules.GetForward(team)
         tiles[GetKey(column - 1, row + forward)] = true
         tiles[GetKey(column + 1, row + forward)] = true
@@ -282,8 +282,10 @@ function AIBoard.GetKingDamage(context, column, row, ignorePiece)
         local stepCost = i == 1 and 0 or ActionCost.Move
         local canShoot = actions.ShotCost ~= nil and actions.Energy >= actions.ShotCost + stepCost
         local canKnife = actions.canKnife and actions.Energy >= ActionCost.Fire + stepCost
+        -- A Guard Pawn's shield blocks anything fired from in front of it
+        local isShielded = ignorePiece ~= nil and PieceRules.IsShieldBlocked(ignorePiece.Type, ignorePiece.Team, row, tile.Row)
 
-        if distance >= 1 then
+        if distance >= 1 and not isShielded then
             if canShoot and distance <= weapon.MaxRange then
                 local originX, originY = ShotgunRules.GetKingOrigin(tile.Column, tile.Row)
                 local damage = ShotgunRules.GetDamage(distance, weapon) * weapon.Blasts + context.PlayerDamageBonus

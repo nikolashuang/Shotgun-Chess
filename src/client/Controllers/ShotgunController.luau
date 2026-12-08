@@ -1,7 +1,6 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
-local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
 
 local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
@@ -11,6 +10,7 @@ local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
 local SpeedController = require(script.Parent.SpeedController)
 local TouchInput = require(script.Parent.Parent.UI.TouchInput)
+local GunRigClass = require(script.Parent.Parent.UI.GunRigClass)
 
 local HIT_COLOR = Color3.fromHex("C8644F")
 local TRACER_COLOR = Color3.fromHex("FFF4C8")
@@ -34,20 +34,12 @@ local DEFAULT_TOUCH_AIM = 3
 local DOUBLE_TAP_TIME = 0.35
 local DOUBLE_TAP_DISTANCE = 40
 
--- Gun pivot is a square this many tiles wide, centered on the King's hand
-local GUN_PIVOT_TILES = 2
-local GUN_HOLD = Vector2.new(0.7, 0.53)
--- Shotguns sit closer in against the King's body than the revolver
-local SHOTGUN_HOLD = Vector2.new(0.55, 0.55)
--- Held shotguns are drawn smaller than the sprite's pixel scale; the revolver keeps full size
-local SHOTGUN_SCALE = 0.8
-local GUN_KICK = 0.12
-local GUN_KICK_TIME = 0.15
+-- Seconds between shells when another King reloads
+local ENEMY_SHELL_INTERVAL = 0.3
 
 local board = nil
-local gunPivot = nil
-local gunImage = nil
--- Enemy King rig -> {Pivot, Image}; the gun is destroyed along with the rig
+local gun = nil
+-- Enemy King rig -> GunRigClass; the gun is destroyed along with the rig
 local enemyGuns = setmetatable({}, {__mode = "k"})
 local getKingPosition = nil
 local isBlockingTile = nil
@@ -159,14 +151,6 @@ for name, sprite in pairs(SpriteConfig.Guns) do
     spriteMuzzles[sprite] = MUZZLES[name]
 end
 
-local function GetGunScale(sprite)
-    return sprite == SpriteConfig.Guns.Revolver and 1 or SHOTGUN_SCALE
-end
-
-local function GetGunHold(sprite)
-    return sprite == SpriteConfig.Guns.Revolver and GUN_HOLD or SHOTGUN_HOLD
-end
-
 -- Board position of a held gun's barrel tip, for a King on originX, originY aiming at angle
 local function GetMuzzlePosition(sprite, originX, originY, angle)
     local muzzle = spriteMuzzles[sprite]
@@ -175,8 +159,8 @@ local function GetMuzzlePosition(sprite, originX, originY, angle)
     local flipped = math.cos(angle) < 0
     local rect = SpriteConfig.Rects[flipped and sprite.FlippedRect or sprite.Rect]
     local grip = sprite.Grip
-    local hold = GetGunHold(sprite)
-    local pixel = PIXEL * GetGunScale(sprite)
+    local hold = GunRigClass.GetHold(sprite)
+    local pixel = PIXEL * GunRigClass.GetScale(sprite)
 
     -- Sprite pixels run down; the board runs up, and the flipped sprite is mirrored top to bottom
     local alongX = (muzzle.X - grip.X) * pixel
@@ -192,27 +176,11 @@ local function GetMuzzlePosition(sprite, originX, originY, angle)
     return handX + alongX * cos - alongY * sin, handY + alongX * sin + alongY * cos
 end
 
-local function PoseGun(pivot, image, sprite, angle)
-    -- Use the flipped sprite when aiming left so the gun is never upside down
-    local flipped = math.cos(angle) < 0
-    local rectName = flipped and sprite.FlippedRect or sprite.Rect
-    local rect = SpriteConfig.Rects[rectName]
-    local grip = sprite.Grip
-    local gripY = flipped and rect[4] - grip.Y or grip.Y
-
-    SetRect(image, rectName, GUN_PIVOT_TILES, GetGunScale(sprite))
-    image.AnchorPoint = Vector2.new(grip.X / rect[3], gripY / rect[4])
-
-    local hold = GetGunHold(sprite)
-    pivot.Position = UDim2.fromScale(flipped and 1 - hold.X or hold.X, hold.Y)
-    pivot.Rotation = -math.deg(angle)
-end
-
 local function AimGun(angle)
-    if not gunImage then return end
+    if not gun then return end
 
     aimAngle = angle
-    PoseGun(gunPivot, gunImage, gunSprite, angle)
+    gun:Pose(gunSprite, angle)
 end
 
 local function HideDots(fromIndex)
@@ -608,48 +576,22 @@ function ShotgunController.SetDoubleTapFire(isEnabled)
     lastTapPosition = nil
 end
 
-local function NewGun(rig, sprite)
-    local pivot = Instance.new("Frame")
-    pivot.Name = "GunPivot"
-    pivot.BackgroundTransparency = 1
-    pivot.AnchorPoint = Vector2.new(0.5, 0.5)
-    pivot.Size = UDim2.fromScale(GUN_PIVOT_TILES, GUN_PIVOT_TILES)
-    pivot.ZIndex = 4
-    pivot.Interactable = false
-    pivot.Parent = rig
-
-    local image = NewSprite("Shotgun", sprite.Rect, 4, GUN_PIVOT_TILES)
-    SetRect(image, sprite.Rect, GUN_PIVOT_TILES, GetGunScale(sprite))
-    image.Position = UDim2.fromScale(0.5, 0.5)
-    image.Parent = pivot
-
-    return pivot, image
-end
-
-local function KickImage(image)
-    image.Position = UDim2.fromScale(0.5 - GUN_KICK / GUN_PIVOT_TILES, 0.5)
-
-    TweenService:Create(image, TweenInfo.new(SpeedController.Scale(GUN_KICK_TIME), Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-        Position = UDim2.fromScale(0.5, 0.5),
-    }):Play()
-end
-
 function ShotgunController.AttachGun(rig)
-    gunPivot, gunImage = NewGun(rig, gunSprite)
-    gunImage.Visible = not isGunHidden
+    gun = GunRigClass.new(rig, gunSprite)
+    gun:SetVisible(not isGunHidden)
     AimGun(aimAngle)
 end
 
 -- The frame centered on the King's hand, which turns with the aim; nil before the King is placed
 function ShotgunController.GetGunPivot()
-    return gunPivot
+    return gun and gun.Pivot
 end
 
 function ShotgunController.SetGunHidden(isHidden)
     isGunHidden = isHidden
 
-    if gunImage then
-        gunImage.Visible = not isHidden
+    if gun then
+        gun:SetVisible(not isHidden)
     end
 end
 
@@ -657,8 +599,8 @@ end
 -- shotgunName picks the sprite (a duel rival's own shotgun); campaign Kings use ENEMY_KING
 function ShotgunController.AttachEnemyGun(rig, column, row, shotgunName)
     local sprite = SpriteConfig.Guns[shotgunName] or SpriteConfig.Guns[ShotgunConfig.ENEMY_KING]
-    local pivot, image = NewGun(rig, sprite)
-    enemyGuns[rig] = {Pivot = pivot, Image = image, Sprite = sprite}
+    local enemyGun = GunRigClass.new(rig, sprite)
+    enemyGuns[rig] = enemyGun
 
     local angle = math.pi
     local kingColumn, kingRow = getKingPosition()
@@ -667,13 +609,43 @@ function ShotgunController.AttachEnemyGun(rig, column, row, shotgunName)
         angle = math.atan2(kingRow - row, kingColumn - column)
     end
 
-    PoseGun(pivot, image, sprite, angle)
+    enemyGun:Pose(sprite, angle)
 end
 
-local function KickGun()
-    if not gunImage then return end
+-- The player's own reload, paced by the reload's pumps: BeginReload, LoadShell per shell, then EndReload
+function ShotgunController.BeginReload()
+    if gun then
+        gun:BeginReload()
+    end
+end
 
-    KickImage(gunImage)
+function ShotgunController.LoadShell()
+    if gun then
+        gun:LoadShell()
+    end
+end
+
+function ShotgunController.EndReload()
+    if gun then
+        gun:EndReload()
+    end
+end
+
+-- Another King (a duel rival or teammate) reloading shells
+function ShotgunController.PlayEnemyReload(rig, shells)
+    local enemyGun = enemyGuns[rig]
+    if not enemyGun then return end
+
+    enemyGun:BeginReload()
+
+    task.spawn(function()
+        for _ = 1, shells do
+            if not enemyGun.isReloading then return end
+            enemyGun:LoadShell()
+            task.wait(SpeedController.Scale(ENEMY_SHELL_INTERVAL))
+        end
+        enemyGun:EndReload()
+    end)
 end
 
 local function NewTracer()
@@ -701,20 +673,21 @@ local function GetShotAngle(originX, originY, pellets)
     return math.atan2(sumY / #pellets - originY, sumX / #pellets - originX)
 end
 
--- Points an enemy King's gun at the pellets and kicks it back; returns the barrel tip
-local function FireEnemyGun(rig, originX, originY, pellets)
-    local gun = enemyGuns[rig]
-    if not gun then return nil end
+-- Points an enemy King's gun at the pellets and fires it; returns the barrel tip
+local function FireEnemyGun(rig, originX, originY, pellets, isSwing)
+    local enemyGun = enemyGuns[rig]
+    if not enemyGun then return nil end
 
     local angle = GetShotAngle(originX, originY, pellets)
-    PoseGun(gun.Pivot, gun.Image, gun.Sprite, angle)
-    KickImage(gun.Image)
+    enemyGun:Pose(enemyGun.Sprite, angle)
+    enemyGun:Fire(not isSwing)
 
-    return GetMuzzlePosition(gun.Sprite, originX, originY, angle)
+    return GetMuzzlePosition(enemyGun.Sprite, originX, originY, angle)
 end
 
 -- originColumn and originRow fire from another tile (enemy Kings, whose rig is shooterRig); otherwise the shot comes from the player's king
-function ShotgunController.PlayShot(pellets, hitTiles, onTileReached, originColumn, originRow, shooterRig)
+-- isSwing is the Knife Shotty's slash, which doesn't rack the slide
+function ShotgunController.PlayShot(pellets, hitTiles, onTileReached, originColumn, originRow, shooterRig, isSwing)
     local column, row = originColumn, originRow
     local isOwnShot = not column
 
@@ -730,16 +703,16 @@ function ShotgunController.PlayShot(pellets, hitTiles, onTileReached, originColu
         if isOwnShot then
             -- The gun swings onto the shot as it fires, so the blast leaves its barrel
             local angle = GetShotAngle(originX, originY, pellets)
-            if gunImage then
+            if gun then
                 AimGun(angle)
                 muzzleX, muzzleY = GetMuzzlePosition(gunSprite, originX, originY, angle)
             end
         elseif shooterRig then
-            muzzleX, muzzleY = FireEnemyGun(shooterRig, originX, originY, pellets)
+            muzzleX, muzzleY = FireEnemyGun(shooterRig, originX, originY, pellets, isSwing)
         end
     end
-    if isOwnShot then
-        KickGun()
+    if isOwnShot and gun then
+        gun:Fire(not isSwing)
     end
 
     -- Shooters without a held gun (sniper Bishops) fire from a little in front of themselves

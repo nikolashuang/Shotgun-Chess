@@ -761,6 +761,8 @@ local function BuildMatch(group, nodeId)
         side.UltimateCharge = saved.UltimateCharge
         match.Turn = saved.Turn
         match.RestoredTurn = saved.TurnState
+        match.ScoutTraps = saved.ScoutTraps or {}
+        match.NextScoutTrapId = saved.NextScoutTrapId or match.NextScoutTrapId
     end
 
     -- Leaving a solo fight midway saves the board. Regional Encounters run their own board rules, so they start over

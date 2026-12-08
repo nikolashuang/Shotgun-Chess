@@ -74,7 +74,7 @@ local ExpeditionConfig = {
     --ENEMIES--
 
     Enemies = {
-        Points = {Pawn = 1, Knight = 3, Bishop = 3, Rook = 5, Queen = 9, King = 0, Necromancer = 7, Regent = 4, FallenPawn = 1, FallenBishop = 3, FallenRook = 5},
+        Points = {Pawn = 1, Knight = 3, Bishop = 3, Rook = 5, Queen = 9, King = 0, Necromancer = 7, Regent = 4, GuardPawn = 2, ArcherBishop = 3, ScoutPawn = 2, FallenPawn = 1, FallenBishop = 3, FallenRook = 5},
 
         ELITE_BONUS = 6,
         BOSS_BONUS = 12,
@@ -85,7 +85,7 @@ local ExpeditionConfig = {
         MAX_PAWNS = 5,
         -- How often each major is picked from the region's pool (anything missing is 1); Rooks are rarer so armies
         -- mix in Knights and Bishops, and the region's own Necromancers and Regents show up often
-        MajorWeights = {Knight = 4, Bishop = 4, Rook = 2, FallenBishop = 4, FallenRook = 2, Necromancer = 5, Regent = 5},
+        MajorWeights = {Knight = 4, Bishop = 4, Rook = 2, FallenBishop = 4, FallenRook = 2, Necromancer = 5, Regent = 5, ArcherBishop = 5, GuardPawn = 3, ScoutPawn = 3},
 
         -- Enemies spawn from FIRST_ROW to the back row
         FIRST_ROW = 7,
@@ -93,7 +93,11 @@ local ExpeditionConfig = {
         KING_TILE = {6, 10},
 
         -- Most of a unique piece one encounter can field
-        MaxCount = {Queen = 1, Necromancer = 2, Regent = 2},
+        MaxCount = {Queen = 1, Necromancer = 2, Regent = 2, GuardPawn = 5, ArcherBishop = 3, ScoutPawn = 3},
+        -- Bought before anything else, as many as the budget allows
+        MinCount = {Regent = 2},
+        -- Pieces that join an army in a group the first time they're picked (Guard Pawns form a wall), then one at a time
+        GroupSize = {GuardPawn = 3},
     },
 
     -- Enemies get stronger every Act; Act I uses the base stats
@@ -104,7 +108,7 @@ local ExpeditionConfig = {
         DamageByAct = {0, 1, 2},
         NO_DAMAGE = {King = true},
         -- Variants with their own stats are never scaled
-        FIXED = {Necromancer = true, Regent = true, FallenKnight = true, SniperBishop = true, Ghost = true, Zombie = true},
+        FIXED = {Necromancer = true, Regent = true, GuardPawn = true, ArcherBishop = true, ScoutPawn = true, FallenKnight = true, SniperBishop = true, Ghost = true, Zombie = true},
     },
 
     -- Enemy AI rating for every Expedition battle (a key of AIConfig.Ratings)
@@ -292,7 +296,7 @@ local ExpeditionConfig = {
             DisplayName = "King's Throne",
             Act = 1,
             BossClass = "Monarch",
-            EnemyPool = {"Pawn", "Knight", "Bishop", "Rook", "Regent"},
+            EnemyPool = {"Pawn", "Knight", "Bishop", "Rook", "Regent", "GuardPawn"},
             Exclusives = {},
             AIWeights = {Defend = 1.3, Teamwork = 1.15, Attack = 0.9},
             Risk = 1.25,
@@ -302,7 +306,7 @@ local ExpeditionConfig = {
             DisplayName = "Thorned Forest",
             Act = 1,
             BossClass = "Hunter",
-            EnemyPool = {"Pawn", "Knight", "Bishop", "Rook"},
+            EnemyPool = {"Pawn", "Knight", "Bishop", "Rook", "ArcherBishop", "ScoutPawn"},
             Exclusives = {},
             AIWeights = {Position = 1.4, Teamwork = 1.4},
             Risk = 1,

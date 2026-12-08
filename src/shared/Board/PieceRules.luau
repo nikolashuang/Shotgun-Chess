@@ -22,11 +22,16 @@ local STEPS = {
     Regent = KNIGHT,
 }
 
+-- Pawn variants step forward and strike diagonally like a Pawn
+local PAWNS = {Pawn = true, FallenPawn = true, GuardPawn = true, ScoutPawn = true}
+
 local SLIDES = {
     Rook = ORTHOGONAL,
     -- Gravehollow's Rook variant
     Necromancer = ORTHOGONAL,
     Bishop = DIAGONAL,
+    -- Thorned Forest's Bishop variant
+    ArcherBishop = DIAGONAL,
     -- The Fallen Knight's army
     FallenRook = ORTHOGONAL,
     FallenBishop = DIAGONAL,
@@ -37,6 +42,10 @@ local SLIDES = {
 local KING_STEPPERS = {FallenPawn = true, FallenBishop = true, FallenRook = true}
 
 local PieceRules = {}
+
+function PieceRules.IsPawn(pieceType)
+    return PAWNS[pieceType] == true
+end
 
 function PieceRules.GetForward(team)
     return team == "White" and 1 or -1
@@ -54,7 +63,7 @@ function PieceRules.GetMoves(pieceType, team, column, row, isBlocked)
         return true
     end
 
-    if pieceType == "Pawn" or pieceType == "FallenPawn" then
+    if PAWNS[pieceType] then
         TryAdd(column, row + PieceRules.GetForward(team))
     elseif pieceType == "Knight" then
         for _, offset in pairs(KNIGHT) do
@@ -119,7 +128,7 @@ function PieceRules.GetAttacks(pieceType, team, column, row, isBlocked, isEnemy)
         table.insert(attacks, {Column = toColumn, Row = toRow})
     end
 
-    if pieceType == "Pawn" or pieceType == "FallenPawn" then
+    if PAWNS[pieceType] then
         local forward = PieceRules.GetForward(team)
         TryAttack(column - 1, row + forward)
         TryAttack(column + 1, row + forward)
@@ -179,6 +188,13 @@ function PieceRules.IsValidAttack(pieceType, team, column, row, toColumn, toRow,
     end
 
     return false
+end
+
+-- A Guard Pawn's shield faces the way it marches: hits from any tile in front of it are blocked
+function PieceRules.IsShieldBlocked(pieceType, team, row, fromRow)
+    if pieceType ~= "GuardPawn" then return false end
+
+    return (fromRow - row) * PieceRules.GetForward(team) > 0
 end
 
 function PieceRules.IsValidMove(pieceType, team, column, row, toColumn, toRow, isBlocked)

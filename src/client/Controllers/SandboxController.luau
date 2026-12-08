@@ -12,6 +12,7 @@ local PIECES = {
         "Pawn", "Knight", "Bishop", "Rook", "Queen", "King",
         "FallenPawn", "FallenKnight", "FallenBishop", "FallenRook",
         "Necromancer", "Regent", "Ghost", "Zombie",
+        "GuardPawn", "ArcherBishop", "ScoutPawn",
     },
     Ally = {"Pawn", "Knight", "Bishop", "Rook", "Queen"},
 }

@@ -12,7 +12,10 @@ local BossAbilityService = require(script.Parent.BossAbilityService)
 local Weights = AIConfig.Weights
 local GetKey = AIBoard.GetKey
 
-local PAWNS = {Pawn = true, FallenPawn = true}
+local PAWNS = {Pawn = true, FallenPawn = true, GuardPawn = true, ScoutPawn = true}
+
+-- Lines an Archer Bishop's arrow can fly along
+local ARROW_LINES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}}
 
 -- Plans the enemy turn: which Black pieces act and what each one does
 -- Each piece scores every option against all its directives (weight x how well the option serves it, minus risk),
@@ -490,6 +493,16 @@ local function ScoreOption(context, piece, weights, option)
     -- Pawns keep marching whatever is in front of them, so players can read and exploit them
     parts.Advance = weights.Advance * GetAdvanceValue(context, piece, option) * (PAWNS[piece.Type] and 1 or survival)
 
+    -- Two Regents split the board between them, each keeping to his own half
+    if piece.HomeLeft ~= nil then
+        local half = math.floor(context.Match.Size / 2)
+        local outside = piece.HomeLeft and option.Column - half or half + 1 - option.Column
+
+        if outside > 0 then
+            parts.Position = (parts.Position or 0) - AIConfig.REGENT_HALF_PENALTY * outside
+        end
+    end
+
     -- Stepping straight back to last turn's tile goes nowhere
     local memory = context.Memory[piece.Id]
 
@@ -558,6 +571,43 @@ local function AddShots(context, piece, options)
     end
 end
 
+-- Archer Bishops loose an arrow down any straight or diagonal line at the first unit in range, from where they stand
+local function AddSnipes(context, piece, options)
+    if not context.Match:CanSnipe(piece) then return end
+
+    local range = PieceConfig.ArcherBishop.RANGE
+
+    for _, line in ipairs(ARROW_LINES) do
+        for step = 1, range do
+            local column = piece.Column + line[1] * step
+            local row = piece.Row + line[2] * step
+            if not BoardRules.IsOnBoard(column, row) then break end
+
+            local key = GetKey(column, row)
+            local target = context.Targets[key]
+
+            if target and context.Health[target] > 0 then
+                local hitChance = context.Match:GetHitChance(column, row)
+
+                if hitChance > 0 then
+                    table.insert(options, {
+                        Type = "Snipe",
+                        Column = piece.Column,
+                        Row = piece.Row,
+                        TargetColumn = column,
+                        TargetRow = row,
+                        Hits = {{Target = target, Damage = piece:GetDamage() * hitChance}},
+                    })
+                end
+
+                break
+            end
+
+            if context.StartOccupied[key] then break end
+        end
+    end
+end
+
 local function GetOptions(context, piece)
     local options = {{Type = "Stay", Column = piece.Column, Row = piece.Row}}
 
@@ -593,6 +643,10 @@ local function GetOptions(context, piece)
                 TargetRow = attack.Row,
                 Hits = {{Target = target, Damage = damage}},
             })
+        end
+
+        if piece.Type == "ArcherBishop" then
+            AddSnipes(context, piece, options)
         end
     end
 

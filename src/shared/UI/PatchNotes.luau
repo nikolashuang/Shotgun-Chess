@@ -1,10 +1,25 @@
 -- Game version shown in the corner of every screen, and the patch notes on the main menu
 -- Bump the last number for each release (a day can have several), and the middle one (resetting the last) only for a huge update
 local PatchNotes = {
-    VERSION = "0.8.1",
+    VERSION = "0.8.2",
 
     -- Newest first
     Releases = {
+        {
+            Version = "0.8.2",
+            Date = "Dec 8",
+            Title = "Gun Handling",
+            Notes = {
+                "Every shotgun now animates when it fires and reloads.",
+                "Pump, Buck Barrel and Knife Shotty tilt up and rack the slide after every shot before aiming again.",
+                "Double Barrel and Long Barrel break open to load their shells, then snap shut.",
+                "Pump-action guns tilt up while shells are loaded in one by one. Firing mid-reload cuts the reload short to shoot, then picks it back up.",
+                "You can now see other Kings reload in multiplayer.",
+                "Long Barrel rework: holds 2 shells (was 4), and now deals the same damage as the Pump, 5 up close down to 2 at max range. Range and tight spread are unchanged.",
+                "Pellets fly faster, so shots feel snappier.",
+                "With more than 5 shells, the shells on your HUD shrink to fit up to 7 in a row, then wrap onto new rows below, so you can always see your full ammo.",
+            },
+        },
         {
             Version = "0.8.1",
             Date = "Dec 6",

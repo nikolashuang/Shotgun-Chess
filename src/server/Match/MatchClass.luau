@@ -37,6 +37,10 @@ local BoardRemote = ReplicatedStorage.Remotes.BoardRemote
 
 local NecromancerConfig = PieceConfig.Necromancer
 local RegentConfig = PieceConfig.Regent
+local ArcherConfig = PieceConfig.ArcherBishop
+local ScoutConfig = PieceConfig.ScoutPawn
+-- Scout Pawn traps are numbered apart from the players' and the boss Hunter's
+local SCOUT_TRAP_ID_START = 200000
 local ArtifactPool = ExpeditionConfig.Artifacts.Pool
 
 -- Horn Flute and Calvary Drape let these actions be used more than once a turn
@@ -96,6 +100,9 @@ function MatchClass.new(player, shotgunName, className, enemies, aiRating)
     self.NextSoulId = 1
     -- Hunter traps too, since teammates see each other's
     self.NextTrapId = 1
+    -- Thorned Forest Scout Pawns' hidden spike traps: {Id, Column, Row}
+    self.ScoutTraps = {}
+    self.NextScoutTrapId = SCOUT_TRAP_ID_START
 
     self.Sides = {}
 
@@ -540,6 +547,13 @@ local function ApplySavedStatus(unit, saved)
     unit.BleedTurns = saved.BleedTurns or 0
     unit.BurnDamage = saved.BurnDamage or 0
     unit.BurnTurns = saved.BurnTurns or 0
+    -- Regional pieces' cooldowns and the half of the board a Regent watches
+    unit.SnipeTurn = saved.SnipeTurn
+    unit.TrapTurn = saved.TrapTurn
+
+    if saved.HomeLeft ~= nil then
+        unit.HomeLeft = saved.HomeLeft
+    end
 end
 
 MatchClass.ApplySavedStatus = ApplySavedStatus
@@ -550,6 +564,11 @@ local function GetSavedStatus(unit, saved)
     saved.BleedTurns = unit.BleedTurns
     saved.BurnDamage = unit.BurnDamage
     saved.BurnTurns = unit.BurnTurns
+    -- Pieces get new ids when a saved board is set up again; the old one links a Scout to its traps
+    saved.SavedId = unit.Id
+    saved.SnipeTurn = unit.SnipeTurn
+    saved.TrapTurn = unit.TrapTurn
+    saved.HomeLeft = unit.HomeLeft
 
     return saved
 end
@@ -599,6 +618,8 @@ function MatchClass:SaveState()
         },
         King = GetSavedStatus(king, {Column = king.Column, Row = king.Row, Health = king.Health, Ammo = king.Ammo, StunnedOnTurn = king.StunnedOnTurn}),
         Pieces = pieces,
+        ScoutTraps = self.ScoutTraps,
+        NextScoutTrapId = self.NextScoutTrapId,
     }
 end
 
@@ -643,9 +664,20 @@ function MatchClass:Setup()
         self:SendOthers(side, "PieceAdded", king.Id, king.Type, king.Team, king.Column, king.Row, king.Health, king.MaxHealth, king.ShotgunName, nil, side.ClassName)
     end
 
+    local newIds = {}
+
     for _, enemy in ipairs(self.Enemies) do
         local piece = self:AddPiece(enemy.Type, "Black", enemy.Column, enemy.Row, enemy.Health, nil, enemy.Class, enemy)
         ApplySavedStatus(piece, enemy)
+
+        if enemy.SavedId then
+            newIds[enemy.SavedId] = piece.Id
+        end
+    end
+
+    -- A saved board's Scout traps stay with the Scouts that laid them
+    for _, trap in ipairs(self.ScoutTraps) do
+        trap.ScoutId = trap.ScoutId and newIds[trap.ScoutId]
     end
 
     -- Summons keep the stats they had (summon upgrades included), so they're placed without an owner and given one after
@@ -888,6 +920,11 @@ function MatchClass:AddPiece(pieceType, team, column, row, health, owner, classN
     piece.Health = health or piece.MaxHealth
     piece.Owner = owner
     piece.ClassName = className
+
+    -- Each Regent keeps to the half of the board he started on
+    if pieceType == "Regent" then
+        piece.HomeLeft = column <= BoardConfig.SIZE // 2
+    end
     self.NextPieceId += 1
     self.Pieces[piece.Id] = piece
 
@@ -909,6 +946,11 @@ function MatchClass:CountPieces(pieceType, team)
     end
 
     return count
+end
+
+-- A Guard Pawn's shield stops hits coming from in front of it
+function MatchClass:IsShieldBlocked(piece, fromRow)
+    return PieceRules.IsShieldBlocked(piece.Type, piece.Team, piece.Row, fromRow)
 end
 
 -- attacker is the side dealing the damage, if any; isKingHit marks damage that builds that side's ultimate charge:
@@ -1162,6 +1204,7 @@ function MatchClass:OnUnitMoved(piece)
     end
 
     BossAbilityService.OnUnitMoved(self.Boss, piece)
+    self:SpringScoutTrap(piece)
 end
 
 -- The other team's traps on the way stop a commanded piece
@@ -1778,7 +1821,12 @@ function MatchClass:Fire(side, targetX, targetY, mode)
 
     for _, tile in pairs(hitTiles) do
         if IsEnemyTile(tile.Column, tile.Row) and IsHit(tile.Column, tile.Row) then
-            table.insert(targets, self:GetPieceAt(tile.Column, tile.Row))
+            local piece = self:GetPieceAt(tile.Column, tile.Row)
+
+            -- A Guard Pawn's shield takes the hit
+            if not self:IsShieldBlocked(piece, king.Row) then
+                table.insert(targets, piece)
+            end
         end
     end
 
@@ -1854,7 +1902,7 @@ function MatchClass:Fire(side, targetX, targetY, mode)
             table.insert(seen, {Id = hit.Piece ~= other.King and hit.Piece.Id or nil, Column = hit.Column, Row = hit.Row, Health = hit.Health})
         end
 
-        self:SendTo(other, "EnemyShotFired", king.Id, pellets, hitTiles, seen)
+        self:SendTo(other, "EnemyShotFired", king.Id, pellets, hitTiles, seen, shotType)
     end
 
     -- Knocked back enemies can land in traps
@@ -1919,10 +1967,12 @@ function MatchClass:Reload(side)
         return
     end
 
+    local shells = side.King:GetMaxAmmo() - side.King.Ammo
     if not side.King:Reload() then return end
 
     self:SpendEnergy(side, ActionCost.Reload, "Reload")
     side:Send("Reloaded")
+    self:SendOthers(side, "KingReloaded", side.King.Id, shells)
     self:FinishEvent()
 end
 
@@ -2030,8 +2080,9 @@ function MatchClass:Command(side, pieceId, column, row)
             return
         end
 
-        -- Attacks into smoke can miss: the piece still lunges, but the target takes nothing
-        if not self:RollHit(column, row, side) then
+        -- Attacks into smoke can miss, and a Guard Pawn's shield stops one from in front: the piece still lunges, but
+        -- the target takes nothing
+        if not self:RollHit(column, row, side) or self:IsShieldBlocked(target, piece.Row) then
             self:SendAttack(piece, target, false)
             self:FinishEvent()
             return
@@ -2284,6 +2335,7 @@ function MatchClass:StartEnemyTurn()
 
     self:RaiseDead()
     self:Rally()
+    self:LayScoutTraps()
 
     local plans = EnemyAIService.PlanTurn(self)
 
@@ -2326,6 +2378,7 @@ local SANDBOX_ENEMIES = {
     Pawn = true, Knight = true, Bishop = true, Rook = true, Queen = true, King = true,
     FallenPawn = true, FallenKnight = true, FallenBishop = true, FallenRook = true,
     Necromancer = true, Regent = true, Ghost = true, Zombie = true,
+    GuardPawn = true, ArcherBishop = true, ScoutPawn = true,
 }
 
 function MatchClass:CanSandbox(side)
@@ -2401,6 +2454,12 @@ function MatchClass:RunCompanion()
 
         local damage = piece:GetDamage() + (self:CallAbility(self.Sides.White, "GetAllyDamageBonus", piece) or 0)
         self:CallAbility(self.Sides.White, "OnAllyAttacked", piece)
+
+        if self:IsShieldBlocked(target, piece.Row) then
+            self:SendAttack(piece, target, false)
+            return
+        end
+
         local isCapture = self:DamagePiece(target, damage, self.Sides.White)
 
         if isCapture then
@@ -2546,6 +2605,116 @@ function MatchClass:Rally()
     end
 end
 
+--ARCHERS AND SCOUTS--
+
+-- Thorned Forest's Archer Bishops can snipe once their cooldown has passed
+function MatchClass:CanSnipe(piece)
+    return piece.Type == "ArcherBishop" and (not piece.SnipeTurn or self.Turn - piece.SnipeTurn > ArcherConfig.COOLDOWN)
+end
+
+-- The arrow flies like a shot from the Archer's tile and hits the first unit down the line
+function MatchClass:EnemySnipe(piece, column, row)
+    if not self:HasStandingKing() then return end
+
+    local kingSide = self:GetWhiteKingAt(column, row)
+    if kingSide and self:IsKingHidden(kingSide.King) then return end
+
+    piece.SnipeTurn = self.Turn
+    self:SendAll("BossAbility", piece.Id, "Snipe")
+
+    local damaged = {}
+
+    if self:RollHit(column, row) then
+        local health, targetId = self:DamageWhiteTile(column, row, piece:GetDamage())
+
+        if health then
+            table.insert(damaged, {Id = targetId, Column = column, Row = row, Health = health})
+        end
+    end
+
+    local tile = {Column = column, Row = row}
+    self:SendAll("EnemyShotFired", piece.Id, {{X = column - 0.5, Y = row - 0.5}}, {tile}, damaged)
+end
+
+function MatchClass:GetScoutTrapAt(column, row)
+    for i, trap in ipairs(self.ScoutTraps) do
+        if trap.Column == column and trap.Row == row then return trap, i end
+    end
+
+    return nil
+end
+
+-- Traps a Scout has hidden that are still on the board
+function MatchClass:CountScoutTraps(scout)
+    local count = 0
+
+    for _, trap in ipairs(self.ScoutTraps) do
+        if trap.ScoutId == scout.Id then
+            count += 1
+        end
+    end
+
+    return count
+end
+
+-- Before the enemies plan, each ready Scout Pawn hides a trap on a free tile in reach, as close to the player's King
+-- as it can, until it has MAX_TRAPS of its own out. Laying one doesn't use up the Scout's turn
+function MatchClass:LayScoutTraps()
+    local focus = self:GetFocusSide()
+    if not focus then return end
+
+    local player = focus.King
+    local range = ScoutConfig.RANGE
+
+    for _, scout in pairs(self.Pieces) do
+        if scout.Type ~= "ScoutPawn" or scout.Team ~= "Black" then continue end
+        if scout:IsStunned() or scout.isResting then continue end
+        if self:CountScoutTraps(scout) >= ScoutConfig.MAX_TRAPS then continue end
+        if scout.TrapTurn and self.Turn - scout.TrapTurn <= ScoutConfig.COOLDOWN then continue end
+
+        local best, bestDistance = nil, math.huge
+
+        for column = scout.Column - range, scout.Column + range do
+            for row = scout.Row - range, scout.Row + range do
+                if BoardRules.IsOnBoard(column, row) and not self:IsOccupied(column, row) and not self:GetScoutTrapAt(column, row) then
+                    local distance = BoardRules.GetDistance(column, row, player.Column, player.Row)
+
+                    if distance < bestDistance then
+                        best, bestDistance = {Column = column, Row = row}, distance
+                    end
+                end
+            end
+        end
+
+        if best then
+            -- Hidden: the player only finds out when one is stepped on
+            table.insert(self.ScoutTraps, {Id = self.NextScoutTrapId, Column = best.Column, Row = best.Row, ScoutId = scout.Id})
+            self.NextScoutTrapId += 1
+            scout.TrapTurn = self.Turn
+        end
+    end
+end
+
+-- Any white unit touching a Scout trap breaks it and takes its damage: Kings and summons alike
+function MatchClass:SpringScoutTrap(unit)
+    if unit.Team ~= "White" then return end
+
+    local trap, index = self:GetScoutTrapAt(unit.Column, unit.Row)
+    if not trap then return end
+
+    table.remove(self.ScoutTraps, index)
+
+    local health, targetId = self:DamageWhiteTile(unit.Column, unit.Row, ScoutConfig.DAMAGE)
+
+    -- Shown only now, then snapped shut
+    self:SendAll("TrapsPlaced", {trap})
+    self:SendAll("TrapSprung", trap.Id, targetId, health)
+
+    if not targetId then
+        self:SendAll("KingAttacked", nil, health)
+    end
+end
+
 --ENEMY ACTIONS--
 
 -- Every plan was made against the same board, so attacks resolve first and then everyone moves at once
@@ -2561,6 +2730,8 @@ function MatchClass:RunEnemyPlans(plans)
             self:EnemyAttack(piece, plan.TargetColumn, plan.TargetRow)
         elseif piece and plan.Type == "Shoot" then
             self:EnemyShoot(piece, plan.AimX, plan.AimY)
+        elseif piece and plan.Type == "Snipe" then
+            self:EnemySnipe(piece, plan.TargetColumn, plan.TargetRow)
         end
     end
 
@@ -2701,7 +2872,7 @@ end
 
 -- Enemy pawns reaching the player's back row are promoted at full health; the player's own pawns never are
 function MatchClass:TryPromote(piece)
-    if piece.Type ~= "Pawn" or piece.Team ~= "Black" then return end
+    if not PieceRules.IsPawn(piece.Type) or piece.Type == "FallenPawn" or piece.Team ~= "Black" then return end
     if piece.Row ~= 1 then return end
     if not self.Pieces[piece.Id] then return end
 

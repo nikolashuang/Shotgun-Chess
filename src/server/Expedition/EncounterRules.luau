@@ -108,25 +108,69 @@ function EncounterRules.Generate(points, kind, random, settings)
     local spend = math.max(points - reserved, 0)
     local majors = {}
 
+    -- A Guard Pawn wall joins in one piece the first time, then grows a Pawn at a time
+    local function GetGroup(pieceType)
+        return (counts[pieceType] or 0) == 0 and EnemyConfig.GroupSize[pieceType] or 1
+    end
+
+    local function CanBuy(pieceType)
+        local group = GetGroup(pieceType)
+        local cap = EnemyConfig.MaxCount[pieceType]
+
+        return Points[pieceType] * group <= spend and (not cap or (counts[pieceType] or 0) + group <= cap)
+    end
+
+    local function Buy(pieceType)
+        for _ = 1, GetGroup(pieceType) do
+            table.insert(majors, pieceType)
+            counts[pieceType] = (counts[pieceType] or 0) + 1
+            spend -= Points[pieceType]
+        end
+    end
+
+    -- Pieces every army of the region fields (King's Throne's two Regents) come first
+    for _, pieceType in ipairs(pool) do
+        local minimum = EnemyConfig.MinCount[pieceType] or 0
+
+        while (counts[pieceType] or 0) < minimum and CanBuy(pieceType) do
+            Buy(pieceType)
+        end
+    end
+
+    -- Once a Guard Pawn wall stands, it grows to its full size before anything else is bought
+    local function HasWall()
+        return (counts.GuardPawn or 0) > 0
+    end
+
     while true do
+        if HasWall() and CanBuy("GuardPawn") then
+            Buy("GuardPawn")
+            continue
+        end
+
         local options = {}
 
         for _, pieceType in ipairs(pool) do
-            local cost = Points[pieceType]
-            local cap = EnemyConfig.MaxCount[pieceType]
             local isMajor = pieceType ~= pawnType and pieceType ~= "Queen" and pieceType ~= "King"
 
-            if isMajor and cost <= spend and (not cap or (counts[pieceType] or 0) < cap) then
+            if isMajor and CanBuy(pieceType) then
                 table.insert(options, pieceType)
             end
         end
 
         if #options == 0 then break end
 
-        local pick = PickMajor(random, options)
-        table.insert(majors, pick)
-        counts[pick] = (counts[pick] or 0) + 1
-        spend -= Points[pick]
+        Buy(PickMajor(random, options))
+    end
+
+    -- Guard Pawns are Pawns, so a wall can also take the points held back for Pawns
+    if HasWall() then
+        spend += reserved
+        reserved = 0
+
+        while CanBuy("GuardPawn") do
+            Buy("GuardPawn")
+        end
     end
 
     local pawns = hasPawns and math.clamp(spend + reserved, 0, EnemyConfig.MAX_PAWNS) or 0
@@ -173,13 +217,73 @@ function EncounterRules.Generate(points, kind, random, settings)
         return ambush ~= nil and candidate[2] > ambushRow
     end
 
+    -- Guard Pawns stand side by side in one row, as far forward as there's room for the whole wall
+    local guards = counts.GuardPawn or 0
+
+    if guards > 0 and not ambush then
+        local firstRow = EnemyConfig.FIRST_ROW + BoardConfig.SIZE - BoardConfig.DEFAULT_SIZE
+        local isFree = {}
+
+        for _, tile in ipairs(free) do
+            isFree[GetKey(tile[1], tile[2])] = true
+        end
+
+        for row = firstRow, BoardConfig.SIZE do
+            local starts = {}
+
+            for start = 1, BoardConfig.SIZE - guards + 1 do
+                local fits = true
+
+                for column = start, start + guards - 1 do
+                    if not isFree[GetKey(column, row)] then
+                        fits = false
+                        break
+                    end
+                end
+
+                if fits then table.insert(starts, start) end
+            end
+
+            if #starts > 0 then
+                local start = starts[random:NextInteger(1, #starts)]
+
+                for column = start, start + guards - 1 do
+                    TakeTile(function(candidate)
+                        return candidate[1] == column and candidate[2] == row
+                    end)
+                    Place("GuardPawn", column, row)
+                end
+
+                guards = 0
+                break
+            end
+        end
+    end
+
     -- Bishops alternate square colors so neither color is safe from them
     local bishops = 0
+    -- Each Regent watches his own half of the board
+    local regents = 0
+    local half = BoardConfig.SIZE // 2
 
     for _, pieceType in ipairs(majors) do
         local tile = nil
 
-        if pieceType == "Bishop" or pieceType == "FallenBishop" then
+        if pieceType == "GuardPawn" then
+            -- Already standing in the wall
+            if guards == 0 then continue end
+            guards -= 1
+        end
+
+        if pieceType == "Regent" then
+            local isLeft = regents % 2 == 0
+            tile = TakeTile(function(candidate)
+                return (candidate[1] <= half) == isLeft and not IsAboveKing(candidate)
+            end)
+            regents += 1
+        end
+
+        if pieceType == "Bishop" or pieceType == "FallenBishop" or pieceType == "ArcherBishop" then
             local color = bishops % 2
             tile = TakeTile(function(candidate)
                 return (candidate[1] + candidate[2]) % 2 == color

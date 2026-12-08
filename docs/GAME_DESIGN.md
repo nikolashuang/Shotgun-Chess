@@ -117,7 +117,7 @@ Shotguns are bought in the Shop with gold and equipped in the Armory. Only the P
 | Pump (starter) | — | 5 | 3 | 64° | 5→2 | Basic shotgun |
 | Double Barrel | 7000 | 2 | 2 *(placeholder)* | 64° | 3.5→2.5, x2 | Every shot fires both barrels: 2 shells, double damage. Holds one shot, so it reloads after every blast (Nov 2026) |
 | Buck Barrel | 7100 | 4 | 3 | 64° | 5→3 | Knockback 1 tile |
-| Long Barrel | 8500 | 4 | 4 | 24° *(placeholder)* | 3→1 | Very tight cone; falloff nerfed to 1 at max range (Nov 2026) |
+| Long Barrel | 8500 | 2 | 4 | 24° *(placeholder)* | 5→2 | Very tight cone; ammo cut to 2 and damage set to the Pump's 5→2 (Dec 8 2026) |
 | Knife Shotty | 7400 | 5 | 3 | 64° | 5→2 | Alt mode: knife swing |
 
 **Knockback (Buck Barrel):** every enemy the shot hits and doesn't kill is pushed 1 tile straight away from the king (one of the 8 directions). If the tile is off the board or occupied, it stays put with no extra damage. Kings can't be knocked back. Enemies farther from the king are pushed first, so a line of enemies all move back together. The precise shot was removed (Nov 2026).
@@ -221,10 +221,10 @@ A replayable roguelike run, separate from Story Mode. Spec: the Expedition desig
 ### Enemies
 
 - Point budgets: Act starting allocation 6 / 12 / 18 (Elite mode +5: 11 / 17 / 23). Normal Battle = allocation, Elite = +6, Boss = +12. Winning a Normal or Elite Battle raises the allocation by 3; encounter fights use it without raising it. A new Act resets it to that Act's start.
-- Costs: Pawn 1, Knight 3, Bishop 3, Rook 5, Queen 9, King 0, Necromancer 7. Elites and Bosses always field one Queen (her 9 comes out of the budget); Bosses add the region's King on his fixed tile (Queen column 5, King column 6 of the back row). 2 points are kept for Pawns, Knights/Bishops/Rooks (and Necromancers in Gravehollow) spend most of the rest with Rooks likelier as the budget grows, then Pawns fill (max 5). Max 1 Queen, 2 Necromancers. Bishops alternate square colors.
+- Costs: Pawn 1, Knight 3, Bishop 3, Rook 5, Queen 9, King 0, Necromancer 7, Regent 4, Guard Pawn 2, Archer Bishop 3, Scout Pawn 2. Elites and Bosses always field one Queen (her 9 comes out of the budget); Bosses add the region's King on his fixed tile (Queen column 5, King column 6 of the back row). 2 points are kept for Pawns, Knights/Bishops/Rooks (and Necromancers in Gravehollow) spend most of the rest with Rooks likelier as the budget grows, then Pawns fill (max 5). Max 1 Queen, 2 Necromancers, 2 Regents, 5 Guard Pawns, 3 Archer Bishops, 3 Scout Pawns. Bishops (Archers included) alternate square colors.
 - Enemies spawn on rows 7–10 (the back of the 10×10 board).
 - Armies with a King are beaten by killing the King, armies without one by clearing every enemy piece.
-- **Act scaling** (Patch 0.6.6, `ExpeditionConfig.Scaling`): health +20% in Act II and +40% in Act III over base, rounded up; damage +1 in Act II and +2 in Act III for every scaled piece, Pawns included. Enemy Kings get the health scaling only. The Regent is tuned for King's Throne and isn't scaled. The Necromancer and Fallen Knight keep their own stats. Player summons don't scale with Acts. Promoted pawns take the Act's stats for their new piece.
+- **Act scaling** (Patch 0.6.6, `ExpeditionConfig.Scaling`): health +20% in Act II and +40% in Act III over base, rounded up; damage +1 in Act II and +2 in Act III for every scaled piece, Pawns included. Enemy Kings get the health scaling only. The Regent, Guard Pawn, Archer Bishop and Scout Pawn are tuned for their Act I region and aren't scaled. The Necromancer and Fallen Knight keep their own stats. Player summons don't scale with Acts. Promoted pawns take the Act's stats for their new piece.
 - **Boss Kings** fight with their region's class: King's Throne Monarch, Thorned Forest Hunter, Cliffside Bandit, Outskirts Gunslinger, Gravehollow Reaper.
 - **Regional AI:** every region uses the same AI with its own directive multipliers and risk tolerance (`ExpeditionConfig.Regions[...].AIWeights` / `Risk`): King's Throne defends and avoids bad trades, Thorned Forest weights position (blocking escape tiles) and teamwork, Cliffside position and advance (confinement), Outskirts attack with low risk aversion, Gravehollow defends its Necromancers and trades freely.
 
@@ -232,9 +232,36 @@ A replayable roguelike run, separate from Story Mode. Spec: the Expedition desig
 
 Rook variant: 12 health, 3 damage, 7 points, Rook movement. Before planning, a Necromancer whose raise is ready spends its action raising the most valuable fallen ally within 3 tiles onto its free death tile at half its max health (rounded up), with its Act-scaled damage; the raised piece can't act until the next enemy turn. 3-turn cooldown, 2 raises each. Can't raise Kings, Queens or Necromancers; a piece is raised once per battle; raised pieces drop no Reaper souls. The AI keeps it back (high Evade) and walks it toward fallen allies while a raise is ready. Its sprite (Nov 28 2026) is the Rook recolored deep purple with a lavender outline, a staff with a green orb slung across its back (`art/tools/build_atlas.py` `SPECIAL`, `add_staff`); before that it was the Rook tinted green.
 
-### Regent (King's Throne, Patch 0.6.6)
+### Regent (King's Throne, Patch 0.6.6, reworked Dec 8 2026)
 
-Knight variant: 7 health, 4 damage, 4 points, Knight movement (jumps traps like a Knight), max 2 per army, King's Throne only. Uses the Knight's sprite tinted red (`PieceConfig.SpriteStandIns`) until he gets his own red-cloaked sprite. **Rally is his action:** at the start of each enemy turn (after Necromancers raise), a Regent with any ally in the 3×3 around him rallies them instead of attacking: each gets a 1-health shield until the next enemy turn and +1 damage (`PieceConfig.Regent`). A rallying Regent can still move. Rallies don't stack between Regents, and last turn's rally wears off before the next. With no ally near, he attacks like a Knight. AI weights favour Teamwork and Position (`AIConfig.Weights.Regent`).
+Knight variant: 7 health, 4 damage, 4 points, Knight movement (jumps traps like a Knight), King's Throne only. Uses the Knight's sprite tinted red (`PieceConfig.SpriteStandIns`) until he gets his own red-cloaked sprite. **Rally is his action:** at the start of each enemy turn (after Necromancers raise), a Regent with any ally in the 3×3 around him rallies them instead of attacking: each gets a 1-health shield until the next enemy turn and +1 damage (`PieceConfig.Regent`). A rallying Regent can still move. Rallies don't stack between Regents, and last turn's rally wears off before the next. With no ally near, he attacks like a Knight. AI weights favour Teamwork and Position (`AIConfig.Weights.Regent`).
+
+- **Min and max 2 per army** (Dec 8 2026, `Enemies.MinCount`): King's Throne armies buy their Regents before anything else, as many as the budget allows; when the points only cover one, that army has one.
+- **Each Regent covers half the board** (Dec 8 2026): the first spawns on the left half, the second on the right (`EncounterRules`), and each keeps to the half he started in (`piece.HomeLeft`; the AI takes `AIConfig.REGENT_HALF_PENALTY` off a move per tile it ends outside his half).
+
+### Guard Pawn (King's Throne, Dec 8 2026)
+
+Pawn variant: 4 health, 1 damage, 2 points, Pawn movement, max 5 per army. Tinted steel-grey Pawn sprite until it gets its own.
+
+- **Body Shield:** always raised toward the player (the way it marches). Hits from any tile in front of it (straight or diagonal) deal nothing: shotgun blasts, Fan the Hammer shots, commanded pieces' attacks and the Fallen Knight's. Hits from the sides (same row) or from behind land as normal. Effects that don't come from a direction (bleed, burn, traps) aren't blocked (`PieceRules.IsShieldBlocked`).
+- **Wall:** Guard Pawns join an army 3 at a time the first time they're picked (`Enemies.GroupSize`), then the wall grows to 5 before anything else is bought, also using the points held back for Pawns, and every Guard Pawn in an army spawns side by side in one row, as far forward as there's room. In an Ambush they surround the King individually.
+- The AI knows its front is safe (`AIBoard.GetKingDamage`), and the damage preview shows nothing for a blocked hit.
+- Promotes like a normal Pawn on the player's back row (the shield goes with it).
+
+### Archer Bishop (Thorned Forest, Dec 8 2026)
+
+Bishop variant: 5 health, 3 damage, 3 points, Bishop movement and attacks, max 3 per army. Tinted green Bishop sprite until it gets its own.
+
+- **Snipe:** instead of attacking or moving, fires an arrow along any straight or diagonal line (like a Queen) at the first unit within 4 tiles, for its own damage (`PieceConfig.ArcherBishop`). Smoke, Stealth Cloth and the like stop it as they stop any enemy attack. 3-turn cooldown (fires on turn N, next on N+4). Drawn as a single shot from its tile with a "Snipe" callout.
+- The AI likes to sit 3–4 tiles from the player's King (`AIConfig.PREFERRED_RANGE`), and hurt Archers lose slide range like Bishops.
+
+### Scout Pawn (Thorned Forest, Dec 8 2026)
+
+Pawn variant: 3 health, 1 damage, 2 points, Pawn movement, max 3 per army. Tinted khaki Pawn sprite until it gets its own.
+
+- **Bush Traps:** at the start of the enemy turn (before planning), a ready Scout hides a spike trap on a free tile within 2 tiles of itself, the one closest to the player's King (`PieceConfig.ScoutPawn`). Laying it doesn't use up the Scout's turn. Every other turn (lays on N, next on N+2). At most 3 traps out per Scout (Dec 8 2026); a dead Scout's traps stay on the board.
+- Traps are invisible. Any white unit stepping on one, the King or a summon (Dec 8 2026), takes 1 damage and breaks it. Enemy pieces don't set them off. Traps are saved with the battle when the player leaves.
+- Promotes like a normal Pawn (the trap ability goes with it).
 
 ### Artifacts (Patch 0.6.6)
 
@@ -454,6 +481,11 @@ Not yet specified in the design doc. Do not implement guesses without confirming
 - Enemy King shotgun ammo, and whether bosses use their class abilities
 - Regional King and Queen boss abilities (the class abilities now exist for them to use)
 - Expedition: Artifact prices (placeholders) and Shop stock size, the Flame Doll's tuning (Burn and Heat numbers), Regent sprite, whether Rally stacks between Regents (it doesn't for now), King's Throne and Thorned Forest Regional Encounters, the Regional Encounter assumptions listed in the Expedition section (sniper patterns, payload waves, Ghost/Zombie stats, the Mansion layout and its chest rewards, failure penalties), how often Treasure Hunts find Artifacts, Silver amounts (placeholders), whether Elite Expedition needs unlocking, whether Rest heals the Fallen Knight (currently the same 70%)
+- Act I regional pieces (Dec 8 2026), built with these assumptions:
+  - **Guard Pawn walls are rare early:** two Regents (8) plus a 3-Pawn wall (6) need about 16 points, so walls show up from mid Act I and in Elites, nearly always at the full 5. A shot fired from the same row counts as from the side.
+  - **Archer Snipe** replaces both its attack and its move that turn, and hits the first unit in the line (it can't shoot past one).
+  - **Scout traps:** placed within 2 tiles of the Scout, closest to the player's King; laying one is free (the Scout still moves or attacks); enemy pieces never set them off.
+  - Guard and Scout Pawns promote like normal Pawns, losing their ability.
 - Exact ranges/arcs for Double Barrel and Long Barrel
 - Duel reward amounts and ranked play; whether bolas should skip 3 King turns or fewer
 - Duels with two Outlaws show only the most recent smoke cloud on each screen

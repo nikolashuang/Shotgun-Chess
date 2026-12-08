@@ -16,6 +16,11 @@ local PieceConfig = {
         Necromancer = 12,
         -- King's Throne Knight variant, already scaled for Act I
         Regent = 7,
+        -- King's Throne Pawn variant
+        GuardPawn = 4,
+        -- Thorned Forest variants
+        ArcherBishop = 5,
+        ScoutPawn = 3,
         -- Regional Encounters: Deadman Walking's snipers can't be hurt, only stunned; Dangerous Payload's cart;
         -- Haunted Mansion's undead
         SniperBishop = 5,
@@ -37,6 +42,9 @@ local PieceConfig = {
         FallenRook = 5,
         Necromancer = 3,
         Regent = 4,
+        GuardPawn = 1,
+        ArcherBishop = 3,
+        ScoutPawn = 1,
         Ghost = 3,
         Zombie = 4,
     },
@@ -73,6 +81,23 @@ local PieceConfig = {
         DAMAGE = 1,
     },
 
+    -- Archer Bishops can loose an arrow along any straight or diagonal line (like a Queen) at the first unit within
+    -- RANGE tiles, for their own damage, instead of attacking; COOLDOWN enemy turns before the next one
+    ArcherBishop = {
+        RANGE = 4,
+        COOLDOWN = 3,
+    },
+
+    -- Scout Pawns hide a spike trap on a free tile within RANGE of themselves, as close to the player's King as they
+    -- can, every other enemy turn; at most MAX_TRAPS hidden at once per Scout. Any white unit (King or summon)
+    -- stepping on one takes DAMAGE and breaks it
+    ScoutPawn = {
+        RANGE = 2,
+        COOLDOWN = 1,
+        MAX_TRAPS = 3,
+        DAMAGE = 1,
+    },
+
     -- Pieces without their own sprite yet borrow another piece's, tinted
     SpriteStandIns = {
         SniperBishop = {Sprite = "Bishop", Tint = Color3.fromHex("C8644F")},
@@ -81,6 +106,9 @@ local PieceConfig = {
         Zombie = {Sprite = "Pawn", Tint = Color3.fromHex("8FB86A")},
         -- A Knight in a red cloak, until he gets his own sprite
         Regent = {Sprite = "Knight", Tint = Color3.fromHex("D0503C")},
+        GuardPawn = {Sprite = "Pawn", Tint = Color3.fromHex("A9B4C2")},
+        ArcherBishop = {Sprite = "Bishop", Tint = Color3.fromHex("7FA35B")},
+        ScoutPawn = {Sprite = "Pawn", Tint = Color3.fromHex("B39B5E")},
     },
 
     SUMMONABLE = {"Pawn", "Knight", "Bishop", "Rook", "Queen"},
