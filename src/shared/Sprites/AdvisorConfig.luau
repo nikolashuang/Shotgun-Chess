@@ -2,7 +2,7 @@
 -- Each frame is his circle with him in it, a closed book held to his chest (his head rises over the ring); each
 -- animation is one row
 local AdvisorConfig = {
-    ASSET_ID = "rbxassetid://93290518751754",
+    ASSET_ID = "rbxassetid://136986863694431",
 
     WIDTH = 96,
     HEIGHT = 100,

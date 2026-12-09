@@ -4,6 +4,7 @@ local TweenService = game:GetService("TweenService")
 
 local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
 local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
+local RegionalSpriteConfig = require(ReplicatedStorage.Shared.Sprites.RegionalSpriteConfig)
 local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local AnimatedSpriteClass = require(script.Parent.AnimatedSpriteClass)
 local EffectSpriteClass = require(script.Parent.EffectSpriteClass)
@@ -55,7 +56,12 @@ local SHIELD_TRANSPARENCY = 0.15
 local SHIELD_FADE_TIME = 0.25
 local SMALL_SHIELD_SCALE = 0.8
 local HIDDEN_TRANSPARENCY = 0.6
-local SMALL_PIECES = {Pawn = true, FallenPawn = true}
+-- A Prowler Rook in Stealth fades out completely; a hit makes him shine through for a moment, like paint thrown
+-- over someone invisible, then he's gone again
+local STEALTH_FADE_TIME = 0.4
+local STEALTH_FLASH_TRANSPARENCY = 0.2
+local STEALTH_FLASH_TIME = 0.6
+local SMALL_PIECES = {Pawn = true, FallenPawn = true, GuardPawn = true, ScoutPawn = true, SkirmisherPawn = true, DynamiterPawn = true}
 local FALLEN_PIECES = {FallenKnight = true, FallenPawn = true, FallenBishop = true, FallenRook = true}
 -- The heal's ring sits this far above the bottom of its frame, so it lines up with the piece's feet
 local HEAL_RING_LIFT = 5 * PIXEL
@@ -116,7 +122,8 @@ end
 -- Height of the top of the sprite's head inside the rig, in tiles from the rig's top
 local function GetHeadTop(pieceType)
     local standIn = PieceConfig.SpriteStandIns[pieceType]
-    local headRow = SpriteConfig.HeadRows[standIn and standIn.Sprite or pieceType]
+    local isRegional = RegionalSpriteConfig.ASSET_ID ~= "rbxassetid://0" and RegionalSpriteConfig.HeadRows[pieceType]
+    local headRow = isRegional or SpriteConfig.HeadRows[standIn and standIn.Sprite or pieceType]
 
     return BODY_BOTTOM - SpriteConfig.CELL_TILES * (1 - headRow / SpriteConfig.CELL)
 end
@@ -351,8 +358,18 @@ function PieceRigClass:DrawTicks()
 end
 
 function PieceRigClass:SetHealth(health, maxHealth)
+    local wasHealth = self.Health
     self.MaxHealth = maxHealth or self.MaxHealth
     self.Health = health
+
+    -- A hit on a Prowler in Stealth shows him for a moment; one that kills him brings him back for good
+    if self.isStealthed and wasHealth and health < wasHealth then
+        if health <= 0 then
+            self:SetStealthed(false)
+        else
+            self:FlashStealthed()
+        end
+    end
     self:DrawTicks()
 
     local fill = UDim2.fromScale(math.clamp(health / self.MaxHealth, 0, 1), 1)
@@ -428,6 +445,48 @@ end
 -- The Stealth Cloth fades a King while nothing can target him
 function PieceRigClass:SetHidden(isHidden)
     self.Sprite.Image.ImageTransparency = isHidden and HIDDEN_TRANSPARENCY or 0
+end
+
+-- A Prowler Rook vanishes completely, health bar and all, and fades back in when his Stealth ends
+function PieceRigClass:SetStealthed(isStealthed)
+    if self.isStealthed == isStealthed then return end
+    self.isStealthed = isStealthed
+
+    local image = self.Sprite.Image
+    local fadeTime = SpeedController.Scale(STEALTH_FADE_TIME)
+
+    if isStealthed then
+        self.isHovered = false
+        self.HealthBar.Visible = false
+
+        local fade = TweenService:Create(image, TweenInfo.new(fadeTime), {ImageTransparency = 1})
+        fade.Completed:Connect(function()
+            if self.isStealthed then
+                self.Rig.Visible = false
+            end
+        end)
+        fade:Play()
+    else
+        self.Rig.Visible = true
+        self.HealthBar.Visible = true
+        image.ImageTransparency = 1
+        TweenService:Create(image, TweenInfo.new(fadeTime), {ImageTransparency = 0}):Play()
+    end
+end
+
+function PieceRigClass:FlashStealthed()
+    local image = self.Sprite.Image
+
+    self.Rig.Visible = true
+    image.ImageTransparency = STEALTH_FLASH_TRANSPARENCY
+
+    local fade = TweenService:Create(image, TweenInfo.new(SpeedController.Scale(STEALTH_FLASH_TIME), Enum.EasingStyle.Quad, Enum.EasingDirection.In), {ImageTransparency = 1})
+    fade.Completed:Connect(function()
+        if self.isStealthed then
+            self.Rig.Visible = false
+        end
+    end)
+    fade:Play()
 end
 
 -- The bubble fades away when the shield breaks or runs out
@@ -596,6 +655,8 @@ function PieceRigClass:KnockOver(direction)
 end
 
 function PieceRigClass:SetHovered(hovered)
+    if self.isStealthed then return end
+
     self.isHovered = hovered
 
     if hovered then

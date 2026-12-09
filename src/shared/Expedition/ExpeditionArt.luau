@@ -1,26 +1,26 @@
 -- Uploaded images; Expedition map trims are built by art/tools/build_expedition_art.py into art/expedition/,
 -- the encounter icons are art/expedition/expedition_encounter_icons.png (from expedition_encounter_icons.blend)
 local ExpeditionArt = {
-    LOGO = "rbxassetid://88380874545396",
+    LOGO = "rbxassetid://139446323379736",
 
     -- Encounter badges as 32x32 Hi-Bit sprites drawn at 3x in NODE_TILE slots, side by side; built by art/tools/build_hibit.py
-    -- (Dec 1 2026; the painted originals are rbxassetid://133113025848681)
-    NODE_ICONS = "rbxassetid://135197509015914",
+    -- (Dec 1 2026; the painted originals are rbxassetid://89137194701392)
+    NODE_ICONS = "rbxassetid://132163261141340",
     NODE_TILE = 100,
     NodeOrder = {Battle = 0, Elite = 1, Boss = 2, Mystery = 3, Shop = 4, Rest = 5},
     LEGEND_ORDER = {"Battle", "Elite", "Boss", "Mystery", "Shop", "Rest"},
 
     -- Nikolas's painted parchment, cut by art/tools/build_parchment.py. The legend sits on the page itself,
     -- 768x1024 and nine-sliced so the torn corners keep their shape
-    PARCHMENT = "rbxassetid://104068274804411",
+    PARCHMENT = "rbxassetid://123931404078644",
     PARCHMENT_SLICE = Rect.new(140, 160, 628, 864),
     PARCHMENT_SLICE_SCALE = 0.6,
     -- The map's tall sheet, scrolled through with the routes: the page with its middle repeated, stacked top to
     -- bottom from pieces this many pixels tall (Roblox images stop at 1024)
     PARCHMENT_TALL = {
-        {Image = "rbxassetid://137756361002019", Height = 983},
-        {Image = "rbxassetid://95195103548580", Height = 983},
-        {Image = "rbxassetid://106788317170117", Height = 981},
+        {Image = "rbxassetid://86405203233553", Height = 983},
+        {Image = "rbxassetid://73465450365465", Height = 983},
+        {Image = "rbxassetid://136746616646670", Height = 981},
     },
 
     -- Ink is the writing and icons, Faint the routes not walked, Accent the route walked and the selected node,
@@ -65,15 +65,15 @@ local ExpeditionArt = {
     -- World map islands rendered by art/tools/build_islands.py, ISLAND_SIZE pixels square
     -- Row 0 is the islands in color, row 1 the same islands grayed out, row 2 the chain and padlock layers
     -- Still used for the Singleplayer cards and their locks
-    ISLANDS = "rbxassetid://84139968706737",
+    ISLANDS = "rbxassetid://123273613803193",
     ISLAND_SIZE = 160,
     IslandColumn = {KingsThrone = 0, ThornedForest = 1, Cliffside = 2, Outskirts = 3, Gravehollow = 4},
     LockColumn = {ChainA = 0, ChainB = 1, Lock = 2},
 
     -- Rest Site campfire, built by art/tools/build_rest_camp.py and build_rest_art.py
     -- The fire sheet plays over the background; each version (party, or the Fallen Knight) has its own rows
-    REST_BACKGROUND = "rbxassetid://133730252181741",
-    REST_FIRE = "rbxassetid://138717388200632",
+    REST_BACKGROUND = "rbxassetid://87954953985177",
+    REST_FIRE = "rbxassetid://92262622151197",
     REST_FIRE_FRAME = Vector2.new(195, 100),
     REST_FIRE_FRAMES = 12,
     REST_FIRE_COLUMNS = 4,
@@ -83,31 +83,31 @@ local ExpeditionArt = {
     REST_FIRE_RECT = {480 / 1672, 250 / 941, 780 / 1672, 400 / 941},
     REST_ASPECT = 1672 / 941,
     -- The Rest Site's choice cards, built by art/tools/build_rest_cards.py; Train's card is no longer offered
-    REST_CARDS = "rbxassetid://135905483379568",
+    REST_CARDS = "rbxassetid://98292634582200",
     REST_CARD_SIZE = Vector2.new(96, 72),
     RestCardOrder = {Rest = 0, Train = 1, GunMaintenance = 2},
 
     -- Treasure Hunt's shovel cursor, rendered by art/tools/build_shovel.py and outlined by build_shovel_cursor.py
     -- A 32px drawing shown at SHOVEL_SIZE pixels; SHOVEL_TIP is where the blade's tip sits in it, which follows the mouse
-    SHOVEL_CURSOR = "rbxassetid://95543984004751",
+    SHOVEL_CURSOR = "rbxassetid://73142338910871",
     SHOVEL_SIZE = 64,
     SHOVEL_TIP = Vector2.new(0.203, 0.797),
 
     -- Treasure Hunt dig sites per region and the sprites laid over dug tiles, rendered by
     -- art/tools/build_treasure_board.py. Sprites sit side by side, one tile each, in the order of TREASURE_SPRITES
     TREASURE_BOARDS = {
-        KingsThrone = "rbxassetid://106191898000012",
-        ThornedForest = "rbxassetid://131999741734107",
-        Cliffside = "rbxassetid://136841875780079",
-        Outskirts = "rbxassetid://132817391457666",
-        Gravehollow = "rbxassetid://111353971910356",
+        KingsThrone = "rbxassetid://139017247500547",
+        ThornedForest = "rbxassetid://87208530571822",
+        Cliffside = "rbxassetid://77736149041429",
+        Outskirts = "rbxassetid://111604690110577",
+        Gravehollow = "rbxassetid://118128328632839",
     },
     -- The dig sites are drawn as 10x10 grids of 32 pixel tiles; a smaller board shows only its bottom left corner
     TREASURE_BOARD_TILES = 10,
     TREASURE_BOARD_TILE_PIXELS = 32,
     -- The crater a dig leaves, drawn DIG_SIZE tiles wide
-    TREASURE_CRATER = "rbxassetid://98603567254359",
-    TREASURE_SPRITE_SHEET = "rbxassetid://95970306815842",
+    TREASURE_CRATER = "rbxassetid://82028002856508",
+    TREASURE_SPRITE_SHEET = "rbxassetid://86318257929615",
     TREASURE_SPRITE_SIZE = 32,
     TREASURE_SPRITES = {Dirt = 0, Hole = 1, Chest = 2},
 
@@ -115,26 +115,26 @@ local ExpeditionArt = {
     -- 418x235 cell grid and shared palette, laid over 1672x941 like the camp
     -- Encounters without their own art yet use FALLBACK_BACKGROUND
     MysteryBackgrounds = {
-        Altar = "rbxassetid://112897243825722",
-        Ambush = "rbxassetid://93874929183251",
-        Gunsmith = "rbxassetid://112396041269901",
-        FallenKnight = "rbxassetid://90028289060258",
-        Doctor = "rbxassetid://120842492703291",
-        Barracks = "rbxassetid://126423681019705",
-        HolyRook = "rbxassetid://133951302079194",
-        DangerousPayload = "rbxassetid://82969868615462",
-        DeadmanWalking = "rbxassetid://94447334323152",
-        HauntedMansion = "rbxassetid://71138858419392",
-        Gambler = "rbxassetid://129413411501632",
+        Altar = "rbxassetid://103660825327735",
+        Ambush = "rbxassetid://125952694016914",
+        Gunsmith = "rbxassetid://117609356314175",
+        FallenKnight = "rbxassetid://100929267353577",
+        Doctor = "rbxassetid://111263005537830",
+        Barracks = "rbxassetid://93960663697222",
+        HolyRook = "rbxassetid://73538782835580",
+        DangerousPayload = "rbxassetid://80665128740207",
+        DeadmanWalking = "rbxassetid://110025872483924",
+        HauntedMansion = "rbxassetid://84526685601620",
+        Gambler = "rbxassetid://136907737789594",
     },
-    FALLBACK_BACKGROUND = "rbxassetid://133730252181741",
+    FALLBACK_BACKGROUND = "rbxassetid://87954953985177",
     MYSTERY_ASPECT = 1672 / 941,
     -- Characters looping over their encounter's background, each packed by art/tools/build_mystery_art.py into a
     -- sheet of Frames frames, Columns wide; Rect is x, y, width, height as fractions of the background
     MysteryAnimations = {
         -- The bishop at the anvil, built by art/tools/build_gunsmith.py
         Gunsmith = {
-            Sheet = "rbxassetid://103353226870725",
+            Sheet = "rbxassetid://123028714952301",
             Frame = Vector2.new(100, 100),
             Frames = 8,
             Columns = 4,
@@ -144,7 +144,7 @@ local ExpeditionArt = {
         -- The rook in his coat with a mortar floating in front of him that grinds medicine on its own, built by
         -- art/tools/build_doctor.py
         Doctor = {
-            Sheet = "rbxassetid://83707213531508",
+            Sheet = "rbxassetid://137252616508290",
             Frame = Vector2.new(100, 72),
             Frames = 8,
             Columns = 4,
@@ -154,12 +154,12 @@ local ExpeditionArt = {
     },
     -- The Fallen Knight's eye traced in teal, laid exactly over his eye on the background when he wakes
     -- Rect is x, y, width, height as fractions of the background; matches EYE_CELLS in build_mystery_art.py
-    EYE_WAKE = "rbxassetid://88029313570906",
+    EYE_WAKE = "rbxassetid://125934817771274",
     EYE_RECT = {944 / 1672, 460 / 941, 48 / 1672, 40 / 941},
 
     -- Artifact icons: 32x32 Hi-Bit sprites drawn at 3x in ARTIFACT_TILE slots, ARTIFACT_COLUMNS to a row, each
     -- ARTIFACT_PAD in from its slot's corner; built by art/tools/build_artifacts.py (Dec 1 2026)
-    ARTIFACT_ICONS = "rbxassetid://88332345461376",
+    ARTIFACT_ICONS = "rbxassetid://71383556667321",
     ARTIFACT_TILE = 100,
     ARTIFACT_SPRITE = 96,
     ARTIFACT_PAD = 2,

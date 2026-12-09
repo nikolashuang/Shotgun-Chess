@@ -221,10 +221,10 @@ A replayable roguelike run, separate from Story Mode. Spec: the Expedition desig
 ### Enemies
 
 - Point budgets: Act starting allocation 6 / 12 / 18 (Elite mode +5: 11 / 17 / 23). Normal Battle = allocation, Elite = +6, Boss = +12. Winning a Normal or Elite Battle raises the allocation by 3; encounter fights use it without raising it. A new Act resets it to that Act's start.
-- Costs: Pawn 1, Knight 3, Bishop 3, Rook 5, Queen 9, King 0, Necromancer 7, Regent 4, Guard Pawn 2, Archer Bishop 3, Scout Pawn 2. Elites and Bosses always field one Queen (her 9 comes out of the budget); Bosses add the region's King on his fixed tile (Queen column 5, King column 6 of the back row). 2 points are kept for Pawns, Knights/Bishops/Rooks (and Necromancers in Gravehollow) spend most of the rest with Rooks likelier as the budget grows, then Pawns fill (max 5). Max 1 Queen, 2 Necromancers, 2 Regents, 5 Guard Pawns, 3 Archer Bishops, 3 Scout Pawns. Bishops (Archers included) alternate square colors.
+- Costs: Pawn 1, Knight 3, Bishop 3, Rook 5, Queen 9, King 0, Necromancer 7, Regent 4, Guard Pawn 2, Archer Bishop 3, Scout Pawn 2, Grave Knight 5, Prowler Rook 5, Skirmisher Pawn 2, Sharpshooter Knight 5, Dynamiter Pawn 3. Elites and Bosses always field one Queen (her 9 comes out of the budget); Bosses add the region's King on his fixed tile (Queen column 5, King column 6 of the back row). 2 points are kept for Pawns, Knights/Bishops/Rooks (and Necromancers in Gravehollow) spend most of the rest with Rooks likelier as the budget grows, then Pawns fill (max 5). Max 1 Queen, 2 Necromancers, 2 Regents, 5 Guard Pawns, 3 Archer Bishops, 3 Scout Pawns, 2 Grave Knights, 2 Prowler Rooks, 5 Skirmisher Pawns, 3 Sharpshooter Knights, 3 Dynamiter Pawns. Region pools add: King's Throne Regents and Guard Pawns, Thorned Forest Archer Bishops and Scout Pawns, Cliffside Prowler Rooks and Skirmisher Pawns, Outskirts Sharpshooter Knights and Dynamiter Pawns, Gravehollow Necromancers and Grave Knights. Bishops (Archers included) alternate square colors.
 - Enemies spawn on rows 7–10 (the back of the 10×10 board).
 - Armies with a King are beaten by killing the King, armies without one by clearing every enemy piece.
-- **Act scaling** (Patch 0.6.6, `ExpeditionConfig.Scaling`): health +20% in Act II and +40% in Act III over base, rounded up; damage +1 in Act II and +2 in Act III for every scaled piece, Pawns included. Enemy Kings get the health scaling only. The Regent, Guard Pawn, Archer Bishop and Scout Pawn are tuned for their Act I region and aren't scaled. The Necromancer and Fallen Knight keep their own stats. Player summons don't scale with Acts. Promoted pawns take the Act's stats for their new piece.
+- **Act scaling** (Patch 0.6.6, `ExpeditionConfig.Scaling`): health +20% in Act II and +40% in Act III over base, rounded up; damage +1 in Act II and +2 in Act III for every scaled piece, Pawns included. Enemy Kings get the health scaling only. Regional pieces (Regent, Guard Pawn, Archer Bishop, Scout Pawn, Prowler Rook, Skirmisher Pawn, Sharpshooter Knight, Dynamiter Pawn, Grave Knight) keep the stats in their spec and aren't scaled. The Necromancer and Fallen Knight keep their own stats. Player summons don't scale with Acts. Promoted pawns take the Act's stats for their new piece.
 - **Boss Kings** fight with their region's class: King's Throne Monarch, Thorned Forest Hunter, Cliffside Bandit, Outskirts Gunslinger, Gravehollow Reaper.
 - **Regional AI:** every region uses the same AI with its own directive multipliers and risk tolerance (`ExpeditionConfig.Regions[...].AIWeights` / `Risk`): King's Throne defends and avoids bad trades, Thorned Forest weights position (blocking escape tiles) and teamwork, Cliffside position and advance (confinement), Outskirts attack with low risk aversion, Gravehollow defends its Necromancers and trades freely.
 
@@ -234,14 +234,14 @@ Rook variant: 12 health, 3 damage, 7 points, Rook movement. Before planning, a N
 
 ### Regent (King's Throne, Patch 0.6.6, reworked Dec 8 2026)
 
-Knight variant: 7 health, 4 damage, 4 points, Knight movement (jumps traps like a Knight), King's Throne only. Uses the Knight's sprite tinted red (`PieceConfig.SpriteStandIns`) until he gets his own red-cloaked sprite. **Rally is his action:** at the start of each enemy turn (after Necromancers raise), a Regent with any ally in the 3×3 around him rallies them instead of attacking: each gets a 1-health shield until the next enemy turn and +1 damage (`PieceConfig.Regent`). A rallying Regent can still move. Rallies don't stack between Regents, and last turn's rally wears off before the next. With no ally near, he attacks like a Knight. AI weights favour Teamwork and Position (`AIConfig.Weights.Regent`).
+Knight variant: 7 health, 4 damage, 4 points, Knight movement (jumps traps like a Knight), King's Throne only. **Rally is his action:** at the start of each enemy turn (after Necromancers raise), a Regent with any ally in the 3×3 around him rallies them instead of attacking: each gets a 1-health shield until the next enemy turn and +1 damage (`PieceConfig.Regent`). A rallying Regent can still move. Rallies don't stack between Regents, and last turn's rally wears off before the next. With no ally near, he attacks like a Knight. AI weights favour Teamwork and Position (`AIConfig.Weights.Regent`).
 
 - **Min and max 2 per army** (Dec 8 2026, `Enemies.MinCount`): King's Throne armies buy their Regents before anything else, as many as the budget allows; when the points only cover one, that army has one.
 - **Each Regent covers half the board** (Dec 8 2026): the first spawns on the left half, the second on the right (`EncounterRules`), and each keeps to the half he started in (`piece.HomeLeft`; the AI takes `AIConfig.REGENT_HALF_PENALTY` off a move per tile it ends outside his half).
 
 ### Guard Pawn (King's Throne, Dec 8 2026)
 
-Pawn variant: 4 health, 1 damage, 2 points, Pawn movement, max 5 per army. Tinted steel-grey Pawn sprite until it gets its own.
+Pawn variant: 4 health, 1 damage, 2 points, Pawn movement, max 5 per army.
 
 - **Body Shield:** always raised toward the player (the way it marches). Hits from any tile in front of it (straight or diagonal) deal nothing: shotgun blasts, Fan the Hammer shots, commanded pieces' attacks and the Fallen Knight's. Hits from the sides (same row) or from behind land as normal. Effects that don't come from a direction (bleed, burn, traps) aren't blocked (`PieceRules.IsShieldBlocked`).
 - **Wall:** Guard Pawns join an army 3 at a time the first time they're picked (`Enemies.GroupSize`), then the wall grows to 5 before anything else is bought, also using the points held back for Pawns, and every Guard Pawn in an army spawns side by side in one row, as far forward as there's room. In an Ambush they surround the King individually.
@@ -250,18 +250,65 @@ Pawn variant: 4 health, 1 damage, 2 points, Pawn movement, max 5 per army. Tinte
 
 ### Archer Bishop (Thorned Forest, Dec 8 2026)
 
-Bishop variant: 5 health, 3 damage, 3 points, Bishop movement and attacks, max 3 per army. Tinted green Bishop sprite until it gets its own.
+Bishop variant: 5 health, 3 damage, 3 points, Bishop movement and attacks, max 3 per army.
 
 - **Snipe:** instead of attacking or moving, fires an arrow along any straight or diagonal line (like a Queen) at the first unit within 4 tiles, for its own damage (`PieceConfig.ArcherBishop`). Smoke, Stealth Cloth and the like stop it as they stop any enemy attack. 3-turn cooldown (fires on turn N, next on N+4). Drawn as a single shot from its tile with a "Snipe" callout.
 - The AI likes to sit 3–4 tiles from the player's King (`AIConfig.PREFERRED_RANGE`), and hurt Archers lose slide range like Bishops.
 
 ### Scout Pawn (Thorned Forest, Dec 8 2026)
 
-Pawn variant: 3 health, 1 damage, 2 points, Pawn movement, max 3 per army. Tinted khaki Pawn sprite until it gets its own.
+Pawn variant: 3 health, 1 damage, 2 points, Pawn movement, max 3 per army.
 
 - **Bush Traps:** at the start of the enemy turn (before planning), a ready Scout hides a spike trap on a free tile within 2 tiles of itself, the one closest to the player's King (`PieceConfig.ScoutPawn`). Laying it doesn't use up the Scout's turn. Every other turn (lays on N, next on N+2). At most 3 traps out per Scout (Dec 8 2026); a dead Scout's traps stay on the board.
 - Traps are invisible. Any white unit stepping on one, the King or a summon (Dec 8 2026), takes 1 damage and breaks it. Enemy pieces don't set them off. Traps are saved with the battle when the player leaves.
 - Promotes like a normal Pawn (the trap ability goes with it).
+
+### Regional Piece Art (Dec 8 2026)
+
+Every regional piece is drawn in its region's colors (body, shade, detail and outline), with a pixel prop, by `art/tools/build_regional_atlas.py` onto its own sheet, `art/SpriteAtlasRegional.png` (the main atlas is at Roblox's 1024 px limit), with its layout in the generated `RegionalSpriteConfig`. The same sheet holds the dynamite and explosion effects. Until its `ASSET_ID` is set, pieces fall back to their tinted stand-ins in the same region colors (`PieceConfig.SpriteStandIns`).
+
+| Region | Colors | Pieces and props |
+|---|---|---|
+| King's Throne | Royal red, gold trim | Regent (gold crown), Guard Pawn (steel kite shield with a red cross) |
+| Thorned Forest | Moss green | Archer Bishop (longbow on his back), Scout Pawn (leaf tuft) |
+| Cliffside | Slate blue-grey | Prowler Rook (dark face mask, pale eyes), Skirmisher Pawn (red headband) |
+| Outskirts | Dusty desert tan | Sharpshooter Knight (cowboy hat), Dynamiter Pawn (bundle of lit dynamite) |
+| Gravehollow | Deep purple (the Necromancer's) | Grave Knight (ghostly grasping hand over his shoulder) |
+
+### Grave Knight (Gravehollow, Dec 8 2026)
+
+Knight variant: 10 health, 4 damage, 5 points, Knight movement and attacks (jumps traps), max 2 per army. Fights beside the Necromancer.
+
+- **Death's Grasp:** at the start of the enemy turn (before planning), a ready Grave Knight grabs the nearest King 2–3 tiles away and drags him in a straight line until he's next to the Knight, stopping early at anything in the way (pieces, walls, tiles a Regional Encounter keeps the King off); it can't pull through pieces. No damage. It only grabs when another enemy piece could strike the tile the King lands on, and the grab is the Knight's whole turn (`PieceConfig.GraveKnight`). 3-turn cooldown. The rest of the army plans after the drag, around where the King landed. Traps on the landing tile go off.
+- The AI keeps it close to its allies (`AIConfig.Weights.GraveKnight`, high Teamwork).
+
+### Prowler Rook (Cliffside, Dec 8 2026)
+
+Rook variant: 5 health, 5 damage, 5 points, Rook movement and attacks, max 2 per army.
+
+- **Stealth:** a ready Prowler vanishes at the start of the enemy turn, for 2 of the player's turns, then stays visible for 2 turns before the next Stealth (`PieceConfig.ProwlerRook`). Attacking reveals him early.
+- While hidden the player can't see him: no sprite, health bar or hover card, and aim previews and highlights treat his tile as empty (`PieceController.GetAt`). The server still knows where he is, so a shot or command into his tile hits him, and each hit makes him shine through for a moment before fading out again. A killing hit brings him back to die.
+
+### Skirmisher Pawn (Cliffside, Dec 8 2026)
+
+Pawn variant: 3 health, 2 damage, 2 points, max 5 per army. Moves and attacks on any of the 3 tiles in front of it (straight ahead or either forward diagonal).
+
+- **Dodge:** each time a shot from the King's gun would hit it (shotgun blasts and Fan the Hammer; not the knife), 40% chance to sidestep it and take nothing. After a successful dodge it can't dodge for 2 turns (`PieceConfig.SkirmisherPawn`).
+- Promotes on the player's back row and keeps its Dodge (`piece.HasDodge`).
+
+### Sharpshooter Knight (Outskirts, Dec 8 2026)
+
+Knight variant: 5 health, 3 damage, 5 points, Knight movement and attacks (jumps traps), max 3 per army.
+
+- **Shots Fired:** instead of attacking like a Knight, fires its revolver at the first unit along any straight or diagonal line within 3 tiles, for its own damage, with no cooldown (`PieceConfig.SharpshooterKnight`). Works like the Archer's Snipe: it's the whole turn.
+
+### Dynamiter Pawn (Outskirts, Dec 8 2026)
+
+Pawn variant: 3 health, 3 damage, 3 points, Pawn movement and attacks, max 3 per army.
+
+- **Fire in the Hole!:** with a King within 4 tiles, throws 2 lit dynamites onto random free tiles within 1 of him, and a quarter of the time one lands right on his tile. Throwing is the Pawn's whole turn; 2-turn cooldown (`PieceConfig.DynamiterPawn`).
+- The sticks go off at the start of the next enemy turn: every white unit within 1 tile of a stick (its 3×3) takes 3 damage, twice if caught by both. The Bandit's smoke keeps it out like any enemy attack.
+- Until then their blast areas are tinted red on the board, and the King can't step into a blast area from outside one (he can always step out of one). Lit dynamite is saved with the battle.
 
 ### Artifacts (Patch 0.6.6)
 
@@ -486,6 +533,11 @@ Not yet specified in the design doc. Do not implement guesses without confirming
   - **Archer Snipe** replaces both its attack and its move that turn, and hits the first unit in the line (it can't shoot past one).
   - **Scout traps:** placed within 2 tiles of the Scout, closest to the player's King; laying one is free (the Scout still moves or attacks); enemy pieces never set them off.
   - Guard and Scout Pawns promote like normal Pawns, losing their ability.
+- Act II and III regional pieces (Dec 8 2026), built with these assumptions:
+  - **No Act scaling:** their spec numbers are used as they are in Act II and III, like the Necromancer and Regent. Normal Act II Rooks (9 health, 5 damage) outlast a Prowler (5, 5).
+  - **Grave Knight** only grabs when another enemy could strike where the King lands, deals no damage, and sits that turn out.
+  - **Prowler:** goes back into Stealth whenever it's ready (2 turns hidden, 2 visible). The player bumping into his tile with a step does nothing.
+  - **Dynamiter:** throws only with a King within 4 tiles; the blast only hurts white units (the King and summons), and a unit in both blasts is hit twice; it explodes even on a King hidden by the Stealth Cloth.
 - Exact ranges/arcs for Double Barrel and Long Barrel
 - Duel reward amounts and ranked play; whether bolas should skip 3 King turns or fewer
 - Duels with two Outlaws show only the most recent smoke cloud on each screen

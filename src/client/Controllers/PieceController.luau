@@ -8,7 +8,9 @@ local dyingRigs = {}
 local PieceController = {}
 
 function PieceController.Add(id, pieceType, team, column, row, health, maxHealth, shotgunName, _isTeammates, className, damage)
-    local rig = PieceRigClass.new(board, pieceType, team, className)
+    -- Sniper Bishops on the right edge aim left, across the path
+    local spriteType = pieceType == "SniperBishop" and column > 1 and "SniperBishopAimLeft" or pieceType
+    local rig = PieceRigClass.new(board, spriteType, team, className)
     rig:SetTile(column, row)
     rig:SetHealth(health, maxHealth)
     rig.Sprite:Play("Hop")
@@ -151,6 +153,13 @@ function PieceController.SetHidden(id, isHidden)
     piece.Rig:SetHidden(isHidden)
 end
 
+function PieceController.SetStealthed(id, isStealthed)
+    local piece = pieces[id]
+    if not piece then return end
+
+    piece.Rig:SetStealthed(isStealthed)
+end
+
 function PieceController.SetMarked(id, isMarked)
     local piece = pieces[id]
     if not piece then return end
@@ -187,9 +196,11 @@ function PieceController.Get(id)
     return pieces[id]
 end
 
+-- A Prowler Rook in Stealth isn't seen on his tile: the player aims, steps and hovers as if it were empty, and the
+-- server decides what a shot or command there actually hits
 function PieceController.GetAt(column, row)
     for _, piece in pairs(pieces) do
-        if piece.Rig.Column == column and piece.Rig.Row == row then return piece end
+        if piece.Rig.Column == column and piece.Rig.Row == row and not piece.Rig.isStealthed then return piece end
     end
 
     return nil

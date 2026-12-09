@@ -50,11 +50,20 @@ local ABSORB_FADE_FROM = 0.7
 -- See-through enough that pieces inside still show
 local SMOKE_TRANSPARENCY = 0.4
 
+-- Dynamite blast areas are tinted red until they go off
+local BLAST_COLOR = Color3.fromHex("D9544D")
+local BLAST_TRANSPARENCY = 0.6
+local BLAST_PULSE_TIME = 0.6
+-- The explosion covers the whole blast area, then fades
+local EXPLOSION_FADE_TIME = 0.3
+
 local board = nil
 local layers = {}
 local souls = {}
 local traps = {}
 local smoke = nil
+-- Lit dynamite: {Sticks = list of {Id, Column, Row}, Blast = radius, Visuals = instances and effects to clear}
+local dynamite = {Sticks = {}, Blast = 1, Visuals = {}}
 local getKingTile = nil
 -- When the last absorbed soul reaches its Reaper, so the heal can wait for it
 local absorbEndsAt = 0
@@ -312,6 +321,85 @@ function BoardEffectsController.SetSmoke(column, row, radius)
     smoke.BasePosition = ToBoardPosition(column, row)
 end
 
+--DYNAMITE--
+
+local function ClearDynamiteVisuals()
+    for _, visual in ipairs(dynamite.Visuals) do
+        visual:Destroy()
+    end
+
+    dynamite.Visuals = {}
+end
+
+-- Every tile a lit stick will blow up is tinted, and the sticks themselves sit on their tiles with their fuses lit
+function BoardEffectsController.SetDynamite(sticks, blast)
+    ClearDynamiteVisuals()
+
+    dynamite.Sticks = sticks or {}
+    dynamite.Blast = blast or dynamite.Blast
+
+    local marked = {}
+    local ground = GetLayer("Ground", 2)
+
+    for _, stick in ipairs(dynamite.Sticks) do
+        for column = stick.Column - dynamite.Blast, stick.Column + dynamite.Blast do
+            for row = stick.Row - dynamite.Blast, stick.Row + dynamite.Blast do
+                local key = column * 100 + row
+                local isOnBoard = column >= 1 and column <= BoardConfig.SIZE and row >= 1 and row <= BoardConfig.SIZE
+
+                if isOnBoard and not marked[key] then
+                    marked[key] = true
+
+                    local tint = Instance.new("Frame")
+                    tint.Name = "BlastTile"
+                    tint.AnchorPoint = Vector2.new(0.5, 0.5)
+                    tint.Position = ToBoardPosition(column, row)
+                    tint.Size = UDim2.fromScale(1 / BoardConfig.SIZE, 1 / BoardConfig.SIZE)
+                    tint.BackgroundColor3 = BLAST_COLOR
+                    tint.BackgroundTransparency = BLAST_TRANSPARENCY
+                    tint.BorderSizePixel = 0
+                    tint.Interactable = false
+                    tint.Parent = ground
+
+                    TweenService:Create(tint, TweenInfo.new(BLAST_PULSE_TIME, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
+                        BackgroundTransparency = (1 + BLAST_TRANSPARENCY) / 2,
+                    }):Play()
+
+                    table.insert(dynamite.Visuals, tint)
+                end
+            end
+        end
+    end
+
+    for _, stick in ipairs(dynamite.Sticks) do
+        table.insert(dynamite.Visuals, NewEffect("Dynamite", GetLayer("Ground", 2), stick.Column, stick.Row))
+    end
+end
+
+-- Each exploding stick fills its blast area with fire that quickly fades
+function BoardEffectsController.ExplodeDynamite(sticks, blast)
+    local size = (blast * 2 + 1) / BoardConfig.SIZE
+
+    for _, stick in ipairs(sticks) do
+        local explosion = EffectSpriteClass.new("Explosion", GetLayer("Overhead", 7))
+        explosion.Image.Size = UDim2.fromScale(size, size)
+        explosion.BasePosition = ToBoardPosition(stick.Column, stick.Row)
+
+        explosion:PlayOnce(function()
+            FadeAndDestroy(explosion, nil, EXPLOSION_FADE_TIME)
+        end)
+    end
+end
+
+-- The King can't step into a blast area from outside one
+function BoardEffectsController.IsBlastTile(column, row)
+    for _, stick in ipairs(dynamite.Sticks) do
+        if math.max(math.abs(stick.Column - column), math.abs(stick.Row - row)) <= dynamite.Blast then return true end
+    end
+
+    return false
+end
+
 --ENERGY AND BOLAS--
 
 -- One bolt per energy floats up from where it dropped
@@ -360,6 +448,9 @@ function BoardEffectsController.Clear()
     if smoke then
         smoke:Destroy()
     end
+
+    ClearDynamiteVisuals()
+    dynamite.Sticks = {}
 
     souls = {}
     traps = {}

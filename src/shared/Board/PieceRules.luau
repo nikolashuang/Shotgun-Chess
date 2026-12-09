@@ -18,17 +18,26 @@ end
 local STEPS = {
     Ghost = GHOST,
     Zombie = KING,
-    -- King's Throne's Knight variant jumps like a Knight
+    -- Knight variants jump like a Knight (King's Throne, Gravehollow, Outskirts)
     Regent = KNIGHT,
+    GraveKnight = KNIGHT,
+    SharpshooterKnight = KNIGHT,
 }
 
 -- Pawn variants step forward and strike diagonally like a Pawn
-local PAWNS = {Pawn = true, FallenPawn = true, GuardPawn = true, ScoutPawn = true}
+local PAWNS = {Pawn = true, FallenPawn = true, GuardPawn = true, ScoutPawn = true, DynamiterPawn = true}
+
+-- Cliffside's Skirmisher Pawn moves and strikes on any of the 3 tiles in front of it
+local SKIRMISHERS = {SkirmisherPawn = true}
+
+-- Knight-moving pieces leap over traps on the way
+local JUMPERS = {Knight = true, Regent = true, GraveKnight = true, SharpshooterKnight = true}
 
 local SLIDES = {
     Rook = ORTHOGONAL,
-    -- Gravehollow's Rook variant
+    -- Rook variants (Gravehollow, Cliffside)
     Necromancer = ORTHOGONAL,
+    ProwlerRook = ORTHOGONAL,
     Bishop = DIAGONAL,
     -- Thorned Forest's Bishop variant
     ArcherBishop = DIAGONAL,
@@ -45,6 +54,15 @@ local PieceRules = {}
 
 function PieceRules.IsPawn(pieceType)
     return PAWNS[pieceType] == true
+end
+
+-- Enemy pieces that promote on the player's back row (Fallen Pawns never do)
+function PieceRules.CanPromote(pieceType)
+    return (PAWNS[pieceType] or SKIRMISHERS[pieceType]) == true and pieceType ~= "FallenPawn"
+end
+
+function PieceRules.IsJumper(pieceType)
+    return JUMPERS[pieceType] == true
 end
 
 function PieceRules.GetForward(team)
@@ -65,6 +83,12 @@ function PieceRules.GetMoves(pieceType, team, column, row, isBlocked)
 
     if PAWNS[pieceType] then
         TryAdd(column, row + PieceRules.GetForward(team))
+    elseif SKIRMISHERS[pieceType] then
+        local forward = PieceRules.GetForward(team)
+
+        for deltaColumn = -1, 1 do
+            TryAdd(column + deltaColumn, row + forward)
+        end
     elseif pieceType == "Knight" then
         for _, offset in pairs(KNIGHT) do
             TryAdd(column + offset[1], row + offset[2])
@@ -132,6 +156,12 @@ function PieceRules.GetAttacks(pieceType, team, column, row, isBlocked, isEnemy)
         local forward = PieceRules.GetForward(team)
         TryAttack(column - 1, row + forward)
         TryAttack(column + 1, row + forward)
+    elseif SKIRMISHERS[pieceType] then
+        local forward = PieceRules.GetForward(team)
+
+        for deltaColumn = -1, 1 do
+            TryAttack(column + deltaColumn, row + forward)
+        end
     elseif pieceType == "Knight" then
         for _, offset in pairs(KNIGHT) do
             TryAttack(column + offset[1], row + offset[2])

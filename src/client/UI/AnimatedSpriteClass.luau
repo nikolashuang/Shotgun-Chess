@@ -2,6 +2,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
+local RegionalSpriteConfig = require(ReplicatedStorage.Shared.Sprites.RegionalSpriteConfig)
 local ClassKingConfig = require(ReplicatedStorage.Shared.Sprites.ClassKingConfig)
 local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local SpeedController = require(script.Parent.Parent.Controllers.SpeedController)
@@ -16,8 +17,10 @@ AnimatedSpriteClass.__index = AnimatedSpriteClass
 function AnimatedSpriteClass.new(pieceName, parent, team, outfit)
     local self = setmetatable({}, AnimatedSpriteClass)
 
-    -- Pieces without a sprite of their own yet borrow another's, tinted
-    local standIn = PieceConfig.SpriteStandIns[pieceName]
+    -- Regional enemies have their own sheet once it's uploaded; until then, and for pieces without a sprite of their
+    -- own yet, another piece's sprite is borrowed and tinted
+    self.isRegional = RegionalSpriteConfig.ASSET_ID ~= "rbxassetid://0" and RegionalSpriteConfig.Pieces[pieceName] ~= nil
+    local standIn = not self.isRegional and PieceConfig.SpriteStandIns[pieceName]
 
     self.PieceName = standIn and standIn.Sprite or pieceName
     self.Team = team or "White"
@@ -57,6 +60,10 @@ function AnimatedSpriteClass:SetOutfit(outfit)
         self.Rows = classRows
         self.TeamOffset = ClassKingConfig.Teams[self.Team] + (ClassKingConfig.Columns[outfit] or 0)
         self.Image.Image = ClassKingConfig.ASSET_ID
+    elseif self.isRegional then
+        self.Rows = RegionalSpriteConfig.Pieces[self.PieceName]
+        self.TeamOffset = RegionalSpriteConfig.Columns[self.PieceName]
+        self.Image.Image = RegionalSpriteConfig.ASSET_ID
     else
         self.Rows = SpriteConfig.Pieces[self.PieceName]
         -- Special pieces (the Fallen Knight) have their own column and look the same on both teams

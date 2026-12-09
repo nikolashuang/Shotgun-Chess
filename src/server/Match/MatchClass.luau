@@ -37,8 +37,13 @@ local BoardRemote = ReplicatedStorage.Remotes.BoardRemote
 
 local NecromancerConfig = PieceConfig.Necromancer
 local RegentConfig = PieceConfig.Regent
-local ArcherConfig = PieceConfig.ArcherBishop
 local ScoutConfig = PieceConfig.ScoutPawn
+local GraveConfig = PieceConfig.GraveKnight
+local ProwlerConfig = PieceConfig.ProwlerRook
+local SkirmisherConfig = PieceConfig.SkirmisherPawn
+local DynamiteConfig = PieceConfig.DynamiterPawn
+-- Pieces that fire down a line instead of attacking (Archer Bishop, Sharpshooter Knight)
+local SNIPERS = {ArcherBishop = true, SharpshooterKnight = true}
 -- Scout Pawn traps are numbered apart from the players' and the boss Hunter's
 local SCOUT_TRAP_ID_START = 200000
 local ArtifactPool = ExpeditionConfig.Artifacts.Pool
@@ -103,6 +108,9 @@ function MatchClass.new(player, shotgunName, className, enemies, aiRating)
     -- Thorned Forest Scout Pawns' hidden spike traps: {Id, Column, Row}
     self.ScoutTraps = {}
     self.NextScoutTrapId = SCOUT_TRAP_ID_START
+    -- Outskirts Dynamiter Pawns' lit sticks: {Id, Column, Row, Turn thrown}
+    self.Dynamite = {}
+    self.NextDynamiteId = 1
 
     self.Sides = {}
 
@@ -550,6 +558,13 @@ local function ApplySavedStatus(unit, saved)
     -- Regional pieces' cooldowns and the half of the board a Regent watches
     unit.SnipeTurn = saved.SnipeTurn
     unit.TrapTurn = saved.TrapTurn
+    unit.GraspTurn = saved.GraspTurn
+    unit.ThrowTurn = saved.ThrowTurn
+    unit.DodgeTurn = saved.DodgeTurn
+    unit.HasDodge = saved.HasDodge or unit.HasDodge
+    unit.isStealthed = saved.isStealthed
+    unit.StealthEndTurn = saved.StealthEndTurn
+    unit.RevealTurn = saved.RevealTurn
 
     if saved.HomeLeft ~= nil then
         unit.HomeLeft = saved.HomeLeft
@@ -568,6 +583,13 @@ local function GetSavedStatus(unit, saved)
     saved.SavedId = unit.Id
     saved.SnipeTurn = unit.SnipeTurn
     saved.TrapTurn = unit.TrapTurn
+    saved.GraspTurn = unit.GraspTurn
+    saved.ThrowTurn = unit.ThrowTurn
+    saved.DodgeTurn = unit.DodgeTurn
+    saved.HasDodge = unit.HasDodge
+    saved.isStealthed = unit.isStealthed
+    saved.StealthEndTurn = unit.StealthEndTurn
+    saved.RevealTurn = unit.RevealTurn
     saved.HomeLeft = unit.HomeLeft
 
     return saved
@@ -619,6 +641,7 @@ function MatchClass:SaveState()
         King = GetSavedStatus(king, {Column = king.Column, Row = king.Row, Health = king.Health, Ammo = king.Ammo, StunnedOnTurn = king.StunnedOnTurn}),
         Pieces = pieces,
         ScoutTraps = self.ScoutTraps,
+        Dynamite = self.Dynamite,
         NextScoutTrapId = self.NextScoutTrapId,
     }
 end
@@ -679,6 +702,15 @@ function MatchClass:Setup()
     for _, trap in ipairs(self.ScoutTraps) do
         trap.ScoutId = trap.ScoutId and newIds[trap.ScoutId]
     end
+
+    -- A saved board's hidden Prowlers and lit dynamite
+    for _, piece in pairs(self.Pieces) do
+        if piece.isStealthed then
+            self:SendAll("PieceStealthed", piece.Id, true)
+        end
+    end
+
+    self:SendDynamite()
 
     -- Summons keep the stats they had (summon upgrades included), so they're placed without an owner and given one after
     for _, ally in ipairs(self.RestoredAllies or {}) do
@@ -924,6 +956,11 @@ function MatchClass:AddPiece(pieceType, team, column, row, health, owner, classN
     -- Each Regent keeps to the half of the board he started on
     if pieceType == "Regent" then
         piece.HomeLeft = column <= BoardConfig.SIZE // 2
+    end
+
+    -- Skirmishers keep their Dodge even after they promote
+    if pieceType == "SkirmisherPawn" then
+        piece.HasDodge = true
     end
     self.NextPieceId += 1
     self.Pieces[piece.Id] = piece
@@ -1765,6 +1802,8 @@ function MatchClass:Move(side, column, row)
 
     local cost = self:GetMoveCost(side)
     if not moveType and not self:CanAct(side, cost, "Move") then return end
+    -- Lit dynamite: the King can't walk into a blast area, only out of one
+    if self:IsBlastTile(column, row) and not self:IsBlastTile(king.Column, king.Row) then return end
 
     if moveType then
         local function IsBlocked(blockColumn, blockRow)
@@ -1823,8 +1862,10 @@ function MatchClass:Fire(side, targetX, targetY, mode)
         if IsEnemyTile(tile.Column, tile.Row) and IsHit(tile.Column, tile.Row) then
             local piece = self:GetPieceAt(tile.Column, tile.Row)
 
-            -- A Guard Pawn's shield takes the hit
-            if not self:IsShieldBlocked(piece, king.Row) then
+            -- A Guard Pawn's shield takes the hit, and a Skirmisher may sidestep a shot (not the knife)
+            local isDodged = shotType ~= "Knife" and not self:IsShieldBlocked(piece, king.Row) and self:TryDodge(piece)
+
+            if not self:IsShieldBlocked(piece, king.Row) and not isDodged then
                 table.insert(targets, piece)
             end
         end
@@ -2333,9 +2374,19 @@ function MatchClass:StartEnemyTurn()
         BossAbilityService.PrepareTurn(self.Boss)
     end
 
+    -- Last turn's dynamite goes off before anyone plans
+    self:ExplodeDynamite()
+    if self:CheckDefeat() then return end
+    if self:CheckVictory() then return end
+
     self:RaiseDead()
     self:Rally()
     self:LayScoutTraps()
+    self:UpdateStealth()
+
+    -- Grave Knights drag the King in before the rest plan, so they plan around where he lands
+    self:GraveGrasp()
+    if self:CheckDefeat() then return end
 
     local plans = EnemyAIService.PlanTurn(self)
 
@@ -2379,6 +2430,7 @@ local SANDBOX_ENEMIES = {
     FallenPawn = true, FallenKnight = true, FallenBishop = true, FallenRook = true,
     Necromancer = true, Regent = true, Ghost = true, Zombie = true,
     GuardPawn = true, ArcherBishop = true, ScoutPawn = true,
+    GraveKnight = true, ProwlerRook = true, SkirmisherPawn = true, SharpshooterKnight = true, DynamiterPawn = true,
 }
 
 function MatchClass:CanSandbox(side)
@@ -2607,12 +2659,14 @@ end
 
 --ARCHERS AND SCOUTS--
 
--- Thorned Forest's Archer Bishops can snipe once their cooldown has passed
+-- Thorned Forest's Archer Bishops and Outskirts' Sharpshooter Knights can fire once their cooldown has passed
 function MatchClass:CanSnipe(piece)
-    return piece.Type == "ArcherBishop" and (not piece.SnipeTurn or self.Turn - piece.SnipeTurn > ArcherConfig.COOLDOWN)
+    if not SNIPERS[piece.Type] then return false end
+
+    return not piece.SnipeTurn or self.Turn - piece.SnipeTurn > PieceConfig[piece.Type].COOLDOWN
 end
 
--- The arrow flies like a shot from the Archer's tile and hits the first unit down the line
+-- The arrow (or bullet) flies like a shot from the piece's tile and hits the first unit down the line
 function MatchClass:EnemySnipe(piece, column, row)
     if not self:HasStandingKing() then return end
 
@@ -2620,7 +2674,7 @@ function MatchClass:EnemySnipe(piece, column, row)
     if kingSide and self:IsKingHidden(kingSide.King) then return end
 
     piece.SnipeTurn = self.Turn
-    self:SendAll("BossAbility", piece.Id, "Snipe")
+    self:SendAll("BossAbility", piece.Id, PieceConfig[piece.Type].CALLOUT)
 
     local damaged = {}
 
@@ -2715,6 +2769,232 @@ function MatchClass:SpringScoutTrap(unit)
     end
 end
 
+--GRAVE KNIGHTS--
+
+function MatchClass:CanGrasp(knight)
+    return not knight.GraspTurn or self.Turn - knight.GraspTurn > GraveConfig.COOLDOWN
+end
+
+-- The tile a King on (column, row) would be dragged to by a Grave Knight: straight at the Knight until he's next to
+-- him, stopping early at anything in the way (pieces, walls, tiles a Regional Encounter keeps him off)
+function MatchClass:GetGraspTile(knight, side)
+    local king = side.King
+    local column, row = king.Column, king.Row
+    local stepColumn = math.sign(knight.Column - column)
+    local stepRow = math.sign(knight.Row - row)
+
+    while BoardRules.GetDistance(column, row, knight.Column, knight.Row) > 1 do
+        local nextColumn, nextRow = column + stepColumn, row + stepRow
+        -- Each step closes the gap on whichever axis still has one
+        if column == knight.Column then nextColumn = column end
+        if row == knight.Row then nextRow = row end
+
+        if self:IsOccupied(nextColumn, nextRow) then break end
+        if self.Rules and self.Rules.CanKingEnter and not self.Rules:CanKingEnter(self, nextColumn, nextRow, side) then break end
+
+        column, row = nextColumn, nextRow
+    end
+
+    return column, row
+end
+
+-- Whether another enemy piece could strike the tile next turn
+function MatchClass:IsCoveredByAllies(knight, column, row)
+    local function IsBlocked(blockColumn, blockRow)
+        return self:IsOccupied(blockColumn, blockRow)
+    end
+
+    local function IsTarget(targetColumn, targetRow)
+        return targetColumn == column and targetRow == row
+    end
+
+    for _, piece in pairs(self.Pieces) do
+        if piece ~= knight and piece.Team == "Black" and piece.Type ~= "King" and not piece.isStatic
+            and PieceRules.IsValidAttack(piece.Type, piece.Team, piece.Column, piece.Row, column, row, IsBlocked, IsTarget) then
+            return true
+        end
+    end
+
+    return false
+end
+
+-- Before the enemies plan, a ready Grave Knight grabs the nearest King within RANGE and drags him in, when that lands
+-- him where another enemy can strike. The grab is the Knight's whole turn
+function MatchClass:GraveGrasp()
+    for _, knight in pairs(self.Pieces) do
+        if knight.Type ~= "GraveKnight" or knight.Team ~= "Black" then continue end
+        if knight:IsStunned() or knight.isResting or not self:CanGrasp(knight) then continue end
+
+        local best, bestDistance = nil, math.huge
+
+        for _, side in ipairs(self:GetStandingSides()) do
+            local king = side.King
+            local distance = BoardRules.GetDistance(knight.Column, knight.Row, king.Column, king.Row)
+
+            if distance > 1 and distance <= GraveConfig.RANGE and distance < bestDistance and not self:IsKingHidden(king) then
+                best, bestDistance = side, distance
+            end
+        end
+
+        if not best then continue end
+
+        local king = best.King
+        local column, row = self:GetGraspTile(knight, best)
+
+        if (column ~= king.Column or row ~= king.Row) and self:IsCoveredByAllies(knight, column, row) then
+            king:SetTile(column, row)
+            knight.GraspTurn = self.Turn
+            knight.isResting = true
+
+            self:SendAll("BossAbility", knight.Id, "Death's Grasp")
+            self:SendKingMoved(best, "KingMoved")
+            self:OnUnitMoved(king)
+        end
+    end
+end
+
+--PROWLERS--
+
+-- Everyone sees the Prowler vanish or come back; a hidden one still takes hits, which make him flash for a moment
+function MatchClass:SetStealthed(piece, isStealthed)
+    piece.isStealthed = isStealthed or nil
+
+    if isStealthed then
+        piece.StealthEndTurn = self.Turn + ProwlerConfig.STEALTH_TURNS
+    else
+        piece.RevealTurn = self.Turn
+    end
+
+    self:SendAll("PieceStealthed", piece.Id, isStealthed)
+end
+
+-- Start of the enemy turn: Prowlers whose Stealth has run out come back, and ready ones vanish
+function MatchClass:UpdateStealth()
+    for _, piece in pairs(self.Pieces) do
+        if piece.Type ~= "ProwlerRook" or piece.Team ~= "Black" then continue end
+
+        if piece.isStealthed then
+            if self.Turn >= piece.StealthEndTurn then
+                self:SetStealthed(piece, false)
+            end
+        elseif not piece:IsStunned() and (not piece.RevealTurn or self.Turn - piece.RevealTurn >= ProwlerConfig.COOLDOWN) then
+            self:SetStealthed(piece, true)
+            self:SendAll("BossAbility", piece.Id, "Stealth")
+        end
+    end
+end
+
+--SKIRMISHERS--
+
+-- A Skirmisher (or what it promoted into) with its Dodge ready may sidestep a shot from the King's gun
+function MatchClass:TryDodge(piece)
+    if not piece.HasDodge then return false end
+    if piece.DodgeTurn and self.Turn - piece.DodgeTurn <= SkirmisherConfig.COOLDOWN then return false end
+    if self.Random:NextNumber() >= SkirmisherConfig.DODGE_CHANCE then return false end
+
+    piece.DodgeTurn = self.Turn
+    self:SendAll("BossAbility", piece.Id, "Dodge")
+
+    return true
+end
+
+--DYNAMITERS--
+
+function MatchClass:CanThrow(piece)
+    return piece.Type == "DynamiterPawn" and (not piece.ThrowTurn or self.Turn - piece.ThrowTurn > DynamiteConfig.COOLDOWN)
+end
+
+-- Whether a lit stick's blast covers the tile
+function MatchClass:IsBlastTile(column, row)
+    for _, stick in ipairs(self.Dynamite) do
+        if BoardRules.GetDistance(stick.Column, stick.Row, column, row) <= DynamiteConfig.BLAST then return true end
+    end
+
+    return false
+end
+
+function MatchClass:SendDynamite()
+    self:SendAll("DynamiteChanged", self.Dynamite, DynamiteConfig.BLAST)
+end
+
+-- The sticks land on free tiles within 1 of the nearest King in range, sometimes one right on his tile
+function MatchClass:ThrowDynamite(piece)
+    local target, targetDistance = nil, math.huge
+
+    for _, side in ipairs(self:GetStandingSides()) do
+        local king = side.King
+        local distance = BoardRules.GetDistance(piece.Column, piece.Row, king.Column, king.Row)
+
+        if distance <= DynamiteConfig.THROW_RANGE and distance < targetDistance then
+            target, targetDistance = king, distance
+        end
+    end
+
+    if not target then return end
+
+    local tiles = {}
+
+    for column = target.Column - 1, target.Column + 1 do
+        for row = target.Row - 1, target.Row + 1 do
+            if BoardRules.IsOnBoard(column, row) and not self:IsOccupied(column, row) and not self:IsWall(column, row) then
+                table.insert(tiles, {column, row})
+            end
+        end
+    end
+
+    self.Random:Shuffle(tiles)
+
+    if self.Random:NextNumber() < DynamiteConfig.ON_KING_CHANCE then
+        table.insert(tiles, 1, {target.Column, target.Row})
+    end
+
+    for i = 1, math.min(DynamiteConfig.STICKS, #tiles) do
+        table.insert(self.Dynamite, {Id = self.NextDynamiteId, Column = tiles[i][1], Row = tiles[i][2], Turn = self.Turn})
+        self.NextDynamiteId += 1
+    end
+
+    piece.ThrowTurn = self.Turn
+    self:SendAll("BossAbility", piece.Id, "Fire in the Hole!")
+    self:SendDynamite()
+end
+
+-- Sticks thrown on an earlier enemy turn go off: every white unit in each blast is hit for the Pawn's damage (a unit
+-- caught by two blasts is hit twice). The Bandit's smoke keeps out the blast like any other enemy attack
+function MatchClass:ExplodeDynamite()
+    local exploding, left = {}, {}
+
+    for _, stick in ipairs(self.Dynamite) do
+        table.insert(stick.Turn < self.Turn and exploding or left, stick)
+    end
+
+    if #exploding == 0 then return end
+
+    self.Dynamite = left
+    self:SendAll("DynamiteExploded", exploding, DynamiteConfig.BLAST)
+
+    local damage = PieceConfig.Damage.DynamiterPawn
+
+    for _, stick in ipairs(exploding) do
+        for column = stick.Column - DynamiteConfig.BLAST, stick.Column + DynamiteConfig.BLAST do
+            for row = stick.Row - DynamiteConfig.BLAST, stick.Row + DynamiteConfig.BLAST do
+                if BoardRules.IsOnBoard(column, row) and self:RollHit(column, row) then
+                    local kingSide = self:GetWhiteKingAt(column, row)
+                    local health, targetId = self:DamageWhiteTile(column, row, damage)
+
+                    -- Co-op Kings are shown by DamageWhiteTile itself; a solo King and summons are shown here
+                    if kingSide and not targetId then
+                        self:SendAll("KingAttacked", nil, health)
+                    elseif health and not kingSide then
+                        self:SendAll("PieceDamaged", targetId, health)
+                    end
+                end
+            end
+        end
+    end
+
+    self:SendDynamite()
+end
+
 --ENEMY ACTIONS--
 
 -- Every plan was made against the same board, so attacks resolve first and then everyone moves at once
@@ -2726,12 +3006,19 @@ function MatchClass:RunEnemyPlans(plans)
     for _, plan in ipairs(plans) do
         local piece = self.Pieces[plan.PieceId]
 
+        -- A hidden Prowler gives himself away when he strikes
+        if piece and plan.Type == "Attack" and piece.isStealthed then
+            self:SetStealthed(piece, false)
+        end
+
         if piece and plan.Type == "Attack" then
             self:EnemyAttack(piece, plan.TargetColumn, plan.TargetRow)
         elseif piece and plan.Type == "Shoot" then
             self:EnemyShoot(piece, plan.AimX, plan.AimY)
         elseif piece and plan.Type == "Snipe" then
             self:EnemySnipe(piece, plan.TargetColumn, plan.TargetRow)
+        elseif piece and plan.Type == "Throw" then
+            self:ThrowDynamite(piece)
         end
     end
 
@@ -2872,7 +3159,7 @@ end
 
 -- Enemy pawns reaching the player's back row are promoted at full health; the player's own pawns never are
 function MatchClass:TryPromote(piece)
-    if not PieceRules.IsPawn(piece.Type) or piece.Type == "FallenPawn" or piece.Team ~= "Black" then return end
+    if not PieceRules.CanPromote(piece.Type) or piece.Team ~= "Black" then return end
     if piece.Row ~= 1 then return end
     if not self.Pieces[piece.Id] then return end
 

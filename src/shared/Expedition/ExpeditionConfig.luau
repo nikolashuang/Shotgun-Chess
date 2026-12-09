@@ -74,7 +74,7 @@ local ExpeditionConfig = {
     --ENEMIES--
 
     Enemies = {
-        Points = {Pawn = 1, Knight = 3, Bishop = 3, Rook = 5, Queen = 9, King = 0, Necromancer = 7, Regent = 4, GuardPawn = 2, ArcherBishop = 3, ScoutPawn = 2, FallenPawn = 1, FallenBishop = 3, FallenRook = 5},
+        Points = {Pawn = 1, Knight = 3, Bishop = 3, Rook = 5, Queen = 9, King = 0, Necromancer = 7, Regent = 4, GuardPawn = 2, ArcherBishop = 3, ScoutPawn = 2, GraveKnight = 5, ProwlerRook = 5, SkirmisherPawn = 2, SharpshooterKnight = 5, DynamiterPawn = 3, FallenPawn = 1, FallenBishop = 3, FallenRook = 5},
 
         ELITE_BONUS = 6,
         BOSS_BONUS = 12,
@@ -85,7 +85,8 @@ local ExpeditionConfig = {
         MAX_PAWNS = 5,
         -- How often each major is picked from the region's pool (anything missing is 1); Rooks are rarer so armies
         -- mix in Knights and Bishops, and the region's own Necromancers and Regents show up often
-        MajorWeights = {Knight = 4, Bishop = 4, Rook = 2, FallenBishop = 4, FallenRook = 2, Necromancer = 5, Regent = 5, ArcherBishop = 5, GuardPawn = 3, ScoutPawn = 3},
+        MajorWeights = {Knight = 4, Bishop = 4, Rook = 2, FallenBishop = 4, FallenRook = 2, Necromancer = 5, Regent = 5, ArcherBishop = 5, GuardPawn = 3, ScoutPawn = 3,
+            GraveKnight = 5, ProwlerRook = 4, SkirmisherPawn = 3, SharpshooterKnight = 5, DynamiterPawn = 4},
 
         -- Enemies spawn from FIRST_ROW to the back row
         FIRST_ROW = 7,
@@ -93,7 +94,8 @@ local ExpeditionConfig = {
         KING_TILE = {6, 10},
 
         -- Most of a unique piece one encounter can field
-        MaxCount = {Queen = 1, Necromancer = 2, Regent = 2, GuardPawn = 5, ArcherBishop = 3, ScoutPawn = 3},
+        MaxCount = {Queen = 1, Necromancer = 2, Regent = 2, GuardPawn = 5, ArcherBishop = 3, ScoutPawn = 3, GraveKnight = 2,
+            ProwlerRook = 2, SkirmisherPawn = 5, SharpshooterKnight = 3, DynamiterPawn = 3},
         -- Bought before anything else, as many as the budget allows
         MinCount = {Regent = 2},
         -- Pieces that join an army in a group the first time they're picked (Guard Pawns form a wall), then one at a time
@@ -108,7 +110,8 @@ local ExpeditionConfig = {
         DamageByAct = {0, 1, 2},
         NO_DAMAGE = {King = true},
         -- Variants with their own stats are never scaled
-        FIXED = {Necromancer = true, Regent = true, GuardPawn = true, ArcherBishop = true, ScoutPawn = true, FallenKnight = true, SniperBishop = true, Ghost = true, Zombie = true},
+        FIXED = {Necromancer = true, Regent = true, GuardPawn = true, ArcherBishop = true, ScoutPawn = true,
+            GraveKnight = true, ProwlerRook = true, SkirmisherPawn = true, SharpshooterKnight = true, DynamiterPawn = true, FallenKnight = true, SniperBishop = true, Ghost = true, Zombie = true},
     },
 
     -- Enemy AI rating for every Expedition battle (a key of AIConfig.Ratings)
@@ -316,7 +319,7 @@ local ExpeditionConfig = {
             DisplayName = "Cliffside",
             Act = 2,
             BossClass = "Outlaw",
-            EnemyPool = {"Pawn", "Knight", "Bishop", "Rook"},
+            EnemyPool = {"Pawn", "Knight", "Bishop", "Rook", "ProwlerRook", "SkirmisherPawn"},
             Exclusives = {"DeadmanWalking"},
             AIWeights = {Position = 1.5, Advance = 1.2, Attack = 0.9},
             Risk = 1,
@@ -326,7 +329,7 @@ local ExpeditionConfig = {
             DisplayName = "Outskirts",
             Act = 2,
             BossClass = "Gunslinger",
-            EnemyPool = {"Pawn", "Knight", "Bishop", "Rook"},
+            EnemyPool = {"Pawn", "Knight", "Bishop", "Rook", "SharpshooterKnight", "DynamiterPawn"},
             Exclusives = {"DangerousPayload"},
             AIWeights = {Attack = 1.4, Evade = 0.7, Defend = 0.8},
             Risk = 0.7,
@@ -336,7 +339,7 @@ local ExpeditionConfig = {
             DisplayName = "Gravehollow",
             Act = 3,
             BossClass = "Reaper",
-            EnemyPool = {"Pawn", "Knight", "Bishop", "Rook", "Necromancer"},
+            EnemyPool = {"Pawn", "Knight", "Bishop", "Rook", "Necromancer", "GraveKnight"},
             Exclusives = {"FallenKnight", "HauntedMansion"},
             AIWeights = {Defend = 1.2, Attack = 1.1},
             Risk = 0.85,

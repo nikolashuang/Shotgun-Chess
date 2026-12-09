@@ -38,23 +38,23 @@ local SkinConfig = {
             IvoryCrimson = {DisplayName = "Ivory & Crimson", Rarity = "Rare", Light = Color3.fromHex("EDE4D0"), Dark = Color3.fromHex("8C1C2B"), Accent = Color3.fromHex("C9A66B")},
             Buckshot = {DisplayName = "Royal Buckshot", Rarity = "Rare", Light = Color3.fromHex("C9C2B8"), Dark = Color3.fromHex("3B3544"), Accent = Color3.fromHex("B8342F")},
 
-            Ruined = {DisplayName = "Ruined Chessboard", Rarity = "Epic", Light = Color3.fromHex("A89C88"), Dark = Color3.fromHex("4A4038"), Image = 89255866749680,
-                Images = {[12] = 119874926367995, [14] = 122906251838875, [16] = 89763941288812}},
-            Castle = {DisplayName = "Abandoned Castle", Rarity = "Epic", Light = Color3.fromHex("8F8678"), Dark = Color3.fromHex("3E3A3F"), Image = 70558882048680,
-                Images = {[12] = 107521625907226, [14] = 131534095767240, [16] = 98942894861452}},
+            Ruined = {DisplayName = "Ruined Chessboard", Rarity = "Epic", Light = Color3.fromHex("A89C88"), Dark = Color3.fromHex("4A4038"), Image = 88505947358700,
+                Images = {[12] = 96429733727401, [14] = 118896527762423, [16] = 102970228687199}},
+            Castle = {DisplayName = "Abandoned Castle", Rarity = "Epic", Light = Color3.fromHex("8F8678"), Dark = Color3.fromHex("3E3A3F"), Image = 86416065989327,
+                Images = {[12] = 90854799828740, [14] = 115432348358555, [16] = 92674930490793}},
 
             -- Legendary boards are animated (LegendaryBoardController): Frame is the strip sheet of the frame around the
             -- board while waiting (Idle) and on your turn (Turn); Glow lights single runes, on the GlowTiles printed by
             -- build_shrine_sheets.py. Everything is keyed by board size
-            Shrine = {DisplayName = "Enchanted Shrine", Rarity = "Legendary", Light = Color3.fromHex("999B89"), Dark = Color3.fromHex("37433E"), Image = 116367130164480,
-                Images = {[12] = 95008323296026, [14] = 99958483191072, [16] = 93386453867104},
+            Shrine = {DisplayName = "Enchanted Shrine", Rarity = "Legendary", Light = Color3.fromHex("999B89"), Dark = Color3.fromHex("37433E"), Image = 121569563904996,
+                Images = {[12] = 84791289661273, [14] = 125864096250682, [16] = 98136342729039},
                 Frame = {
                     Frames = 24,
                     Fps = 10,
-                    Idle = {[10] = 108482322382552, [12] = 121820653696395, [14] = 136479756312697, [16] = 78171293818057},
-                    Turn = {[10] = 117268104609649, [12] = 138387664949010, [14] = 105124971683144, [16] = 88741243860471},
+                    Idle = {[10] = 118621110681531, [12] = 86132106226729, [14] = 102532281105550, [16] = 114506031559792},
+                    Turn = {[10] = 94014114495346, [12] = 78427884702792, [14] = 74852437699268, [16] = 101695710143167},
                 },
-                Glow = {[10] = 102953147577632, [12] = 125421945896057, [14] = 113655923433399, [16] = 95681074400576},
+                Glow = {[10] = 140538075556043, [12] = 93635264724341, [14] = 76872383824700, [16] = 83252544716376},
                 GlowTiles = {
                     [10] = {{1, 10}, {2, 8}, {3, 3}, {4, 1}, {4, 5}, {4, 9}, {6, 2}, {6, 4}, {7, 7}, {9, 8}, {10, 2}, {10, 10}},
                     [12] = {{1, 6}, {1, 10}, {3, 1}, {3, 9}, {3, 11}, {4, 4}, {5, 11}, {6, 2}, {6, 4}, {7, 12}, {9, 5}, {9, 9}, {9, 11}, {10, 2}, {11, 4}, {11, 12}, {12, 7}},

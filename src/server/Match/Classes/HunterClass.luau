@@ -1,6 +1,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local BoardRules = require(ReplicatedStorage.Shared.Board.BoardRules)
+local PieceRules = require(ReplicatedStorage.Shared.Board.PieceRules)
 local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local ArgumentRules = require(script.Parent.Parent.ArgumentRules)
@@ -101,7 +102,7 @@ end
 -- Returns true when the piece was caught, which cancels the rest of its move or attack
 -- Knights jump over traps they cross; only landing on one catches them
 function HunterClass:InterceptPath(piece, column, row)
-    if piece.Type == "Knight" or piece.Type == "Regent" then return false end
+    if PieceRules.IsJumper(piece.Type) then return false end
 
     local columnStep = math.sign(column - piece.Column)
     local rowStep = math.sign(row - piece.Row)

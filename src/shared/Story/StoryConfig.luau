@@ -3,11 +3,11 @@ local StoryConfig = {}
 
 -- Pixelated to the Mystery art spec by art/tools/build_story_art.py
 StoryConfig.IMAGES = {
-    TwoKings = "rbxassetid://78732176130645",
-    Throne = "rbxassetid://80961795903204",
-    Clash = "rbxassetid://116136065669479",
-    Spared = "rbxassetid://82189400438584",
-    Peace = "rbxassetid://86283487479816",
+    TwoKings = "rbxassetid://106181783739076",
+    Throne = "rbxassetid://121672608435959",
+    Clash = "rbxassetid://72123277287652",
+    Spared = "rbxassetid://74290888623281",
+    Peace = "rbxassetid://140193989578962",
 }
 
 -- Pan is the way the painting drifts while it's on screen

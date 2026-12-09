@@ -21,6 +21,14 @@ local PieceConfig = {
         -- Thorned Forest variants
         ArcherBishop = 5,
         ScoutPawn = 3,
+        -- Gravehollow Knight variant
+        GraveKnight = 10,
+        -- Cliffside variants
+        ProwlerRook = 5,
+        SkirmisherPawn = 3,
+        -- Outskirts variants
+        SharpshooterKnight = 5,
+        DynamiterPawn = 3,
         -- Regional Encounters: Deadman Walking's snipers can't be hurt, only stunned; Dangerous Payload's cart;
         -- Haunted Mansion's undead
         SniperBishop = 5,
@@ -45,6 +53,11 @@ local PieceConfig = {
         GuardPawn = 1,
         ArcherBishop = 3,
         ScoutPawn = 1,
+        GraveKnight = 4,
+        ProwlerRook = 5,
+        SkirmisherPawn = 2,
+        SharpshooterKnight = 3,
+        DynamiterPawn = 3,
         Ghost = 3,
         Zombie = 4,
     },
@@ -86,6 +99,49 @@ local PieceConfig = {
     ArcherBishop = {
         RANGE = 4,
         COOLDOWN = 3,
+        CALLOUT = "Snipe",
+    },
+
+    -- Sharpshooter Knights fire a revolver the same way: the first unit down any straight or diagonal line within
+    -- RANGE, instead of attacking like a Knight, with no cooldown
+    SharpshooterKnight = {
+        RANGE = 3,
+        COOLDOWN = 0,
+        CALLOUT = "Shots Fired!",
+    },
+
+    -- Grave Knights grab the player's King from within RANGE tiles at the start of the enemy turn and drag him in a
+    -- straight line until he's next to them (stopping at anything in the way), then sit the turn out; COOLDOWN enemy
+    -- turns before the next grab. They only grab when another enemy piece could strike the tile he's dragged to
+    GraveKnight = {
+        RANGE = 3,
+        COOLDOWN = 3,
+    },
+
+    -- Prowler Rooks turn invisible for STEALTH_TURNS of the player's turns, then stay visible for COOLDOWN turns
+    -- before the next Stealth. Attacking reveals them early; hits still land on them while they're hidden
+    ProwlerRook = {
+        STEALTH_TURNS = 2,
+        COOLDOWN = 2,
+    },
+
+    -- Skirmisher Pawns sidestep a shot from the King's gun (not the knife) with DODGE_CHANCE, then can't dodge again
+    -- for COOLDOWN turns. They keep the Dodge when they promote
+    SkirmisherPawn = {
+        DODGE_CHANCE = 0.4,
+        COOLDOWN = 2,
+    },
+
+    -- Dynamiter Pawns throw STICKS lit dynamites onto free tiles within 1 of a King no further than THROW_RANGE away,
+    -- one of them on the King's own tile ON_KING_CHANCE of the time. They go off at the start of the next enemy turn,
+    -- hitting every white unit within BLAST tiles for the Pawn's damage; a King can't step into a blast area from
+    -- outside it. Throwing is the Pawn's whole turn, then COOLDOWN turns before the next throw
+    DynamiterPawn = {
+        STICKS = 2,
+        THROW_RANGE = 4,
+        ON_KING_CHANCE = 0.25,
+        BLAST = 1,
+        COOLDOWN = 2,
     },
 
     -- Scout Pawns hide a spike trap on a free tile within RANGE of themselves, as close to the player's King as they
@@ -100,15 +156,21 @@ local PieceConfig = {
 
     -- Pieces without their own sprite yet borrow another piece's, tinted
     SpriteStandIns = {
-        SniperBishop = {Sprite = "Bishop", Tint = Color3.fromHex("C8644F")},
+        SniperBishop = {Sprite = "Bishop", Tint = Color3.fromHex("7C8DA6")},
+        SniperBishopAimLeft = {Sprite = "Bishop", Tint = Color3.fromHex("7C8DA6")},
         Payload = {Sprite = "Rook", Tint = Color3.fromHex("D4A85A")},
         Ghost = {Sprite = "Pawn", Tint = Color3.fromHex("BFE8FF")},
         Zombie = {Sprite = "Pawn", Tint = Color3.fromHex("8FB86A")},
         -- A Knight in a red cloak, until he gets his own sprite
         Regent = {Sprite = "Knight", Tint = Color3.fromHex("D0503C")},
-        GuardPawn = {Sprite = "Pawn", Tint = Color3.fromHex("A9B4C2")},
+        GuardPawn = {Sprite = "Pawn", Tint = Color3.fromHex("D0503C")},
         ArcherBishop = {Sprite = "Bishop", Tint = Color3.fromHex("7FA35B")},
-        ScoutPawn = {Sprite = "Pawn", Tint = Color3.fromHex("B39B5E")},
+        ScoutPawn = {Sprite = "Pawn", Tint = Color3.fromHex("7FA35B")},
+        GraveKnight = {Sprite = "Knight", Tint = Color3.fromHex("9B7BC9")},
+        ProwlerRook = {Sprite = "Rook", Tint = Color3.fromHex("7C8DA6")},
+        SkirmisherPawn = {Sprite = "Pawn", Tint = Color3.fromHex("7C8DA6")},
+        SharpshooterKnight = {Sprite = "Knight", Tint = Color3.fromHex("D8B98A")},
+        DynamiterPawn = {Sprite = "Pawn", Tint = Color3.fromHex("D8B98A")},
     },
 
     SUMMONABLE = {"Pawn", "Knight", "Bishop", "Rook", "Queen"},

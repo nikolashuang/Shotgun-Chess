@@ -763,6 +763,11 @@ local function BuildMatch(group, nodeId)
         match.RestoredTurn = saved.TurnState
         match.ScoutTraps = saved.ScoutTraps or {}
         match.NextScoutTrapId = saved.NextScoutTrapId or match.NextScoutTrapId
+        match.Dynamite = saved.Dynamite or {}
+
+        for _, stick in ipairs(match.Dynamite) do
+            match.NextDynamiteId = math.max(match.NextDynamiteId, stick.Id + 1)
+        end
     end
 
     -- Leaving a solo fight midway saves the board. Regional Encounters run their own board rules, so they start over

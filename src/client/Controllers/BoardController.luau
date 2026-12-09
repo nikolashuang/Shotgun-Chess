@@ -96,9 +96,15 @@ local function IsOccupied(column, row)
     return PieceController.GetAt(column, row) ~= nil
 end
 
+-- Lit dynamite keeps the King from walking into a blast area, though he can always walk out of one
+local function IsBlastBlocked(column, row)
+    return BoardEffectsController.IsBlastTile(column, row) and not BoardEffectsController.IsBlastTile(kingColumn, kingRow)
+end
+
 local function CanKingStep(column, row)
     if not BoardRules.IsValidKingMove(kingColumn, kingRow, column, row) then return false end
     if IsOccupied(column, row) then return false end
+    if IsBlastBlocked(column, row) then return false end
 
     return TerrainController.CanKingEnter(kingColumn, kingRow, column, row)
 end
@@ -657,7 +663,7 @@ local function DrawPreview()
 
         if moveType then
             for _, move in pairs(PieceRules.GetMoves(moveType, "White", kingColumn, kingRow, IsOccupied)) do
-                if TerrainController.CanKingEnter(kingColumn, kingRow, move.Column, move.Row) then
+                if TerrainController.CanKingEnter(kingColumn, kingRow, move.Column, move.Row) and not IsBlastBlocked(move.Column, move.Row) then
                     HighlightKingStep(move.Column, move.Row)
                 end
             end
@@ -1355,6 +1361,16 @@ function BoardController.Init(actionPanelController)
             BoardController.RefreshPreview()
         elseif action == "SoulsRemoved" then
             BoardEffectsController.RemoveSouls(...)
+        elseif action == "PieceStealthed" then
+            -- A Prowler Rook vanishing into Stealth, or coming back out of it
+            PieceController.SetStealthed(...)
+            BoardController.RefreshPreview()
+        elseif action == "DynamiteChanged" then
+            BoardEffectsController.SetDynamite(...)
+            BoardController.RefreshPreview()
+        elseif action == "DynamiteExploded" then
+            BoardEffectsController.ExplodeDynamite(...)
+            SoundController.Play("Shot")
         elseif action == "TrapsPlaced" then
             BoardEffectsController.AddTraps(...)
         elseif action == "TrapSprung" then

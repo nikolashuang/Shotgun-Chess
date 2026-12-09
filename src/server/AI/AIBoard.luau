@@ -44,7 +44,7 @@ end
 function AIBoard.GetControlledTiles(context, pieceType, team, column, row, ignoreKey)
     local tiles = {}
 
-    if pieceType == "Pawn" or pieceType == "GuardPawn" or pieceType == "ScoutPawn" then
+    if PieceRules.IsPawn(pieceType) and pieceType ~= "FallenPawn" then
         local forward = PieceRules.GetForward(team)
         tiles[GetKey(column - 1, row + forward)] = true
         tiles[GetKey(column + 1, row + forward)] = true

@@ -26,6 +26,12 @@ local AIConfig = {
         Bishop = {Defend = 600, Attack = 450, Evade = 400, Position = 350, Teamwork = 250, Advance = 100},
         FallenRook = {Defend = 600, Attack = 450, Evade = 400, Position = 400, Teamwork = 250, Advance = 100},
         FallenBishop = {Defend = 600, Attack = 450, Evade = 400, Position = 350, Teamwork = 250, Advance = 100},
+        -- Cliffside's Prowler hunts from hiding
+        ProwlerRook = {Attack = 550, Defend = 500, Evade = 350, Position = 400, Teamwork = 200, Advance = 200},
+        -- Gravehollow's Grave Knight trails the army so the King he drags in lands next to it
+        GraveKnight = {Teamwork = 650, Attack = 450, Defend = 400, Position = 350, Evade = 350, Advance = 200},
+        -- Outskirts' Sharpshooter keeps to revolver range
+        SharpshooterKnight = {Attack = 550, Defend = 450, Evade = 400, Position = 400, Teamwork = 250, Advance = 150},
         -- Thorned Forest's Archer holds back at bow range like a Bishop holds its diagonals
         ArcherBishop = {Defend = 600, Attack = 500, Evade = 400, Position = 350, Teamwork = 250, Advance = 100},
         -- Flank and strike from angles the sliders can't reach
@@ -54,6 +60,11 @@ local AIConfig = {
         GuardPawn = 2,
         ScoutPawn = 2,
         ArcherBishop = 3,
+        GraveKnight = 5,
+        ProwlerRook = 5,
+        SkirmisherPawn = 2,
+        SharpshooterKnight = 5,
+        DynamiterPawn = 3,
         Queen = 9,
         King = 20,
     },
@@ -80,10 +91,10 @@ local AIConfig = {
     EVADE_HEALTH = {Default = 0.3, King = 0.5, Necromancer = 0.6},
     -- Furthest an evading Rook or Bishop will slide to get away, so the player isn't chasing it from side to side
     -- Attacks and normal moves still use the full slide
-    SLIDE_CAP = {Rook = 4, Bishop = 4, FallenRook = 4, FallenBishop = 4, Necromancer = 4, ArcherBishop = 4},
+    SLIDE_CAP = {Rook = 4, Bishop = 4, FallenRook = 4, FallenBishop = 4, Necromancer = 4, ArcherBishop = 4, ProwlerRook = 4},
     -- Hurt sliders lose range on every move: at or below each health share they slide at most Range tiles
     -- Attacks keep the full slide; pawns and knights are never affected
-    LOW_HEALTH_SLIDERS = {Rook = true, Bishop = true, FallenRook = true, FallenBishop = true, Queen = true, Necromancer = true, ArcherBishop = true},
+    LOW_HEALTH_SLIDERS = {Rook = true, Bishop = true, FallenRook = true, FallenBishop = true, Queen = true, Necromancer = true, ArcherBishop = true, ProwlerRook = true},
     LOW_HEALTH_RANGE = {
         {Health = 0.33, Range = 1},
         {Health = 0.66, Range = 3},
@@ -126,7 +137,7 @@ local AIConfig = {
     KING_LINE_VALUE = 0.5,
     -- Extra Position share for standing at the piece's preferred distance from the player's king
     PREFERRED_RANGE = {Bishop = {Min = 3, Max = 5, Value = 0.25}, FallenBishop = {Min = 3, Max = 5, Value = 0.25},
-        ArcherBishop = {Min = 3, Max = 4, Value = 0.3}},
+        ArcherBishop = {Min = 3, Max = 4, Value = 0.3}, SharpshooterKnight = {Min = 2, Max = 3, Value = 0.3}},
     -- Taken off a Regent's option for every tile it ends outside the half of the board he watches
     REGENT_HALF_PENALTY = 60,
 

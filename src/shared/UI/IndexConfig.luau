@@ -3,7 +3,7 @@
 -- Piece is the sprite and rules to use; Outfit dresses a King in a class; Region ties a King to the Expedition region he rules
 local IndexConfig = {
     -- Card slots shown in the grid; empty ones wait for enemies added later
-    SLOTS = 20,
+    SLOTS = 28,
 
     Entries = {
         {Id = "Pawn", Name = "Pawn", Piece = "Pawn", Where = "Every battle",
@@ -18,6 +18,8 @@ local IndexConfig = {
             Notes = "Slides any distance in any direction. Guards every Elite and Boss Battle."},
         {Id = "Necromancer", Name = "Necromancer", Piece = "Necromancer", Where = "Gravehollow",
             Notes = "Slides like a Rook. Raises a fallen ally within 3 tiles at half health instead of acting (3 turn cooldown, twice per battle). Can't raise Kings, Queens or other Necromancers."},
+        {Id = "GraveKnight", Name = "Grave Knight", Piece = "GraveKnight", Where = "Gravehollow",
+            Notes = "Jumps and strikes like a Knight. Death's Grasp: grabs you from within 3 tiles and drags you next to him, into reach of his allies; it can't pull you through pieces (3 turn cooldown)."},
         {Id = "Regent", Name = "Regent", Piece = "Regent", Where = "King's Throne",
             Notes = "Jumps like a Knight. Instead of attacking, rallies every ally around him: a 1 health shield for a turn and +1 damage. Only attacks when no ally is near. Two of them split the board between them."},
         {Id = "GuardPawn", Name = "Guard Pawn", Piece = "GuardPawn", Where = "King's Throne",
@@ -26,6 +28,14 @@ local IndexConfig = {
             Notes = "Slides and strikes like a Bishop. Can instead loose an arrow in any straight or diagonal line at the first target within 4 tiles (3 turn cooldown)."},
         {Id = "ScoutPawn", Name = "Scout Pawn", Piece = "ScoutPawn", Where = "Thorned Forest",
             Notes = "Moves like a Pawn. Every other turn hides a spike trap near you, up to 3 of its traps out at once. Anything of yours that steps on one, your King or your summons, takes 1 damage and breaks it."},
+        {Id = "ProwlerRook", Name = "Prowler Rook", Piece = "ProwlerRook", Where = "Cliffside",
+            Notes = "Slides and strikes like a Rook. Turns invisible for 2 turns, then stays visible for 2. Your shots still land on him while he's hidden, and he gives himself away when he strikes."},
+        {Id = "SkirmisherPawn", Name = "Skirmisher Pawn", Piece = "SkirmisherPawn", Where = "Cliffside",
+            Notes = "Steps and strikes on any of the 3 tiles in front of it. 40% chance to sidestep a shot from your gun, then can't dodge again for 2 turns. Keeps the Dodge if it promotes."},
+        {Id = "SharpshooterKnight", Name = "Sharpshooter Knight", Piece = "SharpshooterKnight", Where = "Outskirts",
+            Notes = "Jumps and strikes like a Knight, or fires its revolver at the first target along any straight or diagonal line within 3 tiles."},
+        {Id = "DynamiterPawn", Name = "Dynamiter Pawn", Piece = "DynamiterPawn", Where = "Outskirts",
+            Notes = "Moves like a Pawn. Throws 2 lit dynamites next to you (sometimes right on you) that blow up a turn later for 3 damage around each. You can't step into a blast area, only out of one (2 turn cooldown)."},
         {Id = "FallenKnight", Name = "Fallen Knight", Piece = "FallenKnight", Where = "Gravehollow: Fallen Knight",
             Notes = "Moves and strikes like both a King and a Knight. Beat him and he joins your Expedition."},
         {Id = "FallenPawn", Name = "Fallen Pawn", Piece = "FallenPawn", Where = "Gravehollow: Fallen Knight",

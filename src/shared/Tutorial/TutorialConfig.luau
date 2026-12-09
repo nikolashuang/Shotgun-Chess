@@ -12,13 +12,13 @@ local TutorialConfig = {
 
     -- OuterForge Games logo with its background cut away, shown on black before the curtains every session
     -- (art/tools/build_intro_logo.py)
-    LOGO_IMAGE = "rbxassetid://90267768426936",
+    LOGO_IMAGE = "rbxassetid://122577130794425",
 
     -- The bobbing pointer over the first highlight (art/intro/TutorialArrow.png)
-    ARROW_IMAGE = "rbxassetid://132383341792137",
+    ARROW_IMAGE = "rbxassetid://89896406518676",
 
     -- Opening curtains (art/tools/build_curtains.py): frames left to right, top to bottom
-    CURTAIN_IMAGE = "rbxassetid://128365091317065",
+    CURTAIN_IMAGE = "rbxassetid://125533159634680",
     CURTAIN_FRAME = Vector2.new(192, 108),
     CURTAIN_PAD = 2,
     CURTAIN_COLUMNS = 4,

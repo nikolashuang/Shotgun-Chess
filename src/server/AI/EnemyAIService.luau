@@ -12,7 +12,7 @@ local BossAbilityService = require(script.Parent.BossAbilityService)
 local Weights = AIConfig.Weights
 local GetKey = AIBoard.GetKey
 
-local PAWNS = {Pawn = true, FallenPawn = true, GuardPawn = true, ScoutPawn = true}
+local PAWNS = {Pawn = true, FallenPawn = true, GuardPawn = true, ScoutPawn = true, SkirmisherPawn = true, DynamiterPawn = true}
 
 -- Lines an Archer Bishop's arrow can fly along
 local ARROW_LINES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}}
@@ -571,11 +571,12 @@ local function AddShots(context, piece, options)
     end
 end
 
--- Archer Bishops loose an arrow down any straight or diagonal line at the first unit in range, from where they stand
+-- Archer Bishops (arrows) and Sharpshooter Knights (revolver) fire down any straight or diagonal line at the first unit
+-- in range, from where they stand
 local function AddSnipes(context, piece, options)
     if not context.Match:CanSnipe(piece) then return end
 
-    local range = PieceConfig.ArcherBishop.RANGE
+    local range = PieceConfig[piece.Type].RANGE
 
     for _, line in ipairs(ARROW_LINES) do
         for step = 1, range do
@@ -606,6 +607,23 @@ local function AddSnipes(context, piece, options)
             if context.StartOccupied[key] then break end
         end
     end
+end
+
+-- Dynamiter Pawns lob their dynamite at the player's King when he's in throwing range; it counts for full damage so
+-- they throw from range rather than walking up to the King first
+local function AddThrow(context, piece, options)
+    if not context.Match:CanThrow(piece) then return end
+
+    local player = context.PlayerKing
+    if context.Health[player] <= 0 then return end
+    if BoardRules.GetDistance(piece.Column, piece.Row, player.Column, player.Row) > PieceConfig.DynamiterPawn.THROW_RANGE then return end
+
+    table.insert(options, {
+        Type = "Throw",
+        Column = piece.Column,
+        Row = piece.Row,
+        Hits = {{Target = player, Damage = piece:GetDamage()}},
+    })
 end
 
 local function GetOptions(context, piece)
@@ -645,8 +663,10 @@ local function GetOptions(context, piece)
             })
         end
 
-        if piece.Type == "ArcherBishop" then
+        if piece.Type == "ArcherBishop" or piece.Type == "SharpshooterKnight" then
             AddSnipes(context, piece, options)
+        elseif piece.Type == "DynamiterPawn" then
+            AddThrow(context, piece, options)
         end
     end
 

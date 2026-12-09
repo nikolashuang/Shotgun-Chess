@@ -1,15 +1,15 @@
 -- Asset ids for art/tools/build_ribbon.py and build_menu_art.py outputs in art/menu
 local MenuArt = {
     -- Gold banner behind a hovered main menu button
-    RIBBON = "rbxassetid://81564494828559",
+    RIBBON = "rbxassetid://109756685039371",
     RIBBON_SIZE = Vector2.new(114, 34),
     -- Pixel row of the band's middle; the tails hang below it, so it sits above the image's center
     RIBBON_BAND_CENTER = 13.5,
 
     -- CRT filter: a scanline strip tiled over the screen and a stretched vignette
-    SCANLINES = "rbxassetid://70414370509953",
+    SCANLINES = "rbxassetid://99983117090790",
     SCANLINE_PERIOD = 3,
-    VIGNETTE = "rbxassetid://126289948708188",
+    VIGNETTE = "rbxassetid://94290920268840",
 
     -- Dust and stone chips drifting in the light beam of the statue background (art/tools/build_menu_statue.py)
     -- Positions are in pixels of the 1670x942 background; motes move one 3px art pixel at a time

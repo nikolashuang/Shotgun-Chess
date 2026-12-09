@@ -2,6 +2,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
+local RegionalSpriteConfig = require(ReplicatedStorage.Shared.Sprites.RegionalSpriteConfig)
 local SpeedController = require(script.Parent.Parent.Controllers.SpeedController)
 
 -- Radians per second of the up and down bob
@@ -17,14 +18,16 @@ EffectSpriteClass.__index = EffectSpriteClass
 function EffectSpriteClass.new(effectName, parent)
     local self = setmetatable({}, EffectSpriteClass)
 
-    self.Effect = SpriteConfig.Effects[effectName]
+    -- Regional effects (dynamite) live on the regional sheet
+    self.Sheet = RegionalSpriteConfig.Effects[effectName] and RegionalSpriteConfig or SpriteConfig
+    self.Effect = self.Sheet.Effects[effectName]
 
-    local firstRect = SpriteConfig.Rects[self.Effect.Rects[1]]
+    local firstRect = self.Sheet.Rects[self.Effect.Rects[1]]
 
     self.Image = Instance.new("ImageLabel")
     self.Image.Name = effectName .. "Effect"
     self.Image.BackgroundTransparency = 1
-    self.Image.Image = SpriteConfig.ASSET_ID
+    self.Image.Image = self.Sheet.ASSET_ID
     self.Image.ImageRectSize = Vector2.new(firstRect[3], firstRect[4])
     self.Image.ResampleMode = Enum.ResamplerMode.Pixelated
     self.Image.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -62,7 +65,7 @@ end
 function EffectSpriteClass:SetFrame(frame)
     self.Frame = frame
 
-    local rect = SpriteConfig.Rects[self.Effect.Rects[frame]]
+    local rect = self.Sheet.Rects[self.Effect.Rects[frame]]
     self.Image.ImageRectOffset = Vector2.new(rect[1], rect[2])
 end
 

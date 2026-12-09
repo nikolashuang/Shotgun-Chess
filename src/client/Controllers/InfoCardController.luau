@@ -8,6 +8,7 @@ local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local ExpeditionArt = require(ReplicatedStorage.Shared.Expedition.ExpeditionArt)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
+local RegionalSpriteConfig = require(ReplicatedStorage.Shared.Sprites.RegionalSpriteConfig)
 local BoardController = require(script.Parent.BoardController)
 local PieceController = require(script.Parent.PieceController)
 local CombatHudController = require(script.Parent.CombatHudController)
@@ -40,6 +41,11 @@ local MOVES = {
     GuardPawn = "Steps forward, shield blocks hits from the front",
     ArcherBishop = "Slides diagonally, snipes within 4 tiles",
     ScoutPawn = "Steps forward, hides spike traps",
+    GraveKnight = "Jumps like a Knight, drags the King in",
+    ProwlerRook = "Slides straight, turns invisible",
+    SkirmisherPawn = "Steps to any of the 3 tiles ahead, dodges shots",
+    SharpshooterKnight = "Jumps like a Knight, fires a revolver",
+    DynamiterPawn = "Steps forward, throws dynamite",
     SniperBishop = "Never moves, shoots marked tiles",
     Ghost = "Up to 2 tiles straight, through walls",
     Zombie = "Steps 1 tile every other turn",
@@ -146,7 +152,7 @@ local function GetPieceProfile(piece)
         damage = string.format("Damage %d", piece.Damage or PieceConfig.Damage[piece.Type] or 0)
     end
 
-    local name = NAMES[piece.Type] or piece.Type
+    local name = NAMES[piece.Type] or (piece.Type:gsub("(%l)(%u)", "%1 %2"))
 
     if piece.Type == "King" and piece.ClassName then
         name = string.format("%s King", GetClassName(piece.ClassName))
@@ -174,7 +180,7 @@ end
 -- The head crop of whatever the board sprite shows, tint and class outfit included
 local function SetPortrait(rig)
     local sprite = rig.Sprite
-    local headRow = SpriteConfig.HeadRows[sprite.PieceName] or 0
+    local headRow = (sprite.isRegional and RegionalSpriteConfig.HeadRows or SpriteConfig.HeadRows)[sprite.PieceName] or 0
 
     portrait.Image = sprite.Image.Image
     portrait.ImageColor3 = sprite.Image.ImageColor3
