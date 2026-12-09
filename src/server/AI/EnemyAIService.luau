@@ -362,6 +362,12 @@ local function GetAdvanceValue(context, piece, option)
         local after = BoardRules.GetDistance(option.Column, option.Row, fallen.Column, fallen.Row)
 
         value = math.clamp((before - after) / AIConfig.ADVANCE_STEP, -1, 1)
+    elseif context.Match.Rules and context.Match.Rules.AdvanceRow then
+        -- Siege: the whole army marches on the base row; a Pawn's single step counts fully
+        local goalRow = context.Match.Rules.AdvanceRow
+        local gained = math.abs(piece.Row - goalRow) - math.abs(option.Row - goalRow)
+
+        value = math.clamp(gained / (PAWNS[piece.Type] and 1 or AIConfig.ADVANCE_STEP), -1, 1)
     elseif PAWNS[piece.Type] then
         local rowsGained = (option.Row - piece.Row) * PieceRules.GetForward(piece.Team)
         value = math.clamp(rowsGained, 0, 1)
@@ -626,6 +632,53 @@ local function AddThrow(context, piece, options)
     })
 end
 
+-- Siege's base zone: moves and attacks there only reach 1 tile. Jumpers can't make a 1-tile jump, so they step like a
+-- King instead wherever the zone is involved
+local function LimitToRules(context, piece, options, rules)
+    local allowed = {}
+
+    for _, option in ipairs(options) do
+        local column = option.TargetColumn or option.Column
+        local row = option.TargetRow or option.Row
+
+        if option.Type == "Stay" or rules:AllowsEnemyMove(piece.Column, piece.Row, column, row) then
+            table.insert(allowed, option)
+        end
+    end
+
+    if not PieceRules.IsJumper(piece.Type) or piece.Type == "King" or piece.isRallying then return allowed end
+
+    for columnStep = -1, 1 do
+        for rowStep = -1, 1 do
+            local column, row = piece.Column + columnStep, piece.Row + rowStep
+            local isStep = (columnStep ~= 0 or rowStep ~= 0) and BoardRules.IsOnBoard(column, row)
+
+            if isStep and rules:IsZoneMove(piece.Row, row) then
+                local key = GetKey(column, row)
+                local target = context.Targets[key]
+
+                if target and context.Health[target] > 0 then
+                    local damage = piece:GetDamage()
+                    local isCapture = not target.isKing and damage >= context.Health[target]
+
+                    table.insert(allowed, {
+                        Type = "Attack",
+                        Column = isCapture and column or piece.Column,
+                        Row = isCapture and row or piece.Row,
+                        TargetColumn = column,
+                        TargetRow = row,
+                        Hits = {{Target = target, Damage = damage}},
+                    })
+                elseif not context.Occupied[key] then
+                    table.insert(allowed, {Type = "Move", Column = column, Row = row})
+                end
+            end
+        end
+    end
+
+    return allowed
+end
+
 local function GetOptions(context, piece)
     local options = {{Type = "Stay", Column = piece.Column, Row = piece.Row}}
 
@@ -687,6 +740,11 @@ local function GetOptions(context, piece)
         if not moveCap or BoardRules.GetDistance(piece.Column, piece.Row, move.Column, move.Row) <= moveCap then
             table.insert(options, {Type = "Move", Column = move.Column, Row = move.Row})
         end
+    end
+
+    local rules = context.Match.Rules
+    if rules and rules.AllowsEnemyMove then
+        return LimitToRules(context, piece, options, rules)
     end
 
     return options

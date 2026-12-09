@@ -69,7 +69,7 @@ end
 
 -- kind is "Battle", "Elite" or "Boss"; returns a list of {Type, Column, Row}
 -- settings: Pool (piece types the region fields), Ambush (Mystery.Ambush: the army surrounds the King instead of
--- lining the back rows), Taken (tiles already used, as {column, row})
+-- lining the back rows), Taken (tiles already used, as {column, row}), NoMinimums (skip MinCount, for Siege waves)
 function EncounterRules.Generate(points, kind, random, settings)
     random = random or Random.new()
     settings = settings or {}
@@ -130,7 +130,7 @@ function EncounterRules.Generate(points, kind, random, settings)
 
     -- Pieces every army of the region fields (King's Throne's two Regents) come first
     for _, pieceType in ipairs(pool) do
-        local minimum = EnemyConfig.MinCount[pieceType] or 0
+        local minimum = not settings.NoMinimums and EnemyConfig.MinCount[pieceType] or 0
 
         while (counts[pieceType] or 0) < minimum and CanBuy(pieceType) do
             Buy(pieceType)

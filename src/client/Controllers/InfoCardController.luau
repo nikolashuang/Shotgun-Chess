@@ -3,12 +3,12 @@ local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
 
 local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
+local SiegeConfig = require(ReplicatedStorage.Shared.Siege.SiegeConfig)
 local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local ExpeditionArt = require(ReplicatedStorage.Shared.Expedition.ExpeditionArt)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
-local RegionalSpriteConfig = require(ReplicatedStorage.Shared.Sprites.RegionalSpriteConfig)
 local BoardController = require(script.Parent.BoardController)
 local PieceController = require(script.Parent.PieceController)
 local CombatHudController = require(script.Parent.CombatHudController)
@@ -50,6 +50,8 @@ local MOVES = {
     Ghost = "Up to 2 tiles straight, through walls",
     Zombie = "Steps 1 tile every other turn",
     Payload = "Moves every 2 turns",
+    HeavyBarrier = "Blocks enemies; shoot through it, walk around it",
+    LightBarrier = "Blocks enemies; shoot and walk through it",
 }
 
 -- Pixels of the idle sprite cropped for the portrait, the same head crop the health cards use
@@ -146,6 +148,8 @@ local function GetPieceProfile(piece)
 
     if piece.Type == "King" then
         damage = GetGunDamage(piece.ShotgunName or ShotgunConfig.ENEMY_KING, piece.ClassName, 0) .. " dmg"
+    elseif SiegeConfig.IsBarrier(piece.Type) then
+        damage = string.format("Repair beside it: %d energy, +%d%%", SiegeConfig.REPAIR_COST, SiegeConfig.REPAIR_SHARE * 100)
     elseif piece.Type == "SniperBishop" then
         damage = string.format("Damage %d per marked tile", ExpeditionConfig.Exclusives.DeadmanWalking.SNIPER_DAMAGE)
     else
@@ -180,7 +184,7 @@ end
 -- The head crop of whatever the board sprite shows, tint and class outfit included
 local function SetPortrait(rig)
     local sprite = rig.Sprite
-    local headRow = (sprite.isRegional and RegionalSpriteConfig.HeadRows or SpriteConfig.HeadRows)[sprite.PieceName] or 0
+    local headRow = (sprite.Sheet or SpriteConfig).HeadRows[sprite.PieceName] or 0
 
     portrait.Image = sprite.Image.Image
     portrait.ImageColor3 = sprite.Image.ImageColor3

@@ -13,6 +13,7 @@ local PurchaseService = require(ServerScriptService.Player.PurchaseService)
 local CrateService = require(ServerScriptService.Player.CrateService)
 local MirrorRules = require(ServerScriptService.Match.MirrorRules)
 local TutorialService = require(ServerScriptService.Tutorial.TutorialService)
+local SiegeService = require(ServerScriptService.Siege.SiegeService)
 
 local BoardRemote = ReplicatedStorage.Remotes.BoardRemote
 
@@ -68,7 +69,16 @@ end
 
 BoardRemote.OnServerEvent:Connect(function(player, action, first, second, third)
     if action == "StartMatch" then
-        if isDuelPlace or first ~= "Expedition" then return end
+        if isDuelPlace then return end
+
+        if first == "Siege" then
+            local match = SiegeService.CreateMatch(player)
+            StartMatch(player, match)
+            match:Start()
+            return
+        end
+
+        if first ~= "Expedition" then return end
 
         -- Co-op parties vote on fights instead; their matches are started for everyone by the Expedition
         local match = ExpeditionService.CreateMatch(player, second)
@@ -159,6 +169,21 @@ BoardRemote.OnServerEvent:Connect(function(player, action, first, second, third)
         if not IsFiniteNumber(first) or typeof(second) ~= "string" then return end
 
         match:Promote(side, first, second)
+    elseif action == "Repair" then
+        -- Siege: patch up a barrier next to the King
+        if not IsFiniteNumber(first) or not match.Rules or not match.Rules.Repair then return end
+
+        match.Rules:Repair(match, side, first)
+    elseif action == "Supply" then
+        -- Siege: the supply room's Ammo Cabinet ("Ammo") and Doctor Rook (an item name)
+        if typeof(first) ~= "string" or not match.Rules or not match.Rules.Supply then return end
+
+        match.Rules:Supply(match, side, first)
+    elseif action == "UseItem" then
+        -- Siege: a healing item from the King's inventory
+        if typeof(first) ~= "string" or not match.Rules or not match.Rules.UseItem then return end
+
+        match.Rules:UseItem(match, side, first)
     elseif action == "EndTurn" then
         match:EndTurn(side)
     elseif action == "ResumeTurn" then

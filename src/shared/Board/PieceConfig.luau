@@ -35,6 +35,9 @@ local PieceConfig = {
         Payload = 30,
         Ghost = 4,
         Zombie = 8,
+        -- Siege barriers in front of the base
+        HeavyBarrier = 25,
+        LightBarrier = 10,
     },
 
     -- Damage a summoned piece deals when commanded onto an enemy

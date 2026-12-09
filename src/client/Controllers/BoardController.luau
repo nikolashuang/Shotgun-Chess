@@ -10,6 +10,7 @@ local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local CombatConfig = require(ReplicatedStorage.Shared.Combat.CombatConfig)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
+local SiegeConfig = require(ReplicatedStorage.Shared.Siege.SiegeConfig)
 local PieceRigClass = require(script.Parent.Parent.UI.PieceRigClass)
 local BoardGridController = require(script.Parent.BoardGridController)
 local PieceController = require(script.Parent.PieceController)
@@ -101,8 +102,18 @@ local function IsBlastBlocked(column, row)
     return BoardEffectsController.IsBlastTile(column, row) and not BoardEffectsController.IsBlastTile(kingColumn, kingRow)
 end
 
+-- Siege: two tiles in a line with a Light Barrier in the middle, which the King walks through
+local function IsPassThrough(column, row)
+    if not BoardRules.IsOnBoard(column, row) then return false end
+
+    return SiegeConfig.GetPassThrough(kingColumn, kingRow, column, row, function(checkColumn, checkRow)
+        local piece = PieceController.GetAt(checkColumn, checkRow)
+        return piece and piece.Type
+    end) ~= nil
+end
+
 local function CanKingStep(column, row)
-    if not BoardRules.IsValidKingMove(kingColumn, kingRow, column, row) then return false end
+    if not BoardRules.IsValidKingMove(kingColumn, kingRow, column, row) and not IsPassThrough(column, row) then return false end
     if IsOccupied(column, row) then return false end
     if IsBlastBlocked(column, row) then return false end
 
@@ -209,6 +220,9 @@ local function ShowBoardCall(text, color)
 
     return label
 end
+
+-- Siege announces its waves and respawns in the same spot
+BoardController.ShowCall = ShowBoardCall
 
 -- Repeated clicks replace the warning instead of stacking copies
 local function ShowWarning(text)
@@ -412,6 +426,7 @@ local teammatePieces = {}
 local function IsCommandable(piece)
     if piece.Team ~= "White" then return false end
     if piece.Type == "FallenKnight" or piece.Type == "King" or piece.Type == "Payload" then return false end
+    if SiegeConfig.IsBarrier(piece.Type) then return false end
 
     return not teammatePieces[piece.Id]
 end
@@ -670,8 +685,9 @@ local function DrawPreview()
             return
         end
 
-        for columnOffset = -1, 1 do
-            for rowOffset = -1, 1 do
+        -- Two tiles out for walking through Siege's Light Barriers
+        for columnOffset = -2, 2 do
+            for rowOffset = -2, 2 do
                 local column = kingColumn + columnOffset
                 local row = kingRow + rowOffset
 
@@ -736,6 +752,8 @@ local function OnTileClicked(column, row)
 
     -- Practice Sandbox: a picked build tool takes the click
     if SandboxController.HandleClick(column, row) then return end
+    -- Siege's Repair picks a barrier with the click
+    if BoardController.OnTileClick and BoardController.OnTileClick(column, row) then return end
 
     local selectedAction = actionPanel.SelectedAction
 

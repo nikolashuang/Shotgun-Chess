@@ -4,13 +4,13 @@ local Players = game:GetService("Players")
 local ExpeditionArt = require(ReplicatedStorage.Shared.Expedition.ExpeditionArt)
 local ArmoryArt = require(ReplicatedStorage.Shared.UI.ArmoryArt)
 local PracticeController = require(script.Parent.PracticeController)
+local SiegeController = require(script.Parent.SiegeController)
 local StoryController = require(script.Parent.StoryController)
 
-local LOCKED_COLOR = Color3.fromHex("8A8290")
 local HOVER_COLOR = Color3.fromHex("F1D4AC")
 local DEFAULT_COLOR = Color3.fromHex("9C574B")
 
--- Picks Story, Expedition, Siege or Practice (a duel against the AI); Siege is locked until it's designed
+-- Picks Story, Expedition, Siege or Practice (a duel against the AI)
 local SingleplayerController = {}
 
 local function SetIsland(image, row, column)
@@ -113,9 +113,11 @@ function SingleplayerController.Init(openSettings)
 
     local siegeCard = root:WaitForChild("SiegeCard")
     ArmoryArt.SetIcon(siegeCard.Art.Image, "Siege")
-    siegeCard.Art.Image.ImageColor3 = LOCKED_COLOR
-    siegeCard.Label.TextTransparency = 0.5
-    AddLock(siegeCard.Art)
+    siegeCard.Lock.Visible = false
+    BindHover(siegeCard)
+
+    -- Solo Siege; the co-op one on the Multiplayer screen stays locked for now
+    siegeCard.Activated:Connect(SiegeController.Start)
 
     screen:WaitForChild("SettingsButton").Activated:Connect(openSettings)
 

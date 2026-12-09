@@ -16,6 +16,11 @@ local TILE_LOOKS = {
     Track = {Color = Color3.fromHex("9C574B"), Transparency = 0.65},
     Gold = {Color = Color3.fromHex("D4A85A"), Chest = true},
     Artifact = {Color = Color3.fromHex("8E6FD1"), Chest = true},
+    -- Siege: the base row enemies march on, and its doors down to the supply room
+    Base = {Color = Color3.fromHex("332A35"), Transparency = 0.45},
+    BaseDoor = {Color = Color3.fromHex("D4A85A"), Transparency = 0.35, Stroke = Color3.fromHex("F1D4AC")},
+    -- Where enemies only move 1 tile
+    BaseZone = {Color = Color3.fromHex("9C574B"), Transparency = 0.8},
 }
 
 local CHEST_SIZE = 0.38

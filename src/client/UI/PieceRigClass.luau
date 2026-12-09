@@ -4,7 +4,6 @@ local TweenService = game:GetService("TweenService")
 
 local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
 local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
-local RegionalSpriteConfig = require(ReplicatedStorage.Shared.Sprites.RegionalSpriteConfig)
 local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local AnimatedSpriteClass = require(script.Parent.AnimatedSpriteClass)
 local EffectSpriteClass = require(script.Parent.EffectSpriteClass)
@@ -122,8 +121,8 @@ end
 -- Height of the top of the sprite's head inside the rig, in tiles from the rig's top
 local function GetHeadTop(pieceType)
     local standIn = PieceConfig.SpriteStandIns[pieceType]
-    local isRegional = RegionalSpriteConfig.ASSET_ID ~= "rbxassetid://0" and RegionalSpriteConfig.HeadRows[pieceType]
-    local headRow = isRegional or SpriteConfig.HeadRows[standIn and standIn.Sprite or pieceType]
+    local sheet = AnimatedSpriteClass.GetSheet(pieceType)
+    local headRow = sheet and sheet.HeadRows[pieceType] or SpriteConfig.HeadRows[standIn and standIn.Sprite or pieceType]
 
     return BODY_BOTTOM - SpriteConfig.CELL_TILES * (1 - headRow / SpriteConfig.CELL)
 end

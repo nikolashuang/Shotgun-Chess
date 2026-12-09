@@ -91,6 +91,9 @@ function MatchClass.new(player, shotgunName, className, enemies, aiRating)
     -- Walls (tile key -> true, blocks everyone), CanKingEnter(match, column, row), Summonable (piece types),
     -- Setup(match), OnKingMoved(match), OnEnemyTurn(match) before the enemies plan, CheckResult(match) returning
     -- "Victory", "Failed" or nil in place of the usual win check, and GetTerrain() for the client's board
+    -- Siege adds: OnPlayerTurn(match), OnBaseReached(match, piece) for Black pieces reaching AdvanceRow, Respawn(match,
+    -- side), TakeShells(side, missing) for reloads, CanPassThrough(match, king, column, row), OnPieceKilled(match, piece,
+    -- attacker) and GetState(match, side) for the turn state
     self.Rules = nil
 
     -- Board size; shared rules read it from BoardConfig, so the match sets it there whenever it runs (UseBoard)
@@ -471,6 +474,7 @@ function MatchClass:GetTurnState(side)
         IsOut = side.isOut,
         Artifacts = side.ArtifactList,
         Countdown = self.CountdownLeft,
+        Siege = self.Rules and self.Rules.GetState and self.Rules:GetState(self, side) or nil,
     }
 end
 
@@ -1027,6 +1031,10 @@ function MatchClass:DamagePiece(piece, amount, attacker, isKingHit)
         self:OnPlayerKill(attacker, piece, isKingHit)
     end
 
+    if self.Rules and self.Rules.OnPieceKilled then
+        self.Rules:OnPieceKilled(self, piece, isEnemy and attacker or nil)
+    end
+
     for _, side in pairs(self.Sides) do
         self:CallAbility(side, "OnPieceKilled", piece)
     end
@@ -1062,7 +1070,8 @@ end
 -- with two or more any of them can take it, first come first served, and everyone sees it purple
 function MatchClass:DropSoul(piece)
     local reaperConfig = ClassConfig.Classes.Reaper
-    if reaperConfig.NO_SOUL[piece.Type] or piece.isRaised then return end
+    -- Siege barriers are built, not alive
+    if reaperConfig.NO_SOUL[piece.Type] or piece.isRaised or piece.isStructure then return end
 
     local reapers = self:GetReapers()
     if #reapers == 0 then return end
@@ -1671,6 +1680,9 @@ function MatchClass:CheckDefeat()
         if self:HasStandingKing() then return false end
     elseif self.King:IsAlive() then
         return false
+    elseif self.Rules and self.Rules.Respawn and self.Rules:Respawn(self, self:GetSide(self.Player)) then
+        -- Siege: a solo King gets back up while he has respawns left
+        return false
     end
 
     self:End("Defeat")
@@ -1805,6 +1817,9 @@ function MatchClass:Move(side, column, row)
     -- Lit dynamite: the King can't walk into a blast area, only out of one
     if self:IsBlastTile(column, row) and not self:IsBlastTile(king.Column, king.Row) then return end
 
+    -- Siege: the King walks through Light Barriers
+    local isPassing = not moveType and self.Rules and self.Rules.CanPassThrough and self.Rules:CanPassThrough(self, king, column, row)
+
     if moveType then
         local function IsBlocked(blockColumn, blockRow)
             return self:IsOccupied(blockColumn, blockRow)
@@ -1816,7 +1831,12 @@ function MatchClass:Move(side, column, row)
         king:SetTile(column, row)
     else
         if self.Rules and self.Rules.CanKingEnter and not self.Rules:CanKingEnter(self, column, row, side) then return end
-        if not king:MoveTo(column, row) then return end
+
+        if isPassing then
+            king:SetTile(column, row)
+        elseif not king:MoveTo(column, row) then
+            return
+        end
     end
 
     if not moveType then
@@ -2009,7 +2029,16 @@ function MatchClass:Reload(side)
     end
 
     local shells = side.King:GetMaxAmmo() - side.King.Ammo
-    if not side.King:Reload() then return end
+
+    -- Siege: the gun only loads what the King's bag still holds
+    if self.Rules and self.Rules.TakeShells and shells > 0 then
+        shells = self.Rules:TakeShells(side, shells)
+        if shells <= 0 then return end
+
+        side.King.Ammo += shells
+    elseif not side.King:Reload() then
+        return
+    end
 
     self:SpendEnergy(side, ActionCost.Reload, "Reload")
     side:Send("Reloaded")
@@ -3159,6 +3188,13 @@ end
 
 -- Enemy pawns reaching the player's back row are promoted at full health; the player's own pawns never are
 function MatchClass:TryPromote(piece)
+    -- Siege: reaching the base row crashes into the base instead
+    local rules = self.Rules
+    if rules and rules.OnBaseReached and piece.Team == "Black" and piece.Row == rules.AdvanceRow and self.Pieces[piece.Id] then
+        rules:OnBaseReached(self, piece)
+        return
+    end
+
     if not PieceRules.CanPromote(piece.Type) or piece.Team ~= "Black" then return end
     if piece.Row ~= 1 then return end
     if not self.Pieces[piece.Id] then return end
@@ -3270,6 +3306,10 @@ function MatchClass:StartPlayerTurn()
 
         white:GainEnergy()
         self:ApplyTurnArtifacts(white)
+    end
+
+    if self.Rules and self.Rules.OnPlayerTurn then
+        self.Rules:OnPlayerTurn(self)
     end
 
     self:TickBleed("White")

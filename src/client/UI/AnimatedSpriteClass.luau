@@ -3,6 +3,7 @@ local RunService = game:GetService("RunService")
 
 local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
 local RegionalSpriteConfig = require(ReplicatedStorage.Shared.Sprites.RegionalSpriteConfig)
+local SiegeSpriteConfig = require(ReplicatedStorage.Shared.Sprites.SiegeSpriteConfig)
 local ClassKingConfig = require(ReplicatedStorage.Shared.Sprites.ClassKingConfig)
 local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local SpeedController = require(script.Parent.Parent.Controllers.SpeedController)
@@ -13,13 +14,25 @@ local AnimatedSpriteClass = {}
 
 AnimatedSpriteClass.__index = AnimatedSpriteClass
 
+-- Regional enemies and Siege's barriers have their own sheets once uploaded; nil means the piece atlas
+local EXTRA_SHEETS = {RegionalSpriteConfig, SiegeSpriteConfig}
+
+function AnimatedSpriteClass.GetSheet(pieceName)
+    for _, sheet in ipairs(EXTRA_SHEETS) do
+        if sheet.ASSET_ID ~= "rbxassetid://0" and sheet.Pieces[pieceName] then return sheet end
+    end
+
+    return nil
+end
+
 -- outfit is a class name: a King with one is drawn from the class King atlas, wearing that class's clothes
 function AnimatedSpriteClass.new(pieceName, parent, team, outfit)
     local self = setmetatable({}, AnimatedSpriteClass)
 
     -- Regional enemies have their own sheet once it's uploaded; until then, and for pieces without a sprite of their
     -- own yet, another piece's sprite is borrowed and tinted
-    self.isRegional = RegionalSpriteConfig.ASSET_ID ~= "rbxassetid://0" and RegionalSpriteConfig.Pieces[pieceName] ~= nil
+    self.Sheet = AnimatedSpriteClass.GetSheet(pieceName)
+    self.isRegional = self.Sheet ~= nil
     local standIn = not self.isRegional and PieceConfig.SpriteStandIns[pieceName]
 
     self.PieceName = standIn and standIn.Sprite or pieceName
@@ -61,9 +74,9 @@ function AnimatedSpriteClass:SetOutfit(outfit)
         self.TeamOffset = ClassKingConfig.Teams[self.Team] + (ClassKingConfig.Columns[outfit] or 0)
         self.Image.Image = ClassKingConfig.ASSET_ID
     elseif self.isRegional then
-        self.Rows = RegionalSpriteConfig.Pieces[self.PieceName]
-        self.TeamOffset = RegionalSpriteConfig.Columns[self.PieceName]
-        self.Image.Image = RegionalSpriteConfig.ASSET_ID
+        self.Rows = self.Sheet.Pieces[self.PieceName]
+        self.TeamOffset = self.Sheet.Columns[self.PieceName]
+        self.Image.Image = self.Sheet.ASSET_ID
     else
         self.Rows = SpriteConfig.Pieces[self.PieceName]
         -- Special pieces (the Fallen Knight) have their own column and look the same on both teams
