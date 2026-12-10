@@ -212,7 +212,7 @@ BoardRemote.OnServerEvent:Connect(function(player, action, first, second, third)
 
         match.Rules:LoadSlug(match, side, first)
     elseif action == "SiegeReady" then
-        -- Siege: ready for the next wave after an intermission
+        -- Siege: ready for the next wave, after an intermission or early on a clear board
         if not match.Rules or not match.Rules.SetReady then return end
 
         match.Rules:SetReady(match, side)

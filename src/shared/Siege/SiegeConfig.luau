@@ -29,7 +29,7 @@ local SiegeConfig = {
     REVIVE_COST = 6,
     REVIVE_HEALTH = 0.75,
     REVIVE_RANGE = 1,
-    -- Co-op Ready at the intermission: more than this share of the Kings still in the run
+    -- Co-op Ready, at the intermission or to start a wave early: more than this share of the Kings still in the run
     READY_SHARE = 0.5,
 
     -- The intermission's camp on the 10x10 board, solid while it's up: the wagon tavern on D8-F9 (WAGON_TILE is the
@@ -139,6 +139,9 @@ local SiegeConfig = {
 
     -- Gold and XP for every wave the base held (assumed)
     REWARD_PER_WAVE = {Gold = 20, Exp = 10},
+    -- The most each King earns for pressing Ready on a clear board to start the next wave early; it shrinks with the
+    -- wave timer, down to nothing
+    EARLY_BONUS = {Gold = 100, Silver = 150},
 
     Barriers = {
         -- Players shoot through every barrier but the Ballista; enemies can't move through any of them
@@ -395,6 +398,13 @@ function SiegeConfig.GetWaveTime(wave)
     local steps = completed // SiegeConfig.WAVE_TIME_EVERY
 
     return math.max(SiegeConfig.WAVE_TIME - steps * SiegeConfig.WAVE_TIME_STEP, SiegeConfig.MIN_WAVE_TIME)
+end
+
+-- Gold and Silver for starting the next wave now, with timeLeft seconds still on this wave's timer
+function SiegeConfig.GetEarlyBonus(wave, timeLeft)
+    local share = math.clamp(timeLeft / SiegeConfig.GetWaveTime(wave), 0, 1)
+
+    return math.round(SiegeConfig.EARLY_BONUS.Gold * share), math.round(SiegeConfig.EARLY_BONUS.Silver * share)
 end
 
 -- How many scaling steps the wave has had (0 before SCALE_FROM)

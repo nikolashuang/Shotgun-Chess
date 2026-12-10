@@ -68,7 +68,7 @@ function SiegeRules:GetKing(side)
 
     if not king then
         -- Each King starts with a full bag on top of the team's shells
-        king = {Bag = SiegeConfig.BAG_SIZE, Silver = 0, Respawns = SiegeConfig.RESPAWNS, Materials = 0, Inventory = {}, isSkipping = false,
+        king = {Bag = SiegeConfig.BAG_SIZE, Silver = 0, EarlyGold = 0, Respawns = SiegeConfig.RESPAWNS, Materials = 0, Inventory = {}, isSkipping = false,
             Upgrades = {Damage = 0, Ammo = 0}, isInRoom = false, RoomSpot = nil, LastRoomWalk = 0,
             -- Bought barriers and slugs he carries (name -> count), the slug Reload loads (nil for the bag's shells), and
             -- the special slugs in the gun: shell number (1 is at the bottom, the last one fires first) -> slug name
@@ -230,6 +230,7 @@ end
 function SiegeRules:SendWave(match)
     self.Wave += 1
     self.NextWaveAt = time() + SiegeConfig.GetWaveTime(self.Wave)
+    self.Ready = {}
 
     for _, enemy in ipairs(self:RollWave(self.Wave, match)) do
         local stats = (enemy.MaxHealth or enemy.DamageBonus) and {MaxHealth = enemy.MaxHealth, DamageBonus = enemy.DamageBonus} or nil
@@ -482,17 +483,22 @@ function SiegeRules:StartIntermission(match)
     end)
 end
 
--- Once more than half the Kings still in the run are Ready (every one, solo), the standing Kings are put back on
--- their starting tiles and the next wave comes in
+-- Ready ends the intermission, and on a clear board it brings the next wave in early
+function SiegeRules:CanReady(match)
+    return self.isIntermission or (match.isFreePlay and not self.isHolding)
+end
+
+-- Once more than half the Kings still in the run are Ready (every one, solo), the next wave comes in; after an
+-- intermission the standing Kings are put back on their starting tiles first
 function SiegeRules:SetReady(match, side)
-    if not self.isIntermission then return end
+    if not self:CanReady(match) then return end
 
     self.Ready[side] = true
     self:CheckReady(match)
 end
 
 function SiegeRules:CheckReady(match)
-    if not self.isIntermission then return end
+    if not self:CanReady(match) then return end
 
     local ready, total = 0, 0
 
@@ -507,6 +513,11 @@ function SiegeRules:CheckReady(match)
 
     if total == 0 or ready <= total * SiegeConfig.READY_SHARE then
         match:SendTurnState()
+        return
+    end
+
+    if not self.isIntermission then
+        self:StartEarly(match)
         return
     end
 
@@ -533,6 +544,23 @@ function SiegeRules:CheckReady(match)
         end
     end
 
+    self:SendWave(match)
+    match:SendTurnState()
+end
+
+-- Skipping the rest of the wait pays every King still in the run; the Gold is added to the run's rewards
+function SiegeRules:StartEarly(match)
+    local gold, silver = SiegeConfig.GetEarlyBonus(self.Wave, self.NextWaveAt - time())
+
+    for _, side in ipairs(match:GetTeamSides("White")) do
+        if not side.isDisconnected then
+            local king = self:GetKing(side)
+            king.EarlyGold += gold
+            king.Silver += silver
+        end
+    end
+
+    match:SendAll("SiegeCall", string.format("Early start: +%d Gold, +%d Silver", gold, silver))
     self:SendWave(match)
     match:SendTurnState()
 end

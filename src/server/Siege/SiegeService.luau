@@ -27,7 +27,7 @@ local function NewRules(match, rules)
     match.RegionAI = {AIWeights = SiegeConfig.AI_WEIGHTS}
 end
 
--- Pays each player for the waves the base held, once, whether the run ends or they leave; the wave it fell on
+-- Pays each player for the waves the base held and his early starts, once, whether the run ends or they leave; the wave it fell on
 -- doesn't count. Sends the result to everyone still there when the run ends
 local function SetPayouts(match, rules, players, onEnded)
     local paid = {}
@@ -38,7 +38,8 @@ local function SetPayouts(match, rules, players, onEnded)
 
         local held = rules.Wave - 1
         local reward = SiegeConfig.REWARD_PER_WAVE
-        local gold, exp = ProfileService.AddEarned(player, reward.Gold * held, reward.Exp * held)
+        local earlyGold = rules:GetKing(match:GetSide(player)).EarlyGold
+        local gold, exp = ProfileService.AddEarned(player, reward.Gold * held + earlyGold, reward.Exp * held)
         ProfileService.Sync(player)
 
         return gold, exp

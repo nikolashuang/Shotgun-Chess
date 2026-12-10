@@ -59,7 +59,11 @@ Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `
 
 ## Turns and waves
 - **Turns:** 30 seconds each, then the turn ends by itself (the supply room too).
-- **Wave timer:** 60 seconds of **real time**, always running. **No early waves:** clearing the board early gives breathing room until the timer is up. When it hits zero the wave arrives straight away, even mid-turn; enemies that arrive during the player's turn act on the coming enemy turn, and the turn gets a fresh 30 seconds.
+- **Wave timer:** 60 seconds of **real time**, always running. Clearing the board early gives breathing room until the timer is up, or lets the players start the next wave early (below). When it hits zero the wave arrives straight away, even mid-turn; enemies that arrive during the player's turn act on the coming enemy turn, and the turn gets a fresh 30 seconds.
+- **Early start (Dec 10):** with the board clear, a **Start Early** button brings the next wave in right away and pays every King still in the run.
+  - **Bonus:** up to 100 Gold and 150 Silver each, shrinking evenly with the wave timer to nothing at 0:00 (set by Nikolas so players can snowball; `EARLY_BONUS`). Silver is paid at once; the Gold is added to the run's rewards.
+  - **Co-op:** starts once more than half the Kings still in the run have pressed it, the same vote as the intermission's Ready. A new wave clears the votes.
+  - Not offered while a boss or Elite wave is up, or during the intermission.
 - **Board clear:** with no enemies left, every action is free and can be used again (no once-per-turn), the turn timer stops, and each King's energy is frozen where it was (ending a turn gains nothing) until the next wave arrives. Materials, shells, items and the Ballista's cooldown still count.
 - **Budget:** wave 1 has 5 points, and each wave adds 2.
 - **Boss waves: 10, 30, 50…**
@@ -121,7 +125,7 @@ Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `
 
 ## Silver and rewards
 - **Silver:** each kill pays 3× the enemy's wave points (a Pawn pays 3; was 1× until Dec 10), and a boss pays 25. From wave 11, kills pay more along with the enemies' points (a Pawn pays 3, 6, 9, 12…). Bosses stay at 25. Summons' kills count for their King.
-- **Rewards:** 20 Gold and 10 XP per wave held, paid even when leaving mid-run.
+- **Rewards:** 20 Gold and 10 XP per wave held, plus the Gold from early starts, paid even when leaving mid-run.
 
 ## Supply drops
 - **Chance:** 15% at each new wave.

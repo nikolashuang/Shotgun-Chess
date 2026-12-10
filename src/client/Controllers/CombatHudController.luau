@@ -60,6 +60,8 @@ local fireLabel = nil
 local ammoBar = nil
 -- The Disgraced One's hand and energy orbs, shown in place of the gun icon and shells; made the first time he plays
 local slashHand, orbRow = nil, nil
+local orbList, orbGrid = nil, nil
+local orbs = {}
 local gunIcon = nil
 local slugFrame = nil
 -- The HUD's single-row layout, swapped for slugGrid when the slugs need more than one row
@@ -127,9 +129,58 @@ local function ShowSlashTooltip()
     ArtifactTooltip.ShowText(weapon.DisplayName, body, slashHand)
 end
 
+-- Up to FULL_SIZE_SLUGS slugs (or orbs) keep the HUD's own row; past that they shrink into rows of SLUGS_PER_ROW
+-- that use the ammo bar's width up to its right edge
+local function LayoutAmmo(frame, list, grid, items)
+    if #items <= FULL_SIZE_SLUGS then
+        grid.Parent = nil
+        list.Parent = frame
+        frame.Size = slugFrameSize
+        return
+    end
+
+    list.Parent = nil
+    grid.Parent = frame
+
+    local rows = math.ceil(#items / SLUGS_PER_ROW)
+    local barWidth = ammoBar.AbsoluteSize.X
+    if barWidth == 0 then return end
+
+    local width = ammoBar.AbsolutePosition.X + barWidth - frame.AbsolutePosition.X
+    frame.Size = UDim2.new(width / barWidth, 0, slugFrameSize.Y.Scale, slugFrameSize.Y.Offset)
+
+    local frameSize = frame.AbsoluteSize
+    -- Same gap between shells as the HUD's own row
+    local columnGap = slugList.Padding.Scale * barWidth * slugFrameSize.X.Scale + slugList.Padding.Offset
+    local rowGap = frameSize.Y * SLUG_ROW_GAP
+    local aspect = items[1].UIAspectRatioConstraint.AspectRatio
+
+    local totalHeight = frameSize.Y * math.min(1 + SLUG_EXTRA_ROW_HEIGHT * (rows - 1), SLUG_MAX_HEIGHT)
+    local fitHeight = (totalHeight - rowGap * (rows - 1)) / rows
+    local fitWidth = (width - columnGap * (SLUGS_PER_ROW - 1)) / SLUGS_PER_ROW
+    local cellHeight = math.min(fitHeight, fitWidth / aspect)
+
+    grid.CellSize = UDim2.fromOffset(cellHeight * aspect, cellHeight)
+    grid.CellPadding = UDim2.fromOffset(columnGap, rowGap)
+end
+
+local function LayoutSlugs()
+    LayoutAmmo(slugFrame, slugList, slugGrid, slugs)
+end
+
+local function LayoutOrbs()
+    if orbRow and orbRow.Visible then
+        LayoutAmmo(orbRow, orbList, orbGrid, orbs)
+    end
+end
+
 local function ShowSlashHud(isSlash)
     if isSlash and not slashHand then
         slashHand, orbRow = DisgracedEffectsController.NewHud(ammoBar)
+        orbList = orbRow.UIListLayout
+        orbGrid = slugGrid:Clone()
+        -- The row only knows its place once the hand beside it is laid out
+        orbRow:GetPropertyChangedSignal("AbsolutePosition"):Connect(LayoutOrbs)
         slashHand.MouseEnter:Connect(ShowSlashTooltip)
         slashHand.MouseLeave:Connect(function()
             ArtifactTooltip.Hide(slashHand)
@@ -219,42 +270,6 @@ local function OnShotDuringReload()
     reload.Pumps.Pause(SHOT_PAUSE)
 
     FinishReloadIfDone()
-end
-
--- Up to FULL_SIZE_SLUGS slugs keep the HUD's own row; past that they shrink into rows of SLUGS_PER_ROW
--- that use the ammo bar's width up to its right edge
-local function LayoutSlugs()
-    if #slugs <= FULL_SIZE_SLUGS then
-        slugGrid.Parent = nil
-        slugList.Parent = slugFrame
-        slugFrame.Size = slugFrameSize
-        return
-    end
-
-    slugList.Parent = nil
-    slugGrid.Parent = slugFrame
-
-    local rows = math.ceil(#slugs / SLUGS_PER_ROW)
-    local ammoBar = slugFrame.Parent
-    local barWidth = ammoBar.AbsoluteSize.X
-    if barWidth == 0 then return end
-
-    local width = ammoBar.AbsolutePosition.X + barWidth - slugFrame.AbsolutePosition.X
-    slugFrame.Size = UDim2.new(width / barWidth, 0, slugFrameSize.Y.Scale, slugFrameSize.Y.Offset)
-
-    local frameSize = slugFrame.AbsoluteSize
-    -- Same gap between shells as the HUD's own row
-    local columnGap = slugList.Padding.Scale * barWidth * slugFrameSize.X.Scale + slugList.Padding.Offset
-    local rowGap = frameSize.Y * SLUG_ROW_GAP
-    local aspect = slugs[1].UIAspectRatioConstraint.AspectRatio
-
-    local totalHeight = frameSize.Y * math.min(1 + SLUG_EXTRA_ROW_HEIGHT * (rows - 1), SLUG_MAX_HEIGHT)
-    local fitHeight = (totalHeight - rowGap * (rows - 1)) / rows
-    local fitWidth = (width - columnGap * (SLUGS_PER_ROW - 1)) / SLUGS_PER_ROW
-    local cellHeight = math.min(fitHeight, fitWidth / aspect)
-
-    slugGrid.CellSize = UDim2.fromOffset(cellHeight * aspect, cellHeight)
-    slugGrid.CellPadding = UDim2.fromOffset(columnGap, rowGap)
 end
 
 -- One slug per shell in the magazine, spent shells show as empty slots
@@ -355,7 +370,8 @@ local function Update(state)
     UpdateAmmo(state.Ammo, state.MaxAmmo)
 
     if slashHand and slashHand.Visible then
-        DisgracedEffectsController.SetHudOrbs(orbRow, state.Ammo, state.MaxAmmo)
+        orbs = DisgracedEffectsController.SetHudOrbs(orbRow, state.Ammo, state.MaxAmmo)
+        LayoutOrbs()
     end
     UpdateEnergy(state.Energy, state.MaxEnergy)
 
@@ -526,6 +542,7 @@ function CombatHudController.Init()
         if #slugs > 0 then
             LayoutSlugs()
         end
+        LayoutOrbs()
     end)
     chargeFill = ultimateButton:WaitForChild("ChargeBar"):WaitForChild("ChargeFill")
     chargeText = ultimateButton:WaitForChild("ChargeText")

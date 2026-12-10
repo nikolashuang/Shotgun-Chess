@@ -18,8 +18,6 @@ local FlameArrowConfig = ClassConfig.Classes.DisgracedOne.FlameArrow
 local HUD_HAND_HEIGHT = 1.05
 local HUD_ORB_HEIGHT = 0.95
 local HUD_ORB_GAP = 0.02
--- More orbs than this (ammo upgrades) shrink to fit
-local HUD_ORBS = 5
 -- A spent orb burns down to a dark ember; Channel lights them again one after another
 local SPENT_COLOR = Color3.fromHex("4A5A66")
 local SPENT_TRANSPARENCY = 0.6
@@ -173,9 +171,10 @@ function DisgracedEffectsController.NewHud(ammoBar)
     return hand, row
 end
 
--- One orb per Slash he has left, spent ones dark
+-- One orb per Slash he has left, spent ones dark; returns them in order for the HUD to lay out
 function DisgracedEffectsController.SetHudOrbs(row, loaded, max)
-    local height = HUD_ORB_HEIGHT / row.Size.Y.Scale * math.min(HUD_ORBS / max, 1)
+    local height = HUD_ORB_HEIGHT / row.Size.Y.Scale
+    local orbs = {}
     local lit = 0
 
     for i = 1, max do
@@ -186,11 +185,14 @@ function DisgracedEffectsController.SetHudOrbs(row, loaded, max)
             orb.Name = "Orb" .. i
             orb.LayoutOrder = i
             orb:SetAttribute("Lit", true)
+            -- Fits the cell when the HUD puts the orbs in rows
+            orb.UIAspectRatioConstraint.AspectType = Enum.AspectType.FitWithinMaxSize
             Instance.new("UIScale").Parent = orb
             Play(orb, "EnergyOrb", true, (i - 1) % #Effects.EnergyOrb.Rects + 1)
         end
 
         orb.Size = UDim2.fromScale(1, height)
+        table.insert(orbs, orb)
 
         local isLit = i <= loaded
         if orb:GetAttribute("Lit") == isLit then continue end
@@ -214,6 +216,8 @@ function DisgracedEffectsController.SetHudOrbs(row, loaded, max)
             orb:Destroy()
         end
     end
+
+    return orbs
 end
 
 --INTIMIDATE--

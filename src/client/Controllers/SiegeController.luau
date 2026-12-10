@@ -38,6 +38,10 @@ local LOW_TIME = 10
 -- The Silver card's middle in the turn bar: above the respawns in solo, level with the timers in co-op
 local SILVER_Y = 0.34
 local COOP_SILVER_Y = 0.56
+-- Ready's left edge and width in the turn bar, beside End Turn; wider on a clear board, where it also shows the early
+-- start's bonus
+local READY_X, READY_WIDTH = 0.5, 0.2
+local EARLY_X, EARLY_WIDTH = 0.24, 0.47
 
 -- Siege's HUD on the game board: the wave and its timers above the board, the base's health on the right, and the
 -- King's Silver and respawns on the left (SiegeHudController lays out the actions and the Inventory). Also starts
@@ -52,7 +56,7 @@ local respawnLabel = nil
 local baseCard = nil
 -- Over the supply room's doors while the King stands on one during his turn
 local doorButton = nil
--- Ends the intermission once everyone has pressed it
+-- Ends the intermission, or starts the next wave early on a clear board, once enough players have pressed it
 local readyButton = nil
 -- A Ballista picked for firing, and the marks along its line
 local aimedBallista = nil
@@ -457,6 +461,24 @@ end
 
 --HUD--
 
+-- The early start's bonus shrinks with the wave timer, so it's written again every second
+local function UpdateReady(elapsed)
+    local siege = state.Siege
+    local isEarly = state.FreePlay and siege.WaveIn ~= nil
+
+    readyButton.Visible = (siege.isIntermission or isEarly) and state.Phase ~= "Over"
+    readyButton.Position = UDim2.new(isEarly and EARLY_X or READY_X, 0, readyButton.Position.Y.Scale, readyButton.Position.Y.Offset)
+    readyButton.Size = UDim2.new(isEarly and EARLY_WIDTH or READY_WIDTH, 0, readyButton.Size.Y.Scale, readyButton.Size.Y.Offset)
+
+    if siege.isReady then
+        readyButton.Label.Text = "Waiting..."
+    elseif isEarly then
+        readyButton.Label.Text = string.format("Start Early  +%d Gold  +%d Silver", SiegeConfig.GetEarlyBonus(siege.Wave, siege.WaveIn - elapsed))
+    else
+        readyButton.Label.Text = "Ready"
+    end
+end
+
 local function UpdateText()
     if not state then return end
 
@@ -481,6 +503,7 @@ local function UpdateText()
         table.insert(parts, string.format("Turn %s", FormatTime(turnLeft)))
     end
 
+    UpdateReady(elapsed)
     infoLabel.Text = table.concat(parts, "   ")
     infoLabel.TextColor3 = turnLeft and turnLeft <= LOW_TIME and LOW_TIME_COLOR or TEXT_COLOR
 
@@ -535,9 +558,7 @@ local function OnTurnState(turnState)
 
     local siege = turnState.Siege
     SetBaseHealth(siege.BaseHealth, siege.BaseMaxHealth)
-    readyButton.Visible = siege.isIntermission and turnState.Phase ~= "Over"
     SiegeCampController.SetShown(siege.isIntermission)
-    readyButton.Label.Text = siege.isReady and "Waiting..." or "Ready"
 
     SiegeHudController.Update(turnState)
     UpdateDoorButton()
@@ -659,8 +680,8 @@ function SiegeController.Init()
     local endTurn = turnBar:WaitForChild("EndTurnButton")
     readyButton = endTurn:Clone()
     readyButton.Name = "ReadyButton"
-    readyButton.Position = UDim2.new(0.5, 0, endTurn.Position.Y.Scale, endTurn.Position.Y.Offset)
-    readyButton.Size = UDim2.new(0.2, 0, endTurn.Size.Y.Scale, endTurn.Size.Y.Offset)
+    readyButton.Position = UDim2.new(READY_X, 0, endTurn.Position.Y.Scale, endTurn.Position.Y.Offset)
+    readyButton.Size = UDim2.new(READY_WIDTH, 0, endTurn.Size.Y.Scale, endTurn.Size.Y.Offset)
     readyButton.Label.Text = "Ready"
     readyButton.Visible = false
     readyButton.Parent = turnBar

@@ -1,10 +1,20 @@
 -- Game version shown in the corner of every screen, and the patch notes on the main menu
 -- Bump the last number for each release (a day can have several), and the middle one (resetting the last) only for a huge update
 local PatchNotes = {
-    VERSION = "0.9.1",
+    VERSION = "0.9.2",
 
     -- Newest first
     Releases = {
+        {
+            Version = "0.9.2",
+            Date = "Dec 10",
+            Title = "Start Waves Early",
+            Notes = {
+                "Siege: clear the board before the timer runs out and you can press Start Early to bring in the next wave right away, for bonus Gold and Silver.",
+                "The sooner you start it, the bigger the bonus: up to 100 Gold and 150 Silver, shrinking to nothing as the wave timer runs down. The Silver is yours right away, and the Gold is added to your rewards at the end of the run.",
+                "Co-op Siege: the next wave starts early once more than half the team is ready, and everyone gets the bonus.",
+            },
+        },
         {
             Version = "0.9.1",
             Date = "Dec 10",
