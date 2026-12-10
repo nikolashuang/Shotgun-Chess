@@ -117,6 +117,8 @@ local AIConfig = {
     HUNT_LINE_VALUE = 1.5,
     -- Killing the player's king wins the fight
     KING_KILL_SCORE = 10000,
+    -- Siege: attack value of striking the base's door, above hitting any piece or barrier
+    BASE_ATTACK_VALUE = 1.5,
     -- Extra attack value per point of a killed piece's value
     KILL_VALUE = 0.1,
     -- Attack grows by up to this share as the player's king loses health

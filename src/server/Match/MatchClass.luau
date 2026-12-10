@@ -89,9 +89,11 @@ function MatchClass.new(player, shotgunName, className, enemies, aiRating)
 
     -- Expedition Regional Encounters change the board and how the fight is won; any of these is optional:
     -- Walls (tile key -> true, blocks everyone), CanKingEnter(match, column, row), Summonable (piece types),
+    -- CanSummon(side, pieceType) when it's up to each King,
     -- Setup(match), OnKingMoved(match), OnEnemyTurn(match) before the enemies plan, CheckResult(match) returning
     -- "Victory", "Failed" or nil in place of the usual win check, and GetTerrain() for the client's board
-    -- Siege adds: OnPlayerTurn(match), OnBaseReached(match, piece) for Black pieces reaching AdvanceRow, Respawn(match,
+    -- Siege co-op adds DownKing(match, side) in place of knocking a fallen King out, and OnSideLeft(match, side)
+    -- Siege adds: BlocksShot(match, column, row), OnBarrierAttacked(match, barrier, attacker), OnPlayerTurn(match), IsDoor(column, row) and AttackBase(match, piece, column, row) for enemies striking the base, Respawn(match,
     -- side), TakeShells(side, missing) for reloads, CanPassThrough(match, king, column, row), OnPieceKilled(match, piece,
     -- attacker) and GetState(match, side) for the turn state
     self.Rules = nil
@@ -139,6 +141,8 @@ function MatchClass.new(player, shotgunName, className, enemies, aiRating)
     self.isCoop = false
     -- Practice Sandbox: the player places pieces and moves the King freely; enemies are dummies and it never ends
     self.isSandbox = false
+    -- Siege with the board clear: actions cost nothing and aren't once a turn, and energy holds where it was
+    self.isFreePlay = false
     self.isActive = true
 
     local side = self:AddSide(player, "White", BoardConfig.KING_START_COLUMN, BoardConfig.KING_START_ROW, shotgunName, className)
@@ -452,6 +456,8 @@ function MatchClass:GetTurnState(side)
         KingMaxHealth = side.King.MaxHealth,
         -- Practice Sandbox shows its build tools
         Sandbox = self.isSandbox or nil,
+        -- Siege between waves: actions are free and repeatable, energy holds
+        FreePlay = self.isFreePlay or nil,
         -- Elite Expeditions don't show which King moves an enemy could attack
         HideThreats = self.HideThreats or nil,
         KingStunned = side.King:IsStunned(),
@@ -465,6 +471,7 @@ function MatchClass:GetTurnState(side)
         DamageBonus = side.King.DamageBonus,
         SummonDamageBonus = side.SummonBonus and side.SummonBonus.Damage or 0,
         SummonHealthBonus = side.SummonBonus and side.SummonBonus.Health or 0,
+        SummonCosts = self:GetSummonCosts(side),
         BoardSize = self.Size,
         Coop = self.isCoop,
         Ability = self:CallAbility(side, "GetState"),
@@ -472,6 +479,8 @@ function MatchClass:GetTurnState(side)
         EnemyClock = self:GetRivalClock(side),
         TeamDuel = self.isTeamDuel,
         IsOut = side.isOut,
+        -- Siege co-op: fallen but lying on his tile, waiting for a teammate to revive him
+        IsDowned = side.isDowned,
         Artifacts = side.ArtifactList,
         Countdown = self.CountdownLeft,
         Siege = self.Rules and self.Rules.GetState and self.Rules:GetState(self, side) or nil,
@@ -813,7 +822,7 @@ function MatchClass:Leave(player)
     local side = self:GetSide(player)
 
     if self.OnLeave and self.isActive and self.Phase ~= "Over" then
-        self.OnLeave()
+        self.OnLeave(player)
     end
 
     -- A co-op player leaving mid-fight falls like a dead King; the rest fight on
@@ -822,6 +831,10 @@ function MatchClass:Leave(player)
         side.isDisconnected = true
         side.King.Health = 0
         self:KnockOut(side)
+
+        if self.Rules and self.Rules.OnSideLeft then
+            self.Rules:OnSideLeft(self, side)
+        end
 
         if self:CheckDefeat() then return end
         self:CheckCoopTurnDone()
@@ -1201,14 +1214,14 @@ function MatchClass:CanAct(side, cost, action)
     if not self:IsSideTurn(side) then return false end
     if side.isSkipping then return false end
     if side.UsedActions[action] then return false end
-    if side.Energy < cost then return false end
+    if side.Energy < cost and not self.isFreePlay then return false end
 
     return true
 end
 
 function MatchClass:SpendEnergy(side, cost, action)
-    -- Practice Sandbox: every action is free and can be used as often as the player likes
-    if self.isSandbox then return end
+    -- Practice Sandbox (and Siege between waves): every action is free and can be used as often as the player likes
+    if self.isSandbox or self.isFreePlay then return end
 
     side.Energy -= cost
 
@@ -1442,8 +1455,29 @@ end
 function MatchClass:GetMoveCost(side)
     if (side.FreeMoves or 0) > 0 then return 0 end
     if self:HasArtifact("ShackledDoll", side) then return ArtifactPool.ShackledDoll.MOVE_COST end
+    if self:HasArtifact("SluggishDoll", side) then return ArtifactPool.SluggishDoll.MOVE_COST end
 
     return ActionCost.Move
+end
+
+-- The Liege Doll halves every summon's cost, rounded up
+function MatchClass:GetSummonCost(side, pieceType)
+    local cost = self:CallAbility(side, "GetSummonCost", pieceType) or PieceConfig.Cost[pieceType]
+
+    return self:HasArtifact("LiegeDoll", side) and math.ceil(cost * ArtifactPool.LiegeDoll.COST_SHARE) or cost
+end
+
+-- Every summon's cost for the client's cards, or nil while nothing changes them all
+function MatchClass:GetSummonCosts(side)
+    if not self:HasArtifact("LiegeDoll", side) then return nil end
+
+    local costs = {}
+
+    for _, pieceType in ipairs(PieceConfig.SUMMONABLE) do
+        costs[pieceType] = self:GetSummonCost(side, pieceType)
+    end
+
+    return costs
 end
 
 function MatchClass:GetMaxMoves(side)
@@ -1452,7 +1486,7 @@ end
 
 -- The move is used up once the King has taken all his steps for the turn
 function MatchClass:SpendMove(side, cost)
-    if self.isSandbox then return end
+    if self.isSandbox or self.isFreePlay then return end
 
     side.Energy -= cost
     side.MovesMade += 1
@@ -1486,7 +1520,7 @@ function MatchClass:SaveKing(side, amount)
     if self:HasArtifact("GuardianToken", side) and log.GuardianReady then
         log.GuardianReady = false
         log.GuardianUsed = true
-        king.LastingShield = (king.LastingShield or 0) + ArtifactPool.GuardianToken.SHIELD
+        king.LastingShield = (king.LastingShield or 0) + (self.Rules and self.Rules.GuardianShield or ArtifactPool.GuardianToken.SHIELD)
         self:ShowArtifact("GuardianToken", side)
 
         amount = self:AbsorbShield(king, amount)
@@ -1500,6 +1534,10 @@ function MatchClass:SaveKing(side, amount)
         king.Health = math.max(math.ceil(king.MaxHealth * totem.HEALTH_SHARE), 1)
         side.BonusEnergy += totem.ENERGY
         self:ShowArtifact("GuardianTotem", side)
+
+        if self.Rules and self.Rules.OnTotemShattered then
+            self.Rules:OnTotemShattered(self, side)
+        end
 
         return 0
     end
@@ -1668,12 +1706,17 @@ function MatchClass:End(result)
     end
 end
 
--- Co-op: a fallen King is out for the rest of the fight, and the fight is lost once every King has fallen
+-- Co-op: a fallen King is out for the rest of the fight (Siege: down until revived), and the fight is lost once
+-- every King has fallen
 function MatchClass:CheckDefeat()
     if self.isCoop then
         for _, side in ipairs(self:GetTeamSides("White")) do
             if not side.isOut and not side.King:IsAlive() then
-                self:KnockOut(side)
+                if self.Rules and self.Rules.DownKing then
+                    self.Rules:DownKing(self, side)
+                else
+                    self:KnockOut(side)
+                end
             end
         end
 
@@ -1867,7 +1910,12 @@ function MatchClass:Fire(side, targetX, targetY, mode)
         return piece ~= nil and piece.Team ~= side.Team
     end
 
-    local pellets, hitTiles, shotType = king:GetShot(targetX, targetY, mode, IsEnemyTile)
+    -- Siege: the players' Ballista stops their own shots too
+    local function IsBlocking(column, row)
+        return IsEnemyTile(column, row) or (self.Rules ~= nil and self.Rules.BlocksShot ~= nil and self.Rules:BlocksShot(self, column, row))
+    end
+
+    local pellets, hitTiles, shotType = king:GetShot(targetX, targetY, mode, IsBlocking)
     if not pellets then return end
     if shotType ~= "Knife" and self:IsOverheated(side) then return end
 
@@ -1894,6 +1942,11 @@ function MatchClass:Fire(side, targetX, targetY, mode)
     if shotType == "Knife" and #targets == 0 then return end
 
     local weapon = king.Shotgun
+    -- Siege: special slugs loaded for this shot ({type = count}), nil for plain shells
+    local slugs = nil
+    if shotType ~= "Knife" and self.Rules and self.Rules.SpendSlugs then
+        slugs = self.Rules:SpendSlugs(side, ShotgunRules.GetAmmoCost(weapon, mode))
+    end
     local damaged = {}
     -- What the other player sees: hits keyed by the tile each target stood on
     local enemyDamaged = {}
@@ -1915,6 +1968,10 @@ function MatchClass:Fire(side, targetX, targetY, mode)
         -- Gun Maintenance adds to each blast, so a Double Barrel gets it twice
         bonuses[piece] += king.DamageBonus * (shotType == "Knife" and 1 or weapon.Blasts)
 
+        if slugs then
+            bonuses[piece] += self.Rules:GetSlugDamage(slugs)
+        end
+
         -- Piercing blasts (Deadly Rounds) lose damage for every enemy they pass through on the way
         if weapon.Pierces and shotType ~= "Knife" then
             bonuses[piece] -= ShotgunRules.CountBlockers(originX, originY, piece.Column, piece.Row, IsEnemyTile) * weapon.PierceDamageLoss
@@ -1934,6 +1991,10 @@ function MatchClass:Fire(side, targetX, targetY, mode)
 
         if shotType ~= "Knife" and piece:IsAlive() and self:HasArtifact("FlameDoll", side) then
             piece:ApplyBurn(ArtifactPool.FlameDoll.BURN_DAMAGE, ArtifactPool.FlameDoll.BURN_TURNS)
+        end
+
+        if slugs and piece:IsAlive() then
+            self.Rules:OnSlugHit(piece, slugs)
         end
 
         local result = {Id = piece.Id, Health = piece.Health}
@@ -1974,6 +2035,10 @@ function MatchClass:Fire(side, targetX, targetY, mode)
             self:SendOthers(side, "PieceMoved", piece.Id, piece.Column, piece.Row)
             self:OnUnitMoved(piece)
         end
+    end
+
+    if slugs then
+        self.Rules:OnSlugsFired(self, side, slugs, enemyDamaged)
     end
 
     self:FinishEvent()
@@ -2076,7 +2141,9 @@ function MatchClass:Summon(side, pieceType, column, row)
     if not table.find(PieceConfig.SUMMONABLE, pieceType) then return end
     if self.Rules and self.Rules.Summonable and not table.find(self.Rules.Summonable, pieceType) then return end
 
-    local cost = self:CallAbility(side, "GetSummonCost", pieceType) or PieceConfig.Cost[pieceType]
+    if self.Rules and self.Rules.CanSummon and not self.Rules:CanSummon(side, pieceType) then return end
+
+    local cost = self:GetSummonCost(side, pieceType)
     if not self:CanAct(side, cost, "Summon") then return end
 
     local king = side.King
@@ -3048,6 +3115,8 @@ function MatchClass:RunEnemyPlans(plans)
             self:EnemySnipe(piece, plan.TargetColumn, plan.TargetRow)
         elseif piece and plan.Type == "Throw" then
             self:ThrowDynamite(piece)
+        elseif piece and plan.Type == "BaseAttack" and self.Rules and self.Rules.AttackBase then
+            self.Rules:AttackBase(self, piece, plan.TargetColumn, plan.TargetRow)
         end
     end
 
@@ -3131,6 +3200,11 @@ function MatchClass:HurtKing(side, amount)
         amount += ArtifactPool.DoubleEdgedDoll.TAKEN
     end
 
+    -- Siege's Vigor Potions
+    if self.Rules and self.Rules.ReduceDamage then
+        amount = self.Rules:ReduceDamage(side, amount)
+    end
+
     amount = self:AbsorbShield(king, amount)
     amount = self:SaveKing(side, amount)
 
@@ -3171,7 +3245,8 @@ function MatchClass:EnemyAttack(piece, column, row)
     end
 
     -- Killing a summoned piece captures its square, like the player's own captures; Kings are never captured
-    local isCapture = not kingSide and target.Health <= 0
+    -- (Siege: not when a Detonate Barrier's blast killed the attacker too)
+    local isCapture = not kingSide and target.Health <= 0 and self.Pieces[piece.Id] ~= nil
 
     if isCapture then
         piece.Column = column
@@ -3179,6 +3254,11 @@ function MatchClass:EnemyAttack(piece, column, row)
     end
 
     self:SendAttack(piece, target, isCapture)
+
+    -- Siege: a Spiked Barrier hurts the piece that hit it
+    if not kingSide and self.Rules and self.Rules.OnBarrierAttacked and self.Rules:OnBarrierAttacked(self, target, piece) then
+        return
+    end
 
     if isCapture then
         self:OnUnitMoved(piece)
@@ -3188,13 +3268,6 @@ end
 
 -- Enemy pawns reaching the player's back row are promoted at full health; the player's own pawns never are
 function MatchClass:TryPromote(piece)
-    -- Siege: reaching the base row crashes into the base instead
-    local rules = self.Rules
-    if rules and rules.OnBaseReached and piece.Team == "Black" and piece.Row == rules.AdvanceRow and self.Pieces[piece.Id] then
-        rules:OnBaseReached(self, piece)
-        return
-    end
-
     if not PieceRules.CanPromote(piece.Type) or piece.Team ~= "Black" then return end
     if piece.Row ~= 1 then return end
     if not self.Pieces[piece.Id] then return end

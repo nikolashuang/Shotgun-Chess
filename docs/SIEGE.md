@@ -1,89 +1,221 @@
 # Shotgun Chess — Siege
 
-Hold the base against waves of pieces. Built from Nikolas's Siege Mode notes (Dec 8 2026). Solo Siege is playable from **Singleplayer → Siege**. The co-op Siege card on the Multiplayer screen stays locked.
+Hold the base against waves of pieces. Spec: Nikolas's Siege Mode notes plus his answers (Dec 8–9 2026). Anything not listed here is undecided — ask, don't invent.
 
-Code: `src/shared/Siege/SiegeConfig.luau` (every number below), `src/server/Siege/SiegeRules.luau` (the match rules), `src/server/Siege/SiegeService.luau` (starting runs and rewards), `src/client/Controllers/SiegeController.luau` (HUD) and `SupplyRoomController.luau` (supply room).
+Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `src/server/Siege/SiegeService.luau`, `src/client/Controllers/SiegeController.luau`, `SupplyRoomController.luau`. Solo Siege is on **Singleplayer → Siege**; the co-op card stays locked.
 
----
-
-## Phase 1 — Solo (done)
-
-### Run
-- **Ends** when the **base** (200 health) falls, or the King dies with no respawns left.
-- **Solo respawns:** 3 free respawns. The King gets back up at full health on his start tile.
-- **Turns:** 30 seconds each, then the turn ends by itself. This applies in the supply room too.
-- **Waves:** a new wave arrives 60 seconds after the last one, or straight away once the board is clear. It's checked at the start of each enemy turn.
-
-### Board (10x10)
-- **Row 1 is the base.** Its two middle tiles (E1, F1) are the doors to the supply room. The King starts on E2.
-- **Two barrier layers, 12 Heavy and only 4 Light:**
-  - Row 4 has Heavy Barriers in columns A, B, D, G, I and J, with gaps at C, E, F and H.
-  - Row 3 has Heavy Barriers in the same columns, and Light Barriers in C, E, F and H, right behind the gaps. That lets the King walk out through a gap.
-- **Base zone (rows 1–3, past the outer barrier row):** an enemy move or attack that starts or ends in the zone reaches only 1 tile. This stops Rooks, Bishops and Queens from sniping the base or the King from across the board. Knights and other jumpers step like a King there, since they can't jump 1 tile.
-- Enemies spawn on rows 7–10.
-
-### Barriers
-| Barrier | Health | Players | Enemies |
-|---|---|---|---|
-| Heavy | 25 | Shoot through, can't walk through | Blocked |
-| Light | 10 | Shoot and walk through (the King steps 2 tiles through it in a line) | Blocked |
-
-- **Repair** (button below the board): 1 energy, once a turn, a barrier next to the King, +25% of its health.
-- Barriers can't be commanded and don't leave Reaper souls.
-- Sprites live in `art/SpriteAtlasSiege.png` (`build_siege_sprites.py` in Blender, then `build_siege_atlas.py`).
-
-### Waves
-- **Budget:** wave 1 has 5 points, and every wave after adds 2.
-- **Every 10th wave is big:**
-  - **Boss waves** come on wave 10, then every 20 waves (30, 50…). The boss is a classed boss King with Expedition boss abilities.
-  - **Elite waves** add a Queen on the 10ths in between (20, 40…). From wave 40 on, they add 2 Queens.
-- **New enemies:** Regents from wave 11, Necromancers from wave 21.
-- The whole army marches on the base row (Siege AI weights Advance ×4).
-
-### Shells and the supply room
-- **Shells:**
-  - The team shares 200 shells.
-  - Each King carries a bag of up to 20, and his gun reloads from the bag.
-  - Kings start with a full bag, taken from the team's 200.
-- **Supply room:** stepping onto a door tile slides the board up and the room in. The exit door slides it back.
-  - **Ammo Cabinet:** fills the bag to 20 from the team's shells.
-  - **Doctor Rook:** hands out healing items from the team's stock, one per click, into the King's own inventory. Clicking him opens his panel.
-- **Inventory:** every King carries his own items and uses them from the buttons below the board, on the battlefield or in the supply room.
-  - **Bandage:** heals 15% of max health, never past 65%. Free. A King carries up to 5.
-  - **Medical Kit:** heals to full and costs 1 energy. A King carries up to 2.
-  - The team's stock starts at 3 Bandages and 1 Medical Kit (assumed). Markel restocks it in Phase 2.
-
-### Silver and rewards
-- **Silver:** each kill pays its wave points in Silver (a Pawn pays 1). A boss King pays 25. Silver is spent at Minsky and Markel in Phase 2.
-- **Rewards:** 20 Gold and 10 XP for every wave the base held. These pay out when the run ends or the player leaves.
+**Status:** a first solo build is in the game (Dec 8). Done since (Dec 9): the new layout, the door button, all 5 barriers (Spiked, Detonate and Ballista included) with their redrawn sprites and damage stages, repair materials with the plank pile, and the Siege HUD (`SiegeHudController.luau`: action grid, quick select, Inventory, bag count, Summon/Command locked). Also done: door attacks on the base, respawns (75%, skipped turn), boss order and health, Elite Queens, wave holds, region pieces after a boss, wave-11 scaling, the bag on top of the team's shells, Doctor Rook's stock per player, and a placeholder intermission (a Ready button; Minsky and Markel come in Phase 2). Still to build: supply drops and supply room walking.
 
 ---
 
-## Assumptions to confirm (not in the notes)
-- An enemy reaching the base crashes into it for its **remaining health**, and is removed (no Silver).
-- Doctor Rook starts with **3 Bandages and 1 Medical Kit** before Markel's first restock.
-- A King carries at most **5 Bandages and 2 Medical Kits**.
-- In the base zone, **attacks** are limited to 1 tile as well as moves, so a King standing in the zone is safe from enemies outside it.
-- Kings start with a **full bag**.
-- Boss Kings have **30 health**, +15 for each boss after.
-- Repair only reaches barriers **next to the King**.
-- Rewards are **20 Gold / 10 XP per wave held**.
-- Waves run on **real time**, so a fast player gets more turns per wave than a slow one.
-- Knights can jump barriers, like they jump pieces.
+## Board and layout (10x10 solo; rows count from the bottom)
+- **Outer wall, row 5:** a straight row of Heavy Barriers across the board with a gap of Light Barriers in the middle: 2 wide solo (E5, F5), 3 wide in co-op. No side walls.
+- **Inner L walls (the last line):**
+  - Left L: C3, D3, C2, C1.
+  - Right L: G3, H3, H2, H1.
+  - All Heavy, with Light Barriers in the 2-wide gap at E3 and F3.
+- **Supply room doors:** E1 and F1. D1 and G1 are normal tiles.
+- **King starts** on E2.
+- **Enemies spawn** on rows 7–10.
+- **Base zone: rows 1–4** (everything past the outer wall). Any enemy move or attack that starts or ends in the zone reaches only 1 tile. Knights and other jumpers step 1 tile like a King in the zone. Outside the zone, Knights can jump barriers.
 
-## Phase 2 — Minsky and Markel (next)
-- Both show up in the intermission after a beaten wave-10 boss.
-- **Markel:**
-  - Restocks at least 75 shells (or +50 per player) and some bandages.
-  - Sells slugs: Venomous, Explosive, Heavy and Bouncing (10% chance each).
-  - Sells Bandages, Vigor Potions, Medical Kits, Stim Shots and Royal Blood Vials (50%).
-  - Sells barriers, including Spiked, Detonate and Ballista. The Ballista is a player-fired 6-tile, 8-damage shot on a 3-turn cooldown, for 1 energy.
+## Barriers
+| Barrier | Health | Players | Enemies | Markel price | Rarity / per-visit team limit |
+|---|---|---|---|---|---|
+| Heavy | 25 | Shoot through, can't walk through | Blocked | 75 Silver | Common (always) / 5 |
+| Light | 10 | Shoot through; the King passes over it (2 tiles in a line, landing behind it) | Blocked | 50 | Common (always) / 5 |
+| Spiked | 15 | Shoot through, can't walk through | Blocked; an enemy takes 2 damage every time it attacks it | 150 | Rare (40%) / 3 |
+| Detonate | 15 | Shoot through, can't walk through | Blocked; when an enemy destroys it, it explodes for 5 damage in a 3x3, hitting enemies only (not when players break it) | 150 | Rare (40%) / 3 |
+| Ballista | 20 | Can't shoot or walk through | Blocked | 200 | Legendary (10%) / 1 |
+
+- **Ballista:** a King standing next to it fires it straight forward (up the board), 6 tiles. The bolt deals 8 damage to every enemy in line, passing through the players' own barriers and summons. It's a separate action (not his Shoot) for 1 energy, then a 3-turn cooldown. It doesn't build ultimate charge.
+- **Repair:**
+  - A barrier next to the King, once per turn.
+  - Costs 1 energy and 1 repair material for +25% health.
+  - With the Hard Hat: +50% for 2 materials.
+  - With Minsky's Repair Doll: a full repair for 4 materials and 3 energy (2 with the Hard Hat), once per turn.
+- **Rebuilding:** destroyed barriers stay gone. Bought barriers are placed from the Inventory on **any free tile**, **only during the intermission**. Once placed, they stay.
+
+## Repair materials
+- A team pool that starts at **30**.
+- A King carries up to **8** of his own. One click on the supply room's **plank pile** fills him to 8 from the pool, and repairs use what he carries.
+- More come from Markel and from supply drops.
+
+## The base
+- **Base health 200**, which can never be repaired.
+- Enemies attack the **door tiles (E1, F1)** like a chess piece. They lunge, deal their damage to the base, and go back to their tile.
+- Enemies can never stand on a door tile.
+- **The run ends** when the base reaches 0 or every King is out.
+- Enemy Pawns that reach row 1 (D1, G1 or outside the walls) promote as normal.
+
+## Kings
+- **Solo respawns:** 3. The King comes back on E2 at **75%** health and **skips his next turn**: it ends at once and the enemies move again.
+- **Co-op revive (Phase 3):**
+  - A fallen King lies on his tile. He can't be hit, can't act, and enemies ignore him.
+  - Another King next to him uses **Revive** for **6 energy**, and he gets back up at **75%** health.
+  - Co-op Kings get no free respawns.
+- **Classes:** Kings keep their Armory class (passive, special, ultimate).
+- **No summoning:** Summon and Command are **hidden** until the King owns Minsky's **Infantry Badge** (Pawns, Knights, Bishops) or **Royal Infantry Pendant** (Rooks, Queens). Standard summon costs apply. Summons' kills pay their King Silver.
+
+## Turns and waves
+- **Turns:** 30 seconds each, then the turn ends by itself (the supply room too).
+- **Wave timer:** 60 seconds of **real time**, always running. **No early waves:** clearing the board early gives breathing room until the timer is up. When it hits zero the wave arrives straight away, even mid-turn; enemies that arrive during the player's turn act on the coming enemy turn, and the turn gets a fresh 30 seconds.
+- **Board clear:** with no enemies left, every action is free and can be used again (no once-per-turn), the turn timer stops, and each King's energy is frozen where it was (ending a turn gains nothing) until the next wave arrives. Materials, shells, items and the Ballista's cooldown still count.
+- **Budget:** wave 1 has 5 points, and each wave adds 2.
+- **Boss waves: 10, 30, 50…**
+  - The first three follow Expedition's Acts, with either region's boss King:
+    - Wave 10: Monarch (King's Throne) or Hunter (Thorned Forest).
+    - Wave 30: Bandit (Cliffside) or Gunslinger (Outskirts).
+    - Wave 50: Reaper (Gravehollow).
+  - From wave 70 on, a random one of the 5. Nikolas will add custom bosses later.
+  - **Boss health:** the first starts at 15. Each later boss has +25% of the previous one's health, adding at most +15, rounded up (15, 19, 24, 30…).
+- **Elite waves: 20, 40, 60…** add a Queen on top of the wave's points, and 2 Queens from wave 40.
+- **No new waves while a boss or an Elite wave's Queens are alive.**
+- **Intermission:** starts once every enemy is dead after a boss or Elite wave. No new waves come at all between the boss or Elite wave and the intermission.
+- **New enemies:** beating a boss brings in **all of his region's pieces** for the rest of the run. Example: Monarch adds Regents and Guard Pawns. There's no fixed Regent/Necromancer order.
+- **Scaling from wave 11:** every 10 waves (11, 21, 31…) enemies gain +25% health (each step adding at most +15) and +2 damage. Bosses don't get this; they only follow their own health.
+
+## Shells
+- The team pool starts at **200**. Each King also starts with a full bag of **20 extra on top**.
+- The gun reloads from the bag. The **Ammo Cabinet** fills the bag to 20 in one click.
+
+## Supply room
+- The King stands on a door tile, then clicks the **door button over the door tiles** to go in. Going in is free.
+- **Inside:**
+  - The King walks around:
+    - **PC:** right-click to walk, left-click to interact. Left-clicking something far away walks him over and uses it.
+    - **Mobile:** tap the floor to walk; tapping an interactable walks over and uses it.
+  - He uses **his board King sprite**, with his class outfit.
+- **Interactables:**
+  - **Ammo Cabinet:** fills the bag to 20.
+  - **Doctor Rook:** hands out Bandages, Medical Kits, Vigor Potions and Stim Shots from his stock.
+  - **Plank pile:** fills the King's repair materials to 8.
+- **While inside:**
+  - Turns keep going.
+  - He **gains no energy** (economy rot, solo too).
+  - He's **off the board and safe**.
+- He comes out on the door he went in by.
+
+## Items and inventory
+- Each King carries his own items:
+  - **Bandage:** heals 15%, never past 65%. Free to use. Carry up to 5.
+  - **Medical Kit:** heals to full. 1 energy. Carry up to 2.
+  - **Vigor Potion:** heals 12% at the start of each of his next 3 turns (36% total, never past 65%) and he takes 10% less damage for those turns. Free. Carry up to 2.
+  - **Stim Shot:** +2 energy at the start of each of his next 4 turns, still capped at 8. Free. Carry up to 2.
+- **Using items:** only on his own turn, as many as he has. Vigor Potions and Stim Shots **stack**.
+- **Doctor Rook's stock** starts at **+5 Bandages and +1 Medical Kit per player**.
+- **Inventory button:** shows everything a King carries (items, special slugs, bought barriers). Barriers are placed from it.
+- **Quick select:** 2 slots on **Z and X**, rebindable in Settings → Keybinds. Items are dragged into the slots from the Inventory.
+- **Siege HUD (Siege only; mockup approved Dec 9):**
+  - **Left, Actions:** smaller buttons in a two-column grid: Move (W), Shoot (Q), Summon (S), Command (A), Reload (R), Inventory (Tab), Repair (V). Summon and Command are hidden until the King owns the Infantry Badge or Pendant, and the rest shift up to fill.
+  - **Quick select:** a row of 2 slots (Z, X) under the grid.
+  - **Shotgun area:** shows the bag count ("Bag 18/20"). Hovering the Ammo Cabinet shows how many team shells are left.
+  - **Above the board:** Silver and respawns on the left, the wave and timers in the middle, and the Base health card on the right.
+  - **Ballista:** clicked on the board while standing next to it. That shows its 6-tile line, and a second click fires.
+  - **Door button:** sits over the door tiles on the board.
+  - **Right panel:** below the Abilities. It shows the Inventory or the summon cards, depending on whether Inventory or Summon was picked.
+  - **Inventory:** a grid of slots with counts. Placeholder tiles for now; Blender icons later. Clicking a slot selects it and shows its description with a Use button.
+  - **Repair materials:** carried materials show only in the Inventory.
+  - **Turn count and End Turn:** stay below the board.
+  - **Mockup:** https://claude.ai/artifact/6th3HtnbJtbrGQFLLSCQFZ
+
+## Silver and rewards
+- **Silver:** each kill pays the enemy's wave points (a Pawn pays 1), and a boss pays 25. Summons' kills count for their King.
+- **Rewards:** 20 Gold and 10 XP per wave held, paid even when leaving mid-run.
+
+## Supply drops
+- **Chance:** 15% at each new wave.
+- **Where:** a random tile on rows 6–10, dropping in as a **crate falling with a parachute**.
+- **Lasts** 5 turns. It has 7 health. Enemies can break it but don't go out of their way to.
+- **Opening:** free. A King stands next to it and clicks it.
+- **Contents:** random, from one kind to all of these:
+  - 2–5 repair materials.
+  - 20–30 shells.
+  - 5–10 Bandages.
+  - 2–3 Medical Kits.
+  - 30–50 Silver.
+- **Where the loot goes:**
+  - Shells, materials and medical items go to the team pools (shells and materials pools, Doctor Rook's stock).
+  - Silver goes to the King who opened it.
+
+## Intermission: Minsky & Markel (Phase 2)
+- **When:** after every boss and every Elite wave, once every enemy is dead.
+- **Setup:**
+  - A **wagon tavern**, 3 wide and 2 tall, sits on **D8–F9**.
+  - **Minsky** (an old Queen) stands on **D7** and **Markel** (an old King) on **F7**.
+  - Both are drawn in Blender as classic old pieces with cracks showing their age.
+- **Moving:** Kings move freely, with no turns or energy. Clicking a tile walks there, and clicking Minsky or Markel walks over and opens their shop.
+- **During the break:** Kings can use the supply room and place bought barriers.
+- **Ending it:** it lasts until everyone clicks **Ready**. Then every King is teleported back to his starting tile and the next wave starts.
+- **Markel's free restock:**
+  - 75 shells, +50 per extra player.
+  - +1 Bandage per player, into Doctor Rook's stock.
+- **Markel's shop:**
+  - **Barriers:** see the table above.
+  - **Bandages and Medical Kits** are always stocked. **Vigor Potions and Stim Shots** each have a 40% chance. Each stocked item has a random 2–5 for the whole team per visit.
+  - Prices: Bandage 5, Vigor Potion 15, Medical Kit 20, Stim Shot 25 (set by Claude; tune).
+  - Bought medical items go to Doctor Rook's stock.
+  - **Royal Blood Vial:** 50% chance per visit, one per player. +3 max health and heals 3 when bought. 75 Silver (set by Claude).
+  - **Special slugs:** 10% chance per visit that one random type is stocked. A bundle is 20 shells for 40 Silver. Slugs are carried in the Inventory, separate from the bag. The King picks which ammo type Reload loads.
+    - **Venomous:** poisons for 3 turns at 1 damage a turn; a new hit restarts the 3 turns.
+    - **Explosive:** every piece hit sets off a 2-damage 3x3 blast, enemies only. It's extra on top of the shot and hits the center piece too.
+    - **Heavy:** +2 shotgun damage.
+    - **Bouncing:** removed for now.
 - **Minsky:**
-  - Sells 3 artifacts: Stealth Cloth, Winged Boots, Guardian Totem, Guardian Token, Handcrafted Scope, Silver Horseshoe, Pristine Pocket Watch, Infantry Badge, Royal Infantry Pendant and Hard Hat.
-  - 25% of the time she also offers one hand-sewn doll: Double Edged, Sluggish, Resource, Liege or Repair.
-- **Open questions:** how barriers are placed after buying, what slugs cost and how they're loaded, and Medical Kit/Vigor timing in turns.
+  - Each player has their own stock: 3 random artifacts.
+  - Artifacts he already owns can show up but can't be bought. A shattered Guardian Totem can be bought again.
+  - Max 5 artifacts, and dolls take a slot.
+  - 25% chance of one doll per visit, from the 5 below. A King can own any number of dolls.
+  - Prices are about 1.5× Expedition's (set by Claude; tune):
 
-## Phase 3 — Co-op Siege
-- In multiplayer, a fallen King has to be **revived by the other Kings** (no free respawns).
-- The co-op board grows by 4 per extra player (16x16, 20x20, 24x24; see GAME_DESIGN.md).
-- **Economy rot:** a King sitting in the supply room misses the energy from turns his teammates play on the battlefield.
+    | Artifact / doll | Silver |
+    |---|---|
+    | Stealth Cloth | 90 |
+    | Winged Boots | 105 |
+    | Guardian Totem | 120 |
+    | Guardian Token | 120 |
+    | Handcrafted Scope | 90 |
+    | Silver Horseshoe | 75 |
+    | Pristine Pocket Watch | 90 |
+    | Infantry Badge | 100 |
+    | Royal Infantry Pendant | 150 |
+    | Hard Hat | 90 |
+    | Double Edged Doll | 75 |
+    | Sluggish Doll | 75 |
+    | Resource Doll | 75 |
+    | Liege Doll | 90 |
+    | Repair Doll | 90 |
+
+  - **Guardian Token** recharges after every intermission.
+  - **Resource Doll:** with an empty bag, Reload costs 1 health per shell, and stops at 1 health.
+  - **Sluggish Doll:** +2 shotgun range, and moving costs 2 energy.
+  - **Liege Doll:** summoning costs 50% less (rounded up), and shotguns deal −2 damage.
+  - **Double Edged Doll:** +1 damage dealt and taken from every source.
+
+## Co-op (Phase 3)
+- **Board:** square like Expedition: 12x12 for 2 players, 14x14 for 3, 16x16 for 4.
+- **View:** the whole board is always on screen. No minimap or follow camera (removed Dec 9).
+- **Layout:** the walls stay centered and stretch to the edges. The outer wall keeps a 3-wide middle gap, and the L walls and doors stay in the middle.
+- **Revives:** see Kings.
+
+## Shops and Gunsmith (built Dec 9)
+Numbers follow the Google design doc where it differs from this one (Royal Blood Vial 15%, Guardian Token +10 shield).
+- **Code:** `SiegeShop.luau` (stock, buying, artifacts), `SiegeWalk.luau` (walking through the camp), `SiegeShopController.luau` (shop screens), `SupplyPanelController.luau` (Doctor Rook, Gunsmith), `SiegeUI.luau` (shared panels). Tuning is in `SiegeConfig` (`Markel`, `Minsky`, `Slugs`, `Items`, `Gunsmith`); Siege-only artifacts are in `ExpeditionConfig.Artifacts.Pool` with `SiegeOnly = true`.
+- **Walking:** during the intermission, clicking a tile with no action picked walks there; clicking a merchant walks over and opens his shop. Buying needs the King next to the merchant.
+- **Gunsmith:** +1 damage or +1 ammo capacity (+2 with the Double Barrel), then a Yes/No prompt below. Both share one price: 50, doubling with every upgrade.
+- **Slugs:** picked in the Inventory, then Reload loads them; the last shell in fires first. One bundle of 20 per player per visit.
+- **Vigor Potions and Stim Shots** don't tick while the board is clear.
+- **Not done:** Markel selling repair materials (no price decided), icons for the 7 Siege-only artifacts, the medical items and the slugs.
+
+## Art
+- **Supply room:** `art/siege/SupplyRoom.blend` and `build_supply_room.py` / `build_supply_room_art.py`. The plank pile is its own interactable layer.
+- **Barrier sprites:** `build_siege_sprites.py` (Blender, renders into `art/frames/Siege_*`) and `build_siege_atlas.py` (packs `art/siege/SiegeAtlas.png`, writes `SiegeSpriteConfig.luau`; pass the uploaded asset id). Redrawn Dec 9:
+  - **Heavy Barrier:** a block of plain stone.
+  - **Light Barrier:** swing gates. They swing open when a King walks through and shut behind him.
+  - **Spiked Barrier:** the stone block with iron spikes sticking out.
+  - **Detonate Barrier:** the stone block packed with dynamite.
+  - **Ballista:** a ballista mounted on a stone base, aimed up the board. Firing shows a bolt sprite flying up the 6 tiles (no tile flash).
+  - **Damage stages:** 3 looks by health: intact above 66%, cracked from 33% to 66%, crumbling below 33%. Repairs move them back up.
+- **Minsky and Markel:** drawn and in the intermission since Dec 9 (`SiegeArt.MERCHANT_SHEET`). Classic Queen and King in yellowed ivory with cracks; her coronet is missing a point and his cross an arm. `build_merchants.py` (Blender, saves `art/siege/Merchants.blend`) and `build_merchant_atlas.py` (packs `art/siege/MerchantAtlas.png`, 4 idle frames each).
+- **Wagon tavern:** drawn and in the intermission since Dec 9 (`SiegeArt.TAVERN_SHEET`, shown by `SiegeCampController.luau`). Its tiles and the merchants' are solid while it is up, and anyone standing there is moved aside (`SiegeRules:PlaceCamp`). 3 tiles wide and 2 tall (the chimney sticks up into row 10): wooden wagon with a shingle roof, striped awning, flickering lanterns and chimney smoke. `build_tavern.py` (Blender, saves `art/siege/Tavern.blend`) and `build_tavern_atlas.py` (packs `art/siege/TavernAtlas.png`, 4 idle frames of 80x64).
+- **Still to draw:** the parachute crate.

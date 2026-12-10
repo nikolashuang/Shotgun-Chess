@@ -191,7 +191,7 @@ local function GetArtifactOptions(run, cursed)
     local options = {}
 
     for name, artifact in pairs(ArtifactConfig.Pool) do
-        if not table.find(run.Artifacts, name) and (artifact.Cursed == true) == (cursed == true) then
+        if not artifact.SiegeOnly and not table.find(run.Artifacts, name) and (artifact.Cursed == true) == (cursed == true) then
             table.insert(options, name)
         end
     end

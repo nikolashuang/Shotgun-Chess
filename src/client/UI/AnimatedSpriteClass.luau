@@ -89,6 +89,23 @@ function AnimatedSpriteClass:SetOutfit(outfit)
     end
 end
 
+-- Siege's barriers show cracks as they lose health: each damage stage is its own column on their sheet
+function AnimatedSpriteClass:SetHealthShare(share)
+    local sheet = self.Sheet
+    if not sheet or not sheet.StageColumns or self.Outfit then return end
+
+    for stage, threshold in ipairs(sheet.StageHealth) do
+        if share >= threshold or stage == #sheet.StageHealth then
+            self.TeamOffset = sheet.StageColumns[stage]
+            break
+        end
+    end
+
+    if self.Anim then
+        self:SetFrame(self.Frame)
+    end
+end
+
 function AnimatedSpriteClass:SetFrame(frame)
     self.Frame = frame
     self.Image.ImageRectOffset = Vector2.new(self.TeamOffset + (frame - 1) * SpriteConfig.STRIDE, self.Rows[self.Anim])
@@ -107,7 +124,8 @@ end
 function AnimatedSpriteClass:Step(now)
     if not self.isPlaying then return end
 
-    local info = SpriteConfig.Anims[self.Anim]
+    -- A sheet can have animations of its own (the Light Barrier's Swing, the Ballista's Fire)
+    local info = (self.Sheet and self.Sheet.Anims and self.Sheet.Anims[self.Anim]) or SpriteConfig.Anims[self.Anim]
     -- Looping idles keep their pace; only one-shot animations follow the speed setting
     local frameTime = info.Looped and info.FrameTime or SpeedController.Scale(info.FrameTime)
     if now - self.LastFrame < frameTime then return end

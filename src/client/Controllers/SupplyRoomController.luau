@@ -2,9 +2,15 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local GuiService = game:GetService("GuiService")
 
 local SiegeArt = require(ReplicatedStorage.Shared.UI.SiegeArt)
+local SupplyRoomFloor = require(ReplicatedStorage.Shared.UI.SupplyRoomFloor)
 local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
+local RoomKingClass = require(script.Parent.Parent.UI.RoomKingClass)
+local ArtifactTooltip = require(script.Parent.Parent.UI.ArtifactTooltip)
+local SupplyRoomPath = require(script.Parent.Parent.UI.SupplyRoomPath)
 
 -- The board lifts off the top of the screen as the supply room slides up from below, and the reverse on the way out
 local SLIDE_TIME = 0.6
@@ -15,29 +21,75 @@ local LETTERBOX_COLOR = Color3.fromHex("1E1820")
 local DEV_TOGGLE_KEY = Enum.KeyCode.F6
 local STATUS_FONT = Font.new("rbxasset://fonts/families/Fondamento.json")
 local STATUS_COLOR = Color3.fromHex("F1D4AC")
+-- The player's own things in a row along the bottom of the room: its height as a share of the room's, and each
+-- entry's text width as a share of the row's. The team's shells and materials show when their piles are hovered
+local STATUS_HEIGHT = 0.055
+local STATUS_WIDTH = 0.36
+local STATUS_ENTRIES = {
+    {Name = "Shells", TextWidth = 0.16},
+    {Name = "Materials", TextWidth = 0.11},
+    {Name = "Hourglass", TextWidth = 0.24},
+}
 
--- The Siege supply room: a free-movement screen with the Ammo Cabinet, Doctor Rook and the door back out
+-- The Siege supply room: a free-movement screen where the King walks to the ammo, Doctor Rook, the plank pile, the
+-- Gunsmith and the door back out. Clicking or tapping the floor walks him there; clicking a thing walks him over to
+-- use it. Teammates down there at the same time walk around too
 local SupplyRoomController = {}
 
--- Called when a player clicks the Ammo Cabinet or Doctor Rook; Siege fills these in
+-- Called when a player clicks the Ammo Cabinet, Doctor Rook, plank pile or Gunsmith; Siege fills these in
 SupplyRoomController.OnAmmoCabinet = nil
 SupplyRoomController.OnDoctorRook = nil
+SupplyRoomController.OnPlankPile = nil
+SupplyRoomController.OnGunsmith = nil
 -- Called once the room has slid away again after leaving through the door
 SupplyRoomController.OnLeft = nil
+-- Called with where the player's King is walking to, so teammates can see
+SupplyRoomController.OnWalk = nil
+-- Called as the player's King sets off anywhere
+SupplyRoomController.OnWalkStarted = nil
 
 local hud = nil
 local room = nil
 local boardRoot = nil
 local boardHome = nil
-local statusLabel = nil
+-- The status row's number labels by entry name, the latest status, and the hotspot whose hover box is up
+local statusTexts = {}
+local status = nil
+local hoveredSpot = nil
 local isOpen = false
 local isSliding = false
 local tweens = {}
+-- Doctor Rook and the Gunsmith, stepped through their sheets while the room is on screen
+local animated = {}
+-- The player's King, his class outfit, and teammates' Kings by user id
+local ownKing = nil
+local ownClass = nil
+local teammates = {}
+-- The hoverable things, furthest back first
+local depthOrder = {}
 
 local function CellBox(box)
     local cells = SiegeArt.SUPPLY_ROOM_CELLS
     local left, top, width, height = table.unpack(box)
     return UDim2.fromScale(left / cells.X, top / cells.Y), UDim2.fromScale(width / cells.X, height / cells.Y)
+end
+
+-- What hovering the team's piles says, from the latest status; nil for things without one
+local SPOT_TOOLTIPS = {
+    AmmoCabinet = function()
+        return "Ammo crates", string.format("%d shells left for the whole team. Click to fill your bag.", status.TeamShells)
+    end,
+    PlankPile = function()
+        return "Plank pile", string.format("%d materials left for the whole team. Click to carry up to %d.", status.Pile,
+            status.MaterialsMax)
+    end,
+}
+
+local function ShowSpotTooltip(hotspot, stand)
+    if not status or not SPOT_TOOLTIPS[stand] then return end
+    hoveredSpot = {Hotspot = hotspot, Stand = stand}
+    local title, body = SPOT_TOOLTIPS[stand]()
+    ArtifactTooltip.ShowText(title, body, hotspot)
 end
 
 local function NewLayer(parent, name, image)
@@ -52,8 +104,69 @@ local function NewLayer(parent, name, image)
     return layer
 end
 
--- An invisible button over part of the art; hovering swaps its layer to the outlined version
-local function NewHotspot(art, name, box, layer, image, hoverImage, onClick)
+-- Things further back are drawn under those in front, and a King between the ones behind and in front of him
+local function LayerDepth(name)
+    return 2 * table.find(depthOrder, name)
+end
+
+local function KingDepth(y)
+    local behind = 0
+    for _, name in ipairs(depthOrder) do
+        if SupplyRoomFloor.DEPTHS[name] > y then
+            behind += 1
+        end
+    end
+    return 2 * behind + 1
+end
+
+-- Sends the player's King toward (x, y), telling teammates where he ends up
+local function WalkOwnKing(x, y, onArrive)
+    if not ownKing then return end
+    if SupplyRoomController.OnWalkStarted then SupplyRoomController.OnWalkStarted() end
+    ownKing:WalkTo(x, y, onArrive)
+
+    local last = ownKing.Path[#ownKing.Path]
+    if SupplyRoomController.OnWalk then
+        SupplyRoomController.OnWalk(last and last[1] or ownKing.X, last and last[2] or ownKing.Y)
+    end
+end
+
+-- The floor point under a spot on the screen, or nil off the room's picture
+local function ScreenToFloor(position)
+    local art = room:FindFirstChild("Art")
+    local point = Vector2.new(position.X, position.Y)
+    if hud.IgnoreGuiInset then
+        point += GuiService:GetGuiInset()
+    end
+
+    local relative = (point - art.AbsolutePosition) / art.AbsoluteSize
+    if relative.X < 0 or relative.X > 1 or relative.Y < 0 or relative.Y > 1 then return nil end
+
+    local cells = SiegeArt.SUPPLY_ROOM_CELLS
+    return SupplyRoomPath.FromCells(relative.X * cells.X, relative.Y * cells.Y)
+end
+
+-- A layer covering just box, showing one frame of a sheet at a time
+local function NewAnimatedLayer(parent, name, sheet, box)
+    local layer = NewLayer(parent, name, sheet)
+    layer.Position, layer.Size = CellBox(box)
+    layer.ImageRectSize = Vector2.new(box[3], box[4]) * SiegeArt.SHEET_SCALE
+    table.insert(animated, layer)
+
+    return layer
+end
+
+local function StepAnimations()
+    local frame = math.floor(time() / SiegeArt.SHEET_FRAME_TIME) % SiegeArt.SHEET_FRAMES
+    local column, row = frame % SiegeArt.SHEET_COLUMNS, frame // SiegeArt.SHEET_COLUMNS
+    for _, layer in ipairs(animated) do
+        layer.ImageRectOffset = Vector2.new(column * layer.ImageRectSize.X, row * layer.ImageRectSize.Y)
+    end
+end
+
+-- An invisible button over part of the art; hovering swaps its layer to the outlined version, and clicking walks the
+-- King to its stand (SupplyRoomFloor.STANDS) before using it
+local function NewHotspot(art, name, box, layer, image, hoverImage, stand, onClick)
     local position, size = CellBox(box)
     local hotspot = Instance.new("TextButton")
     hotspot.Name = name
@@ -61,21 +174,25 @@ local function NewHotspot(art, name, box, layer, image, hoverImage, onClick)
     hotspot.BackgroundTransparency = 1
     hotspot.Position = position
     hotspot.Size = size
-    hotspot.ZIndex = 5
+    hotspot.ZIndex = 20
     hotspot.Parent = art
 
-    if layer then
-        hotspot.MouseEnter:Connect(function()
-            layer.Image = hoverImage
-        end)
-        hotspot.MouseLeave:Connect(function()
-            layer.Image = image
-        end)
-    end
+    hotspot.MouseEnter:Connect(function()
+        if layer then layer.Image = hoverImage end
+        ShowSpotTooltip(hotspot, stand)
+    end)
+    hotspot.MouseLeave:Connect(function()
+        if layer then layer.Image = image end
+        if hoveredSpot and hoveredSpot.Hotspot == hotspot then hoveredSpot = nil end
+        ArtifactTooltip.Hide(hotspot)
+    end)
 
     hotspot.Activated:Connect(function()
         if not isOpen or isSliding then return end
-        onClick()
+        local x, y = table.unpack(SupplyRoomFloor.STANDS[stand])
+        WalkOwnKing(x, y, function()
+            if isOpen and not isSliding then onClick() end
+        end)
     end)
 end
 
@@ -98,35 +215,103 @@ local function BuildRoom()
     aspect.AspectRatio = cells.X / cells.Y
     aspect.Parent = art
 
-    local cabinet = NewLayer(art, "AmmoCabinet", SiegeArt.AMMO_CABINET)
-    local doctor = NewLayer(art, "DoctorRook", SiegeArt.DOCTOR_ROOK)
+    for name in pairs(SupplyRoomFloor.DEPTHS) do
+        table.insert(depthOrder, name)
+    end
+    table.sort(depthOrder, function(a, b)
+        return SupplyRoomFloor.DEPTHS[a] > SupplyRoomFloor.DEPTHS[b]
+    end)
 
-    NewHotspot(art, "AmmoCabinetButton", SiegeArt.AMMO_CABINET_BOX, cabinet, SiegeArt.AMMO_CABINET, SiegeArt.AMMO_CABINET_HOVER, function()
+    local cabinet = NewLayer(art, "AmmoCabinet", SiegeArt.AMMO_CABINET)
+    local doctor = NewAnimatedLayer(art, "DoctorRook", SiegeArt.DOCTOR_ROOK_SHEET, SiegeArt.DOCTOR_ROOK_BOX)
+    local planks = NewLayer(art, "PlankPile", SiegeArt.PLANK_PILE)
+    local gunsmith = NewAnimatedLayer(art, "Gunsmith", SiegeArt.GUNSMITH_SHEET, SiegeArt.GUNSMITH_BOX)
+    for _, layer in ipairs({cabinet, doctor, planks, gunsmith}) do
+        layer.ZIndex = LayerDepth(layer.Name)
+    end
+
+    NewHotspot(art, "AmmoCabinetButton", SiegeArt.AMMO_CABINET_BOX, cabinet, SiegeArt.AMMO_CABINET, SiegeArt.AMMO_CABINET_HOVER, "AmmoCabinet", function()
         if SupplyRoomController.OnAmmoCabinet then SupplyRoomController.OnAmmoCabinet() end
     end)
-    NewHotspot(art, "DoctorRookButton", SiegeArt.DOCTOR_ROOK_BOX, doctor, SiegeArt.DOCTOR_ROOK, SiegeArt.DOCTOR_ROOK_HOVER, function()
+    NewHotspot(art, "DoctorRookButton", SiegeArt.DOCTOR_ROOK_BOX, doctor, SiegeArt.DOCTOR_ROOK_SHEET, SiegeArt.DOCTOR_ROOK_SHEET_HOVER, "DoctorRook", function()
         if SupplyRoomController.OnDoctorRook then SupplyRoomController.OnDoctorRook() end
     end)
-    -- What's left in the bag, the team's shells and Doctor Rook's bandages, along the bottom of the room
-    statusLabel = Instance.new("TextLabel")
-    statusLabel.Name = "Status"
-    statusLabel.AnchorPoint = Vector2.new(0.5, 1)
-    statusLabel.Position = UDim2.fromScale(0.5, 0.97)
-    statusLabel.Size = UDim2.fromScale(0.9, 0.07)
-    statusLabel.BackgroundTransparency = 1
-    statusLabel.FontFace = STATUS_FONT
-    statusLabel.TextScaled = true
-    statusLabel.TextColor3 = STATUS_COLOR
-    statusLabel.Text = ""
-    statusLabel.ZIndex = 6
-    statusLabel.Parent = art
+    NewHotspot(art, "PlankPileButton", SiegeArt.PLANK_PILE_BOX, planks, SiegeArt.PLANK_PILE, SiegeArt.PLANK_PILE_HOVER, "PlankPile", function()
+        if SupplyRoomController.OnPlankPile then SupplyRoomController.OnPlankPile() end
+    end)
+    NewHotspot(art, "GunsmithButton", SiegeArt.GUNSMITH_BOX, gunsmith, SiegeArt.GUNSMITH_SHEET, SiegeArt.GUNSMITH_SHEET_HOVER, "Gunsmith", function()
+        if SupplyRoomController.OnGunsmith then SupplyRoomController.OnGunsmith() end
+    end)
+    -- The player's own things along the bottom of the room as icons and numbers: his shells, the materials he
+    -- carries and his turn time
+    local row = Instance.new("Frame")
+    row.Name = "Status"
+    row.AnchorPoint = Vector2.new(0.5, 1)
+    row.Position = UDim2.fromScale(0.5, 0.975)
+    row.Size = UDim2.fromScale(STATUS_WIDTH, STATUS_HEIGHT)
+    row.BackgroundTransparency = 1
+    row.ZIndex = 21
+    row.Parent = art
 
-    local stroke = Instance.new("UIStroke")
-    stroke.Color = LETTERBOX_COLOR
-    stroke.Thickness = 2
-    stroke.Parent = statusLabel
+    local layout = Instance.new("UIListLayout")
+    layout.FillDirection = Enum.FillDirection.Horizontal
+    layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    layout.VerticalAlignment = Enum.VerticalAlignment.Center
+    layout.Padding = UDim.new(0.025, 0)
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Parent = row
 
-    NewHotspot(art, "ExitDoorButton", SiegeArt.EXIT_DOOR_BOX, nil, nil, nil, function()
+    -- The icon is as wide as the row is tall
+    local cells = SiegeArt.SUPPLY_ROOM_CELLS
+    local iconWidth = STATUS_HEIGHT * cells.Y / (STATUS_WIDTH * cells.X)
+    for order, info in ipairs(STATUS_ENTRIES) do
+        -- A blank button, so a click on it doesn't walk the King
+        local entry = Instance.new("TextButton")
+        entry.Name = info.Name
+        entry.Text = ""
+        entry.AutoButtonColor = false
+        entry.LayoutOrder = order
+        entry.Size = UDim2.fromScale(iconWidth + info.TextWidth, 1)
+        entry.BackgroundTransparency = 1
+        entry.ZIndex = 21
+        entry.Parent = row
+
+        local size = SiegeArt.SUPPLY_ICON_SIZE
+        local icon = Instance.new("ImageLabel")
+        icon.Name = "Icon"
+        icon.Image = SiegeArt.SUPPLY_ICONS
+        icon.ImageRectSize = Vector2.new(size, size)
+        icon.ImageRectOffset = Vector2.new(SiegeArt.SUPPLY_ICON_ORDER[info.Name] * size, 0)
+        icon.ResampleMode = Enum.ResamplerMode.Pixelated
+        icon.BackgroundTransparency = 1
+        icon.Size = UDim2.fromScale(iconWidth / (iconWidth + info.TextWidth), 1)
+        icon.ZIndex = 21
+        icon.Parent = entry
+
+        if info.TextWidth > 0 then
+            local text = Instance.new("TextLabel")
+            text.Name = "Text"
+            text.AnchorPoint = Vector2.new(1, 0.5)
+            text.Position = UDim2.fromScale(1, 0.5)
+            text.Size = UDim2.fromScale(info.TextWidth / (iconWidth + info.TextWidth) * 0.92, 0.7)
+            text.BackgroundTransparency = 1
+            text.FontFace = STATUS_FONT
+            text.TextScaled = true
+            text.TextXAlignment = Enum.TextXAlignment.Left
+            text.TextColor3 = STATUS_COLOR
+            text.Text = ""
+            text.ZIndex = 21
+            text.Parent = entry
+
+            local stroke = Instance.new("UIStroke")
+            stroke.Color = LETTERBOX_COLOR
+            stroke.Thickness = 2
+            stroke.Parent = text
+            statusTexts[info.Name] = text
+        end
+    end
+
+    NewHotspot(art, "ExitDoorButton", SiegeArt.EXIT_DOOR_BOX, nil, nil, nil, "ExitDoor", function()
         SupplyRoomController.Close()
     end)
 end
@@ -160,9 +345,17 @@ function SupplyRoomController.GetArt()
     return room:FindFirstChild("Art")
 end
 
-function SupplyRoomController.SetStatus(text)
-    if statusLabel then
-        statusLabel.Text = text
+-- newStatus: {Bag, BagSize, Materials, MaterialsMax, Pile, TeamShells, TurnLeft} (TurnLeft as text, nil on the enemy's
+-- turn)
+function SupplyRoomController.SetStatus(newStatus)
+    status = newStatus
+    if not statusTexts.Shells then return end
+
+    statusTexts.Shells.Text = string.format("%d/%d", status.Bag, status.BagSize)
+    statusTexts.Materials.Text = string.format("%d/%d", status.Materials, status.MaterialsMax)
+    statusTexts.Hourglass.Text = status.TurnLeft or "Enemy turn"
+    if hoveredSpot then
+        ShowSpotTooltip(hoveredSpot.Hotspot, hoveredSpot.Stand)
     end
 end
 
@@ -170,10 +363,53 @@ function SupplyRoomController.IsOpen()
     return isOpen
 end
 
-function SupplyRoomController.Open()
+-- others are teammates already in the room: {userId, class, x, y}
+function SupplyRoomController.Open(others)
     if isOpen or isSliding then return end
     isOpen = true
+
+    local x, y = table.unpack(SupplyRoomFloor.ARRIVE)
+    if ownKing then
+        ownKing:SetClass(ownClass)
+        ownKing:Teleport(x, y)
+    else
+        ownKing = RoomKingClass.new(SupplyRoomController.GetArt(), ownClass, x, y, KingDepth)
+    end
+    for _, other in ipairs(others or {}) do
+        SupplyRoomController.ShowTeammate(table.unpack(other))
+    end
+
     Slide(true)
+end
+
+-- The player's class, for his King's outfit in the room
+function SupplyRoomController.SetClass(className)
+    ownClass = className
+    if ownKing then ownKing:SetClass(className) end
+end
+
+-- A teammate's King coming in through the door, or already in the room as the player arrives
+function SupplyRoomController.ShowTeammate(userId, className, x, y)
+    local king = teammates[userId]
+    if king then
+        king:SetClass(className)
+        king:Teleport(x, y)
+    else
+        teammates[userId] = RoomKingClass.new(SupplyRoomController.GetArt(), className, x, y, KingDepth)
+    end
+end
+
+function SupplyRoomController.WalkTeammate(userId, x, y)
+    local king = teammates[userId]
+    if king then king:WalkTo(x, y) end
+end
+
+function SupplyRoomController.RemoveTeammate(userId)
+    local king = teammates[userId]
+    if king then
+        king:Destroy()
+        teammates[userId] = nil
+    end
 end
 
 function SupplyRoomController.Close()
@@ -184,6 +420,10 @@ end
 
 -- Snaps back to the board without sliding, for when the match ends while the player is in the room
 function SupplyRoomController.Reset()
+    -- Teammates' Kings belong to this match, whether or not the player was in the room
+    for userId in pairs(teammates) do
+        SupplyRoomController.RemoveTeammate(userId)
+    end
     if not room or not (isOpen or isSliding) then return end
     for _, tween in ipairs(tweens) do
         tween:Cancel()
@@ -207,6 +447,23 @@ function SupplyRoomController.Init()
     hud:WaitForChild("MenuButton").ZIndex = 3
 
     BuildRoom()
+    RunService.Heartbeat:Connect(function(dt)
+        if room.Visible then StepAnimations() end
+        if ownKing then ownKing:Update(dt) end
+        for _, king in pairs(teammates) do
+            king:Update(dt)
+        end
+    end)
+
+    -- Clicking or tapping the floor walks the King there; things in the room are buttons, so those clicks are taken
+    UserInputService.InputBegan:Connect(function(input, processed)
+        if processed or not isOpen or isSliding then return end
+        local kind = input.UserInputType
+        if kind ~= Enum.UserInputType.MouseButton1 and kind ~= Enum.UserInputType.MouseButton2 and kind ~= Enum.UserInputType.Touch then return end
+
+        local x, y = ScreenToFloor(input.Position)
+        if x then WalkOwnKing(x, y) end
+    end)
     -- Leaving the match hides the game screen; the board must be back in place for the next one
     hud:GetPropertyChangedSignal("Enabled"):Connect(function()
         if not hud.Enabled then SupplyRoomController.Reset() end

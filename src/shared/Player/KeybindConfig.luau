@@ -1,5 +1,5 @@
 local KeybindConfig = {
-    ORDER = {"Move", "Fire", "Special", "Ultimate", "Summon", "Command", "Reload", "EndTurn"},
+    ORDER = {"Move", "Fire", "Special", "Ultimate", "Summon", "Command", "Reload", "EndTurn", "Inventory", "Repair", "QuickSlot1", "QuickSlot2"},
 
     DisplayNames = {
         Move = "Move",
@@ -10,6 +10,10 @@ local KeybindConfig = {
         Command = "Command",
         Reload = "Reload",
         EndTurn = "End Turn",
+        Inventory = "Inventory (Siege)",
+        Repair = "Repair (Siege)",
+        QuickSlot1 = "Quick Select 1 (Siege)",
+        QuickSlot2 = "Quick Select 2 (Siege)",
     },
 
     -- Enum.KeyCode names
@@ -22,6 +26,10 @@ local KeybindConfig = {
         Command = "A",
         Reload = "R",
         EndTurn = "Space",
+        Inventory = "Tab",
+        Repair = "V",
+        QuickSlot1 = "Z",
+        QuickSlot2 = "X",
     },
 
     -- Short badge labels for keys whose names are too long

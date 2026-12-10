@@ -6,9 +6,12 @@ local ArmoryArt = require(ReplicatedStorage.Shared.UI.ArmoryArt)
 local PracticeController = require(script.Parent.PracticeController)
 local SiegeController = require(script.Parent.SiegeController)
 local StoryController = require(script.Parent.StoryController)
+local TouchInput = require(script.Parent.Parent.UI.TouchInput)
 
 local HOVER_COLOR = Color3.fromHex("F1D4AC")
 local DEFAULT_COLOR = Color3.fromHex("9C574B")
+-- Locked cards' drawings are dimmed to this, like Multiplayer's co-op Siege
+local LOCKED_COLOR = Color3.fromHex("8A8290")
 
 -- Picks Story, Expedition, Siege or Practice (a duel against the AI)
 local SingleplayerController = {}
@@ -114,10 +117,23 @@ function SingleplayerController.Init(openSettings)
     local siegeCard = root:WaitForChild("SiegeCard")
     ArmoryArt.SetIcon(siegeCard.Art.Image, "Siege")
     siegeCard.Lock.Visible = false
-    BindHover(siegeCard)
 
-    -- Solo Siege; the co-op one on the Multiplayer screen stays locked for now
-    siegeCard.Activated:Connect(SiegeController.Start)
+    -- Solo Siege; the co-op one on the Multiplayer screen stays locked for now. Siege is PC only until its phone and
+    -- tablet controls are worked out, so there the card is locked too
+    local isSiegeLocked = TouchInput.IsPhoneOrTablet()
+    if isSiegeLocked then
+        siegeCard.Art.Image.ImageColor3 = LOCKED_COLOR
+        siegeCard.Label.TextTransparency = 0.5
+        siegeCard.Lock.Text = "PC only for now"
+        siegeCard.Lock.Visible = true
+        AddLock(siegeCard.Art)
+    else
+        BindHover(siegeCard)
+    end
+    siegeCard.Activated:Connect(function()
+        if isSiegeLocked then return end
+        SiegeController.Start()
+    end)
 
     screen:WaitForChild("SettingsButton").Activated:Connect(openSettings)
 

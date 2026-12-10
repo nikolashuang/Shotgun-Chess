@@ -16,6 +16,9 @@ local connection = nil
 -- Its screen sits above all other UI (only the CRT filter is drawn over it)
 local ArtifactTooltip = {}
 
+-- Artifact name -> description replacing the usual one, for modes where it works differently (Siege)
+ArtifactTooltip.Descriptions = {}
+
 local function GetTooltip()
     if not tooltip then
         tooltip = Players.LocalPlayer.PlayerGui:WaitForChild("ArtifactTooltipScreen"):WaitForChild("Tooltip")
@@ -64,7 +67,7 @@ function ArtifactTooltip.Show(name, gui)
         return
     end
 
-    ArtifactTooltip.ShowText(artifact.DisplayName, artifact.Description, gui)
+    ArtifactTooltip.ShowText(artifact.DisplayName, ArtifactTooltip.Descriptions[name] or artifact.Description, gui)
     shownName = name
 end
 

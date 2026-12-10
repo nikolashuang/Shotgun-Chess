@@ -7,6 +7,9 @@ local dyingRigs = {}
 
 local PieceController = {}
 
+-- Siege co-op: Kings who fall lie where they are until revived, rather than dying off the board
+PieceController.KeepFallenKings = false
+
 function PieceController.Add(id, pieceType, team, column, row, health, maxHealth, shotgunName, _isTeammates, className, damage)
     -- Sniper Bishops on the right edge aim left, across the path
     local spriteType = pieceType == "SniperBishop" and column > 1 and "SniperBishopAimLeft" or pieceType
@@ -44,6 +47,12 @@ function PieceController.ApplyDamage(id, health)
         piece.Rig.Sprite:Play("Hit")
         piece.Rig:ShowHealth()
         piece.Rig:HideHealth()
+        return
+    end
+
+    -- A King lying downed is only taken away when his player leaves (a second 0)
+    if PieceController.KeepFallenKings and piece.Type == "King" and not piece.Rig.isDowned then
+        piece.Rig:SetDowned(true)
         return
     end
 
@@ -151,6 +160,18 @@ function PieceController.SetHidden(id, isHidden)
     if not piece then return end
 
     piece.Rig:SetHidden(isHidden)
+end
+
+-- Siege co-op: a King lying where he fell; health is what he gets back up with when revived
+function PieceController.SetDowned(id, isDowned, health)
+    local piece = pieces[id]
+    if not piece then return end
+
+    piece.Rig:SetDowned(isDowned)
+    if not isDowned and health then
+        piece.Rig:SetHealth(health)
+        piece.Rig:PlayHeal()
+    end
 end
 
 function PieceController.SetStealthed(id, isStealthed)

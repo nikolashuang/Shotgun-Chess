@@ -41,6 +41,8 @@ local VIEWS = {
     LobbyView = {Title = "2v2 Challenge", Parent = "TeamView"},
     PartyView = {Title = "Co-op Expedition", Parent = "Hub"},
 }
+-- The party view's header for each kind of party
+local PARTY_TITLES = {Expedition = "Co-op Expedition", Siege = "Co-op Siege"}
 
 local screen = nil
 local root = nil
@@ -93,7 +95,8 @@ local function ShowView(name)
         root[viewName].Visible = viewName == name
     end
 
-    root.Header.Text = VIEWS[name].Title
+    local party = PartyController.State
+    root.Header.Text = name == "PartyView" and party and PARTY_TITLES[party.Kind] or VIEWS[name].Title
 end
 
 local function BindHover(card)
@@ -308,8 +311,13 @@ local function RefreshParty()
         slot.Label.TextTransparency = member and 0 or 0.5
     end
 
+    -- Normal or Elite is an Expedition choice; Siege has none
+    slots.ModeButton.Visible = state.Kind ~= "Siege"
     slots.ModeButton.Label.Text = "Mode: " .. state.Mode
     slots.ModeButton.Label.TextColor3 = isHost and TEXT_COLOR or MUTED_COLOR
+    if currentView == "PartyView" then
+        root.Header.Text = PARTY_TITLES[state.Kind] or VIEWS.PartyView.Title
+    end
     -- The host starts once a second player has joined; once under way, Start takes anyone back to the run
     local hasPlayers = #state.Members >= ExpeditionConfig.Coop.MIN_PLAYERS
     local canStart = state.Started or (isHost and hasPlayers)
@@ -372,9 +380,12 @@ local function RefreshParty()
     partyEmptyLabel.Visible = count == 0
 end
 
--- The run starting takes every member to the Expedition map, wherever they were (outside a match)
+-- The run starting takes every member to the Expedition map, wherever they were (outside a match); a Siege party's
+-- run goes straight to the board (SiegeController)
 local function OpenPartyRun()
     if hud.Enabled then return end
+    local state = PartyController.State
+    if state and state.Kind == "Siege" then return end
 
     ScreenPages.Show("ExpeditionScreen")
 end
@@ -494,7 +505,7 @@ local function ShowInvite(invite)
     if invite.Kind == "Lobby" then
         invitePanel.Message.Text = string.format("%s invites you to a 2v2 as %s!", invite.From.DisplayName, POSITION_TEXT[invite.Position])
     elseif invite.Kind == "Party" then
-        invitePanel.Message.Text = invite.From .. " invites you to a co-op Expedition!"
+        invitePanel.Message.Text = string.format("%s invites you to a co-op %s!", invite.From, invite.PartyKind or "Expedition")
     else
         invitePanel.Message.Text = invite.From.DisplayName .. " challenges you to a duel!"
     end
@@ -638,7 +649,7 @@ function MultiplayerController.Init()
             return
         end
 
-        PartyController.Send("Create")
+        PartyController.Send("Create", "Expedition")
     end)
 
     local partySlots = partyView:WaitForChild("SlotsPanel")
@@ -668,16 +679,30 @@ function MultiplayerController.Init()
     end)
 
     PartyController.OnChanged(OnPartyState)
-    PartyController.OnInvited(function(hostName)
-        ShowInvite({Kind = "Party", From = hostName})
+    PartyController.OnInvited(function(hostName, kind)
+        ShowInvite({Kind = "Party", From = hostName, PartyKind = kind})
     end)
 
-    -- Co-op Siege is locked until the mode is built
+    -- Co-op Siege: up to four players hold the base together, from a party like co-op Expedition's. Siege is PC only
+    -- until its phone and tablet controls are worked out
     local siegeCard = hub:WaitForChild("SiegeCard")
     ArmoryArt.SetIcon(siegeCard.Art.Image, "SiegeCoop")
-    siegeCard.Art.Image.ImageColor3 = LOCKED_COLOR
-    siegeCard.Label.TextTransparency = 0.5
-    SingleplayerController.AddLock(siegeCard.Art)
+    if TouchInput.IsPhoneOrTablet() then
+        siegeCard.Art.Image.ImageColor3 = LOCKED_COLOR
+        siegeCard.Label.TextTransparency = 0.5
+        SingleplayerController.AddLock(siegeCard.Art)
+    else
+        BindHover(siegeCard)
+        siegeCard.Activated:Connect(function()
+            if PartyController.State then
+                ShowView("PartyView")
+                RefreshParty()
+                return
+            end
+
+            PartyController.Send("Create", "Siege")
+        end)
+    end
 
     SetupCard(modeView:WaitForChild("OneCard"), "Duels", function()
         ShowView("DuelsView")

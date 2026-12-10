@@ -1,0 +1,225 @@
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+
+local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
+local ExpeditionArt = require(ReplicatedStorage.Shared.Expedition.ExpeditionArt)
+local SiegeUI = require(script.Parent.Parent.UI.SiegeUI)
+local ArtifactTooltip = require(script.Parent.Parent.UI.ArtifactTooltip)
+
+local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BoardRemote")
+
+local PANEL_Z = 15
+-- Markel's grid, and Minsky's rows
+local MARKEL_COLUMNS = 4
+local MARKEL_ROWS = 3
+local MINSKY_ROWS = 4
+-- Tallest a description's text gets, as a share of its row
+local BODY_TEXT_SIZE = 0.23
+local TITLES = {Markel = "Markel's Hardware", Minsky = "Minsky's Artifacts"}
+
+-- The intermission's shops over the board: Markel's hardware as a grid (hover for what each does) and Minsky's
+-- artifacts as rows
+local SiegeShopController = {}
+
+local panel = nil
+local markelGrid = nil
+local minskyList = nil
+local cards = {Markel = {}, Minsky = {}}
+-- The merchant whose shop is open, and the latest turn state
+local openMerchant = nil
+local state = nil
+
+local function NewImage(parent, position, size)
+    local image = Instance.new("ImageLabel")
+    image.Name = "Picture"
+    image.BackgroundTransparency = 1
+    image.AnchorPoint = Vector2.new(0.5, 0.5)
+    image.Position = position
+    image.Size = size
+    image.SizeConstraint = Enum.SizeConstraint.RelativeYY
+    image.Visible = false
+    image.Parent = parent
+
+    return image
+end
+
+local function Buy(merchant, card)
+    if not card:GetAttribute("Enabled") then return end
+
+    BoardRemote:FireServer("Buy", merchant, card:GetAttribute("Goods"))
+end
+
+local function BuildMarkel()
+    markelGrid = Instance.new("Frame")
+    markelGrid.Name = "Markel"
+    markelGrid.BackgroundTransparency = 1
+    markelGrid.Position = UDim2.fromScale(0.03, 0.15)
+    markelGrid.Size = UDim2.fromScale(0.94, 0.82)
+    markelGrid.Parent = panel
+
+    for i = 1, MARKEL_COLUMNS * MARKEL_ROWS do
+        local column, row = (i - 1) % MARKEL_COLUMNS, (i - 1) // MARKEL_COLUMNS
+        local card = SiegeUI.NewButton(markelGrid, "Card" .. i, UDim2.fromScale(column / MARKEL_COLUMNS + 0.01, row / MARKEL_ROWS + 0.01),
+            UDim2.fromScale(1 / MARKEL_COLUMNS - 0.02, 1 / MARKEL_ROWS - 0.025))
+        NewImage(card, UDim2.fromScale(0.5, 0.22), UDim2.fromScale(0.5, 0.5))
+        SiegeUI.NewText(card, "ItemName", "", UDim2.fromScale(0.05, 0.42), UDim2.fromScale(0.9, 0.2), SiegeUI.TITLE_COLOR)
+        SiegeUI.NewText(card, "Left", "", UDim2.fromScale(0.05, 0.62), UDim2.fromScale(0.9, 0.14), SiegeUI.DIM_COLOR)
+        SiegeUI.NewText(card, "Price", "", UDim2.fromScale(0.05, 0.77), UDim2.fromScale(0.9, 0.18), SiegeUI.SILVER_COLOR)
+
+        card.Activated:Connect(function()
+            Buy("Markel", card)
+        end)
+        card.MouseEnter:Connect(function()
+            local title, body = SiegeUI.GetInfo(card:GetAttribute("Goods"))
+            ArtifactTooltip.ShowText(title, body, card)
+        end)
+        card.MouseLeave:Connect(function()
+            ArtifactTooltip.Hide(card)
+        end)
+
+        cards.Markel[i] = card
+    end
+end
+
+local function BuildMinsky()
+    minskyList = Instance.new("Frame")
+    minskyList.Name = "Minsky"
+    minskyList.BackgroundTransparency = 1
+    minskyList.Position = UDim2.fromScale(0.03, 0.15)
+    minskyList.Size = UDim2.fromScale(0.94, 0.82)
+    minskyList.Parent = panel
+
+    for i = 1, MINSKY_ROWS do
+        local card = SiegeUI.NewButton(minskyList, "Row" .. i, UDim2.fromScale(0.01, (i - 1) / MINSKY_ROWS + 0.01), UDim2.fromScale(0.98, 1 / MINSKY_ROWS - 0.025))
+
+        local slot = Instance.new("Frame")
+        slot.Name = "IconSlot"
+        slot.BackgroundTransparency = 1
+        slot.Position = UDim2.fromScale(0.01, 0.1)
+        slot.Size = UDim2.fromScale(0.15, 0.8)
+        slot.Parent = card
+
+        SiegeUI.NewText(card, "ItemName", "", UDim2.fromScale(0.18, 0.1), UDim2.fromScale(0.56, 0.34), SiegeUI.TITLE_COLOR, Enum.TextXAlignment.Left)
+        local body = SiegeUI.NewText(card, "Body", "", UDim2.fromScale(0.18, 0.46), UDim2.fromScale(0.56, 0.46), nil, Enum.TextXAlignment.Left)
+        body.TextYAlignment = Enum.TextYAlignment.Top
+        -- Keeps a short description the same size as a long one
+        local limit = Instance.new("UITextSizeConstraint")
+        limit.Name = "Limit"
+        limit.Parent = body
+        SiegeUI.NewText(card, "Price", "", UDim2.fromScale(0.76, 0.28), UDim2.fromScale(0.22, 0.44), SiegeUI.SILVER_COLOR)
+
+        card.Activated:Connect(function()
+            Buy("Minsky", card)
+        end)
+        cards.Minsky[i] = card
+    end
+end
+
+local function UpdateMarkel(siege)
+    for i, card in ipairs(cards.Markel) do
+        local item = siege.Markel and siege.Markel[i]
+        card.Visible = item ~= nil
+
+        if item then
+            card:SetAttribute("Goods", item.Name)
+            card.ItemName.Text = SiegeUI.GetInfo(item.Name)
+            card.Left.Text = item.Left > 0 and string.format("%d left", item.Left) or "Sold out"
+            card.Price.Text = string.format("%d Silver", item.Price)
+
+            -- Things without a picture yet have their name a little higher
+            local hasSprite = SiegeUI.SetBarrierSprite(card.Picture, item.Name)
+            if not hasSprite and ExpeditionArt.ArtifactOrder[item.Name] then
+                hasSprite = ExpeditionArt.SetArtifactIcon(card, item.Name, 0.38)
+                card.Icon.Position = card.Picture.Position
+            elseif card:FindFirstChild("Icon") then
+                card.Icon.Visible = false
+            end
+            card.ItemName.Position = UDim2.fromScale(0.05, hasSprite and 0.42 or 0.22)
+            SiegeUI.SetEnabled(card, item.Left > 0 and siege.Silver >= item.Price)
+        end
+    end
+end
+
+local function UpdateMinsky(siege)
+    local isFull = #(state.Artifacts or {}) >= ExpeditionConfig.Artifacts.MAX
+
+    for i, card in ipairs(cards.Minsky) do
+        local item = siege.Minsky and siege.Minsky[i]
+        card.Visible = item ~= nil
+
+        if item then
+            local title, body = SiegeUI.GetInfo(item.Name)
+            local isTaken = item.Sold or item.Owned
+
+            card:SetAttribute("Goods", item.Name)
+            card.ItemName.Text = title
+            card.Body.Text = body
+            card.Body.Limit.MaxTextSize = math.max(math.floor(card.AbsoluteSize.Y * BODY_TEXT_SIZE), 1)
+            card.Price.Text = item.Sold and "Sold" or item.Owned and "Owned" or isFull and "Artifacts full" or string.format("%d Silver", item.Price)
+            ExpeditionArt.SetArtifactIcon(card.IconSlot, item.Name, 1)
+            SiegeUI.SetEnabled(card, not isTaken and not isFull and siege.Silver >= item.Price)
+        end
+    end
+end
+
+function SiegeShopController.IsOpen()
+    return openMerchant ~= nil
+end
+
+function SiegeShopController.Open(merchant)
+    if not state or not state.Siege or not TITLES[merchant] then return end
+
+    openMerchant = merchant
+    panel.Title.Text = TITLES[merchant]
+    markelGrid.Visible = merchant == "Markel"
+    minskyList.Visible = merchant == "Minsky"
+    panel.Visible = true
+    SiegeShopController.Update(state)
+end
+
+function SiegeShopController.Close()
+    openMerchant = nil
+    panel.Visible = false
+    ArtifactTooltip.Hide()
+end
+
+-- newState is nil once Siege is over
+function SiegeShopController.Update(newState)
+    state = newState
+    if not openMerchant then return end
+
+    local siege = state and state.Siege
+    if not siege or not siege.isIntermission or state.Phase == "Over" then
+        SiegeShopController.Close()
+        return
+    end
+
+    panel.Silver.Text = string.format("%d Silver", siege.Silver)
+
+    if openMerchant == "Markel" then
+        UpdateMarkel(siege)
+    else
+        UpdateMinsky(siege)
+    end
+end
+
+local init = false
+function SiegeShopController.Init()
+    if init then return end
+    init = true
+
+    local root = Players.LocalPlayer.PlayerGui:WaitForChild("GameHUD"):WaitForChild("Root")
+    local frame = root:WaitForChild("BoardFrame")
+
+    -- Over the board, leaving the turn bar's Ready and End Turn below it clear
+    panel = SiegeUI.NewPanel(root, "SiegeShop", UDim2.fromScale(frame.Position.X.Scale + 0.02, frame.Position.Y.Scale + 0.06),
+        UDim2.fromScale(frame.Size.X.Scale - 0.04, frame.Size.Y.Scale - 0.16), PANEL_Z)
+    SiegeUI.NewText(panel, "Title", "", UDim2.fromScale(0.04, 0.03), UDim2.fromScale(0.52, 0.09), SiegeUI.TITLE_COLOR, Enum.TextXAlignment.Left)
+    SiegeUI.NewText(panel, "Silver", "", UDim2.fromScale(0.58, 0.04), UDim2.fromScale(0.28, 0.07), SiegeUI.SILVER_COLOR, Enum.TextXAlignment.Right)
+    SiegeUI.AddClose(panel, UDim2.fromScale(0.89, 0.03), UDim2.fromScale(0.07, 0.08), SiegeShopController.Close)
+
+    BuildMarkel()
+    BuildMinsky()
+end
+
+return SiegeShopController

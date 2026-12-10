@@ -7,9 +7,10 @@ local PartyRemote = ReplicatedStorage.Remotes.PartyRemote
 
 local CoopConfig = ExpeditionConfig.Coop
 
--- Co-op Expedition parties: the Multiplayer lobby (invites, mode, start), the votes on where the party goes and
--- whether it fights, and who is still making their own choice on the node. The run itself is played by ExpeditionService, which hands in how a party starts and how a vote
--- that has won is carried out
+-- Co-op parties from the Multiplayer screen: the lobby (invites, mode, start) for both co-op Expedition and co-op
+-- Siege (the party's Kind), and for Expedition the votes on where the party goes and whether it fights, and who is
+-- still making their own choice on the node. The runs are played by ExpeditionService and SiegeService, which hand in
+-- how a party starts (and, for Expedition, how a vote that has won is carried out)
 local ExpeditionParty = {}
 
 -- Player -> the party they are in
@@ -17,6 +18,10 @@ local partyOf = {}
 -- Player -> the party that invited them
 local invites = {}
 local nextId = 1
+
+-- Set by SiegeService.Init: starting a Siege party's run, and a member leaving it
+local onSiegeStart = nil
+local onSiegeLeft = nil
 
 -- Set by ExpeditionService.Init
 local onStart = nil
@@ -65,6 +70,7 @@ local function GetState(party)
 
     return {
         Members = members,
+        Kind = party.Kind,
         Mode = party.Mode,
         Started = party.isStarted,
         Votes = votes,
@@ -81,11 +87,13 @@ function ExpeditionParty.Send(party)
     end
 end
 
-local function Create(player)
+-- kind is "Expedition" or "Siege"
+local function Create(player, kind)
     if partyOf[player] then return end
 
     local party = {
         Id = nextId,
+        Kind = kind == "Siege" and "Siege" or "Expedition",
         Host = player,
         Members = {player},
         Mode = ExpeditionConfig.MODES[1],
@@ -117,7 +125,7 @@ local function Invite(player, target)
     if #party.Members >= CoopConfig.MAX_PLAYERS then return end
 
     invites[target] = party
-    PartyRemote:FireClient(target, "Invited", player.DisplayName)
+    PartyRemote:FireClient(target, "Invited", player.DisplayName, party.Kind)
 end
 
 local function Accept(player)
@@ -147,8 +155,9 @@ function ExpeditionParty.Leave(player)
     PartyRemote:FireClient(player, "Party", nil)
 
     -- The run goes on without them; their share of it is dropped
-    if party.isStarted and onLeft then
-        onLeft(party, player)
+    local left = party.Kind == "Siege" and onSiegeLeft or onLeft
+    if party.isStarted and left then
+        left(party, player)
     end
 
     if #party.Members == 0 then return end
@@ -177,7 +186,11 @@ local function Start(player)
 
     party.isStarted = true
     ExpeditionParty.ClearVotes(party)
-    onStart(party)
+    if party.Kind == "Siege" then
+        onSiegeStart(party)
+    else
+        onStart(party)
+    end
     ExpeditionParty.Send(party)
 end
 
@@ -333,6 +346,11 @@ function ExpeditionParty.SetFighting(party, isFighting)
     ExpeditionParty.Send(party)
 end
 
+function ExpeditionParty.SetSiege(startCallback, leftCallback)
+    onSiegeStart = startCallback
+    onSiegeLeft = leftCallback
+end
+
 local init = false
 -- canVoteCallback(party, action, ...) says whether a vote is still possible on the run as it is now
 function ExpeditionParty.Init(startCallback, voteWonCallback, leftCallback, canVoteCallback)
@@ -346,7 +364,7 @@ function ExpeditionParty.Init(startCallback, voteWonCallback, leftCallback, canV
 
     PartyRemote.OnServerEvent:Connect(function(player, action, first)
         if action == "Create" then
-            Create(player)
+            Create(player, first)
         elseif action == "Invite" then
             Invite(player, first)
         elseif action == "Accept" then

@@ -2,13 +2,19 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
+local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local BoardRules = require(ReplicatedStorage.Shared.Board.BoardRules)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 local SiegeConfig = require(ReplicatedStorage.Shared.Siege.SiegeConfig)
+local SupplyRoomFloor = require(ReplicatedStorage.Shared.UI.SupplyRoomFloor)
 local EncounterRules = require(ServerScriptService.Expedition.EncounterRules)
 local BossAbilityService = require(ServerScriptService.AI.BossAbilityService)
+local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
+local SiegeShop = require(script.Parent.SiegeShop)
+local SiegeWalk = require(script.Parent.SiegeWalk)
 
 local Points = ExpeditionConfig.Enemies.Points
+local ArtifactPool = ExpeditionConfig.Artifacts.Pool
 
 -- The match rules for a Siege run (MatchClass.Rules): the base and its barriers, waves on a timer, the turn timer,
 -- respawns, the shared shells and the supply room
@@ -17,6 +23,8 @@ SiegeRules.__index = SiegeRules
 
 -- Enemies march on the base row rather than the King
 SiegeRules.AdvanceRow = SiegeConfig.BASE_ROW
+-- The Guardian Token's shield is bigger here than in Expeditions
+SiegeRules.GuardianShield = SiegeConfig.Minsky.GUARDIAN_SHIELD
 
 function SiegeRules.new()
     local self = setmetatable({}, SiegeRules)
@@ -24,14 +32,30 @@ function SiegeRules.new()
     self.Random = Random.new()
     self.Wave = 1
     self.Bosses = 0
+    -- The last boss's health, for the next one's
+    self.BossHealth = nil
+    -- What waves are rolled from; beaten bosses' regions add their pieces
+    self.Pool = table.clone(SiegeConfig.POOL)
+    -- After a boss or Elite wave no new waves come until every enemy is dead, then the intermission waits for Ready
+    self.isHolding = false
+    self.isIntermission = false
+    self.Ready = {}
     self.BaseHealth = SiegeConfig.BASE_HEALTH
     self.Shells = SiegeConfig.TEAM_SHELLS
-    -- Doctor Rook's healing items, shared by the team
-    self.Stock = table.clone(SiegeConfig.START_STOCK)
+    -- Repair materials at the plank pile, shared by the team
+    self.Materials = SiegeConfig.TEAM_MATERIALS
+    -- Doctor Rook's healing items, shared by the team; filled for the team's size in Setup
+    self.Stock = {}
     self.NextWaveAt = 0
     self.TurnEndsAt = 0
-    self.KingTiles = {SiegeConfig.KING_TILE}
-    -- By side: shells in the King's bag, Silver earned, respawns left, and his own healing items
+    -- Co-op: Kings lying where they fell, by side, and their tiles, which nothing can stand on until they're revived
+    self.Downed = {}
+    self.Walls = {}
+    -- The intermission's camp tiles ({column, row}) while the wagon tavern is on the board, and its stock (SiegeShop)
+    self.Camp = nil
+    self.Shop = nil
+    -- By side: shells in the King's bag, Silver earned, respawns left, repair materials, his own healing items, and
+    -- whether his next turn is skipped after a respawn
     self.Kings = {}
 
     return self
@@ -41,10 +65,16 @@ function SiegeRules:GetKing(side)
     local king = self.Kings[side]
 
     if not king then
-        -- Each King fills his bag from the team's shells
-        local bag = math.min(SiegeConfig.BAG_SIZE, self.Shells)
-        self.Shells -= bag
-        king = {Bag = bag, Silver = 0, Respawns = SiegeConfig.RESPAWNS, Inventory = {}}
+        -- Each King starts with a full bag on top of the team's shells
+        king = {Bag = SiegeConfig.BAG_SIZE, Silver = 0, Respawns = SiegeConfig.RESPAWNS, Materials = 0, Inventory = {}, isSkipping = false,
+            Upgrades = 0, isInRoom = false, RoomSpot = nil, LastRoomWalk = 0,
+            -- Bought barriers and slugs he carries (name -> count), the slug Reload loads (nil for the bag's shells), and
+            -- the special slugs in the gun: shell number (1 is at the bottom, the last one fires first) -> slug name
+            Barriers = {}, Slugs = {}, LoadSlug = nil, Chamber = {},
+            -- Turns left on each Vigor Potion and Stim Shot he's on, and the part of a Silver the Horseshoe still owes
+            Active = {VigorPotion = {}, StimShot = {}}, SilverOwed = 0,
+            -- The walk he's on through the camp, if any
+            Walk = nil}
 
         for _, name in ipairs(SiegeConfig.ITEM_ORDER) do
             king.Inventory[name] = 0
@@ -82,8 +112,19 @@ local function TakeBackTile(taken)
         isTaken[tile[1] * 100 + tile[2]] = true
     end
 
-    for row = BoardConfig.SIZE, ExpeditionConfig.Enemies.FIRST_ROW, -1 do
-        for _, column in ipairs({5, 6, 4, 7, 3, 8, 2, 9, 1, 10}) do
+    -- Columns from the middle out (5, 6, 4, 7... on the 10x10 board)
+    local columns = {}
+    local middle = BoardConfig.SIZE // 2
+
+    for offset = 0, middle - 1 do
+        table.insert(columns, middle - offset)
+        table.insert(columns, middle + offset + 1)
+    end
+
+    local _, firstRow = BoardConfig.Shift(1, ExpeditionConfig.Enemies.FIRST_ROW)
+
+    for row = BoardConfig.SIZE, firstRow, -1 do
+        for _, column in ipairs(columns) do
             if not isTaken[column * 100 + row] then
                 table.insert(taken, {column, row})
                 return column, row
@@ -94,8 +135,36 @@ local function TakeBackTile(taken)
     return nil
 end
 
--- {Type, Column, Row, Class, MaxHealth} for every piece of the wave; match is nil for the first wave
-function SiegeRules:RollWave(wave, match)
+-- The next boss's class: the first three follow Expedition's Acts, the rest are any of the five
+function SiegeRules:RollBossClass()
+    local classes = SiegeConfig.BOSS_ORDER[self.Bosses + 1] or SiegeConfig.BOSS_CLASSES
+
+    return classes[self.Random:NextInteger(1, #classes)]
+end
+
+function SiegeRules:NextBossHealth()
+    self.BossHealth = self.BossHealth and SiegeConfig.Grow(self.BossHealth, 1, SiegeConfig.BOSS_GROWTH, SiegeConfig.BOSS_GROWTH_CAP)
+        or SiegeConfig.BOSS_HEALTH
+
+    return self.BossHealth
+end
+
+-- Players still in the run (co-op waves are sized for them)
+function SiegeRules:CountPlayers(match)
+    local count = 0
+
+    for _, side in ipairs(match:GetTeamSides("White")) do
+        if not side.isDisconnected then
+            count += 1
+        end
+    end
+
+    return math.max(count, 1)
+end
+
+-- {Type, Column, Row, Class, MaxHealth, DamageBonus, isBig} for every piece of the wave; match is nil for the first
+-- wave, sized for players. isBig marks the boss and an Elite wave's Queens
+function SiegeRules:RollWave(wave, match, players)
     local taken = GetTaken(match)
     local extras = {}
 
@@ -103,13 +172,13 @@ function SiegeRules:RollWave(wave, match)
         local column, row = TakeBackTile(taken)
 
         if column then
-            local classes = SiegeConfig.BOSS_CLASSES
             table.insert(extras, {
                 Type = "King",
                 Column = column,
                 Row = row,
-                Class = classes[self.Random:NextInteger(1, #classes)],
-                MaxHealth = SiegeConfig.BOSS_HEALTH + SiegeConfig.BOSS_HEALTH_PER_BOSS * self.Bosses,
+                Class = self:RollBossClass(),
+                MaxHealth = self:NextBossHealth(),
+                isBig = true,
             })
             self.Bosses += 1
         end
@@ -119,13 +188,15 @@ function SiegeRules:RollWave(wave, match)
         for _ = 1, queens do
             local column, row = TakeBackTile(taken)
             if column then
-                table.insert(extras, {Type = "Queen", Column = column, Row = row})
+                table.insert(extras, {Type = "Queen", Column = column, Row = row, isBig = true})
             end
         end
     end
 
-    local enemies = EncounterRules.Generate(SiegeConfig.GetWavePoints(wave), "Battle", self.Random, {
-        Pool = SiegeConfig.GetPool(wave),
+    players = players or (match and self:CountPlayers(match)) or 1
+
+    local enemies = EncounterRules.Generate(SiegeConfig.GetWavePoints(wave, players), "Battle", self.Random, {
+        Pool = self.Pool,
         Taken = taken,
         -- Siege waves only field Regents when they're rolled, not a pair in every wave
         NoMinimums = true,
@@ -133,22 +204,39 @@ function SiegeRules:RollWave(wave, match)
 
     table.move(extras, 1, #extras, #enemies + 1, enemies)
 
+    -- Late waves hit harder: everything but the boss gains health and damage
+    local steps = SiegeConfig.GetScaleSteps(wave)
+
+    if steps > 0 then
+        for _, enemy in ipairs(enemies) do
+            if enemy.Type ~= "King" then
+                local health = enemy.MaxHealth or PieceConfig.Health[enemy.Type] or 1
+                enemy.MaxHealth = SiegeConfig.Grow(health, steps, SiegeConfig.SCALE_HEALTH, SiegeConfig.SCALE_HEALTH_CAP)
+                enemy.DamageBonus = SiegeConfig.SCALE_DAMAGE * steps
+            end
+        end
+    end
+
     return enemies
 end
 
-function SiegeRules:GetFirstWave()
-    return self:RollWave(1, nil)
+function SiegeRules:GetFirstWave(players)
+    return self:RollWave(1, nil, players)
 end
 
 function SiegeRules:SendWave(match)
     self.Wave += 1
-    self.NextWaveAt = time() + SiegeConfig.WAVE_TIME
+    self.NextWaveAt = time() + SiegeConfig.GetWaveTime(self.Wave)
 
     for _, enemy in ipairs(self:RollWave(self.Wave, match)) do
-        local stats = enemy.MaxHealth and {MaxHealth = enemy.MaxHealth} or nil
+        local stats = (enemy.MaxHealth or enemy.DamageBonus) and {MaxHealth = enemy.MaxHealth, DamageBonus = enemy.DamageBonus} or nil
         local piece = match:AddPiece(enemy.Type, "Black", enemy.Column, enemy.Row, nil, nil, enemy.Class, stats)
-        -- They arrive this enemy turn but only start acting on the next
-        piece.isResting = true
+        -- Arriving in the enemies' turn, they only start acting on the next; arriving in the player's, on the coming one
+        piece.isResting = match.Phase ~= "PlayerTurn"
+
+        if enemy.isBig then
+            self.isHolding = true
+        end
     end
 
     -- A boss King brings his class's abilities with him
@@ -159,17 +247,23 @@ function SiegeRules:SendWave(match)
 
     local call = SiegeConfig.IsBossWave(self.Wave) and "Boss Wave %d" or SiegeConfig.IsEliteWave(self.Wave) and "Elite Wave %d" or "Wave %d"
     match:SendAll("SiegeCall", string.format(call, self.Wave))
+
+    -- Enemies are back: turns and energy count again
+    self:SetFreePlay(match, false)
 end
 
 --TURNS--
 
--- A turn the player sits on for TURN_TIME ends by itself, supply room included
+-- A turn the player sits on for TURN_TIME ends by itself, supply room included; with the board clear it doesn't
 function SiegeRules:StartTurnTimer(match)
     local turn = match.Turn
-    self.TurnEndsAt = time() + SiegeConfig.TURN_TIME
+    local endsAt = time() + SiegeConfig.TURN_TIME
+    self.TurnEndsAt = endsAt
 
     task.delay(SiegeConfig.TURN_TIME, function()
         if not match.isActive or match.Turn ~= turn or match.Phase ~= "PlayerTurn" then return end
+        -- Restarted since (a wave came in mid-turn), or paused while the board is clear
+        if self.TurnEndsAt ~= endsAt or match.isFreePlay then return end
 
         match:UseBoard()
 
@@ -179,51 +273,394 @@ function SiegeRules:StartTurnTimer(match)
     end)
 end
 
+-- Barriers stand where they're built; nobody commands them
+function SiegeRules:AddBarrier(match, name, column, row)
+    local barrier = match:AddPiece(name, "White", column, row)
+    barrier.isEscorted = true
+    barrier.isStructure = true
+end
+
 function SiegeRules:Setup(match)
-    for _, layer in ipairs(SiegeConfig.Layout) do
+    for _, layer in ipairs(SiegeConfig.GetLayout()) do
         for _, column in ipairs(layer.Columns) do
             if not match:IsOccupied(column, layer.Row) then
-                local barrier = match:AddPiece(layer.Type, "White", column, layer.Row)
-                -- Barriers stand where they're built; nobody commands them
-                barrier.isEscorted = true
-                barrier.isStructure = true
+                self:AddBarrier(match, layer.Type, column, layer.Row)
             end
         end
     end
 
-    for _, side in ipairs(match:GetTeamSides("White")) do
+    local sides = match:GetTeamSides("White")
+
+    for _, side in ipairs(sides) do
         self:GetKing(side)
+    end
+
+    for name, count in pairs(SiegeConfig.START_STOCK_PER_PLAYER) do
+        self.Stock[name] = count * #sides
     end
 
     self.NextWaveAt = time() + SiegeConfig.WAVE_TIME
     self:StartTurnTimer(match)
+
+    -- Waves come the moment their timer runs out, whoever's turn it is
+    task.spawn(function()
+        while match.isActive do
+            task.wait(0.25)
+
+            if match.isActive and not (self.isHolding or self.isIntermission) and time() >= self.NextWaveAt then
+                match:UseBoard()
+                self:SendWave(match)
+                match:SendTurnState()
+            end
+        end
+    end)
 end
 
+-- A new wave arrives once WAVE_TIME has passed; clearing the board early only buys breathing room. After a boss or
+-- Elite wave nothing new comes until every enemy is dead, and then the intermission starts
 function SiegeRules:OnPlayerTurn(match)
     self:StartTurnTimer(match)
+
+    -- Ending a turn on a clear board gains nothing: energy stays frozen
+    if match.isFreePlay then
+        for _, side in ipairs(match:GetTeamSides("White")) do
+            side.Energy = side.FrozenEnergy or side.Energy
+        end
+    else
+        self:TickItems(match)
+    end
+
+    self:CheckClear(match)
+
+    -- A King who just respawned is still getting up: his turn ends straight away
+    for _, side in ipairs(match:GetTeamSides("White")) do
+        local king = self:GetKing(side)
+
+        if king.isSkipping then
+            king.isSkipping = false
+            side:Send("SiegeCall", "Getting back up - turn skipped")
+            task.defer(function()
+                if match.isActive and match.Phase == "PlayerTurn" then
+                    match:EndTurn(side)
+                end
+            end)
+        end
+    end
 end
 
--- A new wave arrives once WAVE_TIME has passed, or as soon as the last one is wiped out
-function SiegeRules:OnEnemyTurn(match)
-    if time() >= self.NextWaveAt or match:CountTeam("Black") == 0 then
-        self:SendWave(match)
+--FREE PLAY--
+
+-- With no enemies on the board, Kings act freely until the next wave: nothing costs energy or is once a turn, the
+-- turn timer stops, and each King's energy is held where it was
+function SiegeRules:SetFreePlay(match, isOn)
+    if match.isFreePlay == isOn then return end
+
+    match.isFreePlay = isOn
+
+    for _, side in ipairs(match:GetTeamSides("White")) do
+        if isOn then
+            side.FrozenEnergy = side.Energy
+            side.UsedActions = {}
+            side.HasMoved = false
+            side.MovesMade = 0
+        else
+            side.FrozenEnergy = nil
+        end
     end
+
+    if isOn then
+        match:SendAll("SiegeCall", "Board clear - move freely")
+    elseif match.Phase == "PlayerTurn" then
+        -- A wave arriving mid-turn gives the turn a fresh clock
+        self:StartTurnTimer(match)
+    end
+end
+
+function SiegeRules:CheckClear(match)
+    if match:CountTeam("Black") == 0 then
+        self:SetFreePlay(match, true)
+    end
+end
+
+--INTERMISSION--
+
+-- The wagon tavern and the merchants take their tiles; anyone standing (or lying) there is moved out of the way
+function SiegeRules:PlaceCamp(match)
+    self.Camp = SiegeConfig.GetCampTiles()
+
+    for _, tile in ipairs(self.Camp) do
+        self.Walls[tile[1] * 100 + tile[2]] = true
+    end
+
+    for _, tile in ipairs(self.Camp) do
+        for _, side in ipairs(match:GetTeamSides("White")) do
+            local king = side.King
+
+            if king.Column == tile[1] and king.Row == tile[2] and (king:IsAlive() or self.Downed[side]) then
+                king:SetTile(match:GetNearestFreeTile(tile[1], tile[2]))
+                match:SendKingMoved(side, "KingMoved")
+
+                if self.Downed[side] then
+                    self.Walls[king.Column * 100 + king.Row] = true
+                end
+            end
+        end
+
+        local piece = match:GetPieceAt(tile[1], tile[2])
+
+        if piece then
+            piece.Column, piece.Row = match:GetNearestFreeTile(tile[1], tile[2])
+            match:SendAll("PieceMoved", piece.Id, piece.Column, piece.Row)
+        end
+    end
+
+    match:SendTerrain()
+end
+
+function SiegeRules:ClearCamp(match)
+    if not self.Camp then return end
+
+    for _, tile in ipairs(self.Camp) do
+        self.Walls[tile[1] * 100 + tile[2]] = nil
+    end
+
+    self.Camp = nil
+    match:SendTerrain()
+end
+
+-- The break after a boss or Elite wave: Minsky and Markel's camp sets up, Markel restocks the team for free, and it
+-- waits for everyone's Ready
+function SiegeRules:StartIntermission(match)
+    self.isHolding = false
+    self.isIntermission = true
+    self.Ready = {}
+
+    local sides = match:GetTeamSides("White")
+    local count = self:CountPlayers(match)
+    self.Shop = SiegeShop.new(self.Random, sides)
+    self.Shells += SiegeConfig.Markel.SHELLS + SiegeConfig.Markel.SHELLS_PER_EXTRA_PLAYER * (count - 1)
+    self.Stock.Bandage += SiegeConfig.Markel.BANDAGES_PER_PLAYER * count
+
+    for _, side in ipairs(sides) do
+        if match:HasArtifact("GuardianToken", side) then
+            side.ArtifactLog.GuardianReady = true
+        end
+    end
+
+    match:SendAll("SiegeCall", "Intermission")
+    match:SendTurnState()
+
+    -- Once the killing blow has played out, so nobody is moved halfway through it
+    task.defer(function()
+        if not match.isActive or not self.isIntermission then return end
+
+        match:UseBoard()
+        self:PlaceCamp(match)
+    end)
+end
+
+-- Once more than half the Kings still in the run are Ready (every one, solo), the standing Kings are put back on
+-- their starting tiles and the next wave comes in
+function SiegeRules:SetReady(match, side)
+    if not self.isIntermission then return end
+
+    self.Ready[side] = true
+    self:CheckReady(match)
+end
+
+function SiegeRules:CheckReady(match)
+    if not self.isIntermission then return end
+
+    local ready, total = 0, 0
+
+    for _, other in ipairs(match:GetTeamSides("White")) do
+        if not other.isDisconnected then
+            total += 1
+            if self.Ready[other] then
+                ready += 1
+            end
+        end
+    end
+
+    if total == 0 or ready <= total * SiegeConfig.READY_SHARE then
+        match:SendTurnState()
+        return
+    end
+
+    self.isIntermission = false
+    self.Shop = nil
+    self:ClearCamp(match)
+
+    local sides = match:GetTeamSides("White")
+    local tiles = match.isCoop and SiegeConfig.GetKingTiles(#sides) or {{SiegeConfig.GetKingTile()}}
+
+    -- Off the board first, so no King's old tile keeps another from his start
+    for _, other in ipairs(sides) do
+        if not other.isOut and other.King:IsAlive() then
+            other.King:SetTile(0, 0)
+        end
+    end
+
+    for i, other in ipairs(sides) do
+        if not other.isOut and other.King:IsAlive() then
+            local tile = tiles[i] or tiles[1]
+            local column, row = match:GetNearestFreeTile(tile[1], tile[2])
+            other.King:SetTile(column, row)
+            match:SendKingMoved(other, "KingMoved")
+        end
+    end
+
+    self:SendWave(match)
+    match:SendTurnState()
+end
+
+-- During the intermission a click on a tile walks the King there, with no turns or energy
+function SiegeRules:CampWalk(match, side, column, row)
+    if not self:CanWalk(side) or match:IsOccupied(column, row) then return end
+
+    SiegeWalk.Start(self, match, side, function(checkColumn, checkRow)
+        return checkColumn == column and checkRow == row
+    end)
+end
+
+-- Walks the King up to Minsky or Markel and opens their shop
+function SiegeRules:Visit(match, side, merchant)
+    if not self:CanWalk(side) or not SiegeConfig.MERCHANT_TILES[merchant] then return end
+
+    local column, row = SiegeConfig.GetMerchantTile(merchant)
+
+    SiegeWalk.Start(self, match, side, function(checkColumn, checkRow)
+        return BoardRules.GetDistance(column, row, checkColumn, checkRow) == 1
+    end, function()
+        side:Send("ShopOpened", merchant)
+    end)
+end
+
+-- A step of his own stops the walk he was on
+function SiegeRules:OnKingMoved(_, side)
+    self:GetKing(side).Walk = nil
+end
+
+function SiegeRules:CanWalk(side)
+    return self.isIntermission and self.Camp ~= nil and not side.isOut and side.King:IsAlive() and not self:GetKing(side).isInRoom
+end
+
+-- Buying needs the King standing beside the merchant
+function SiegeRules:Buy(match, side, merchant, name)
+    if not self:CanWalk(side) or not self.Shop or not SiegeConfig.MERCHANT_TILES[merchant] then return end
+
+    local column, row = SiegeConfig.GetMerchantTile(merchant)
+    if BoardRules.GetDistance(side.King.Column, side.King.Row, column, row) > 1 then return end
+
+    local isBought = nil
+
+    if merchant == "Markel" then
+        isBought = self.Shop:BuyFromMarkel(self, side, name)
+    else
+        isBought = self.Shop:BuyFromMinsky(self, match, side, name)
+    end
+
+    if isBought then
+        match:SendTurnState()
+    end
+end
+
+-- Bought barriers go up on any free tile, only while the camp is here. The doors stay clear
+function SiegeRules:PlaceBarrier(match, side, name, column, row)
+    if not self.isIntermission or side.isOut then return end
+
+    local state = self:GetKing(side)
+    if not SiegeConfig.IsBarrier(name) or (state.Barriers[name] or 0) <= 0 then return end
+    if not BoardRules.IsOnBoard(column, row) or match:IsOccupied(column, row) or SiegeConfig.IsDoor(column, row) then return end
+
+    state.Barriers[name] -= 1
+    self:AddBarrier(match, name, column, row)
+    match:SendAll("PieceSummoned")
+    match:SendTurnState()
+end
+
+--CO-OP KINGS--
+
+-- A co-op King who falls lies on his tile: out of the fight, safe from the enemies (who ignore him) and in everyone's
+-- way, until a teammate revives him. Called by the match in place of knocking him out
+function SiegeRules:DownKing(match, side)
+    local king = side.King
+
+    side.isOut = true
+    side.isDowned = true
+    king.Health = 0
+    match.Pieces[king.Id] = nil
+    self.Downed[side] = true
+    self.Walls[king.Column * 100 + king.Row] = true
+
+    match:SendAll("KingDowned", king.Id)
+end
+
+-- A King next to a downed teammate gets him back up for REVIVE_COST energy, on his own turn
+function SiegeRules:Revive(match, side, kingId)
+    if not match:IsSideTurn(side) then return end
+
+    local target = nil
+
+    for downed in pairs(self.Downed) do
+        if downed.King.Id == kingId then
+            target = downed
+        end
+    end
+
+    if not target or target == side then return end
+
+    local king, reviver = target.King, side.King
+    if BoardRules.GetDistance(reviver.Column, reviver.Row, king.Column, king.Row) > SiegeConfig.REVIVE_RANGE then return end
+    if not match:CanAct(side, SiegeConfig.REVIVE_COST, "Revive") then return end
+
+    match:SpendEnergy(side, SiegeConfig.REVIVE_COST, "Revive")
+
+    self.Downed[target] = nil
+    self.Walls[king.Column * 100 + king.Row] = nil
+    target.isOut = false
+    target.isDowned = false
+    -- He's back for the next turn; this one is over for him
+    target.hasEndedTurn = true
+    king.Health = math.ceil(king.MaxHealth * SiegeConfig.REVIVE_HEALTH)
+    match.Pieces[king.Id] = king
+
+    match:SendAll("KingRevived", king.Id, king.Health)
+    target:Send("KingHealed", king.Health)
+    match:SendAll("SiegeCall", string.format("%s is back up!", target.Player and target.Player.DisplayName or "A King"))
+    match:SendTurnState()
+end
+
+-- A co-op player left the run: his body (if he was down) is cleared away, he leaves the supply room, and the Ready
+-- vote and wave sizes go by who's left
+function SiegeRules:OnSideLeft(match, side)
+    if self.Downed[side] then
+        local king = side.King
+        self.Downed[side] = nil
+        self.Walls[king.Column * 100 + king.Row] = nil
+        match:SendAll("PieceDamaged", king.Id, 0)
+    end
+
+    self:LeaveSupply(match, side)
+    self.Ready[side] = nil
+    self:CheckReady(match)
 end
 
 --BASE--
 
--- An enemy reaching the base row crashes into it for its remaining health, and is gone
-function SiegeRules:OnBaseReached(match, piece)
-    self.BaseHealth = math.max(self.BaseHealth - piece.Health, 0)
-    match.Pieces[piece.Id] = nil
+-- Enemies never stand on the doors
+function SiegeRules:IsDoor(column, row)
+    return SiegeConfig.IsDoor(column, row)
+end
 
-    if match.Boss and match.Boss.King == piece then
-        match.Boss = nil
-    end
+-- An enemy strikes a door like a piece: it lunges, the base takes its damage, and it goes back to its tile
+function SiegeRules:AttackBase(match, piece, column, row)
+    if not self:IsDoor(column, row) then return end
 
-    match:SendAll("PieceDamaged", piece.Id, 0)
-    match:SendAll("SiegeCall", string.format("The base took %d damage!", piece.Health))
-    match:SendTurnState()
+    local damage = piece:GetDamage() + BossAbilityService.GetDamageBonus(match.Boss)
+    self.BaseHealth = math.max(self.BaseHealth - damage, 0)
+
+    match:SendAll("BaseAttacked", piece.Id, column, row, self.BaseHealth)
 end
 
 function SiegeRules:CheckResult()
@@ -238,11 +675,12 @@ function SiegeRules:Respawn(match, side)
     if king.Respawns <= 0 then return false end
 
     king.Respawns -= 1
+    king.isSkipping = true
 
     -- Off the board while the free tile is found, so his own body doesn't block his start tile
     side.King:SetTile(0, 0)
-    local column, row = match:GetNearestFreeTile(SiegeConfig.KING_TILE[1], SiegeConfig.KING_TILE[2])
-    side.King.Health = side.King.MaxHealth
+    local column, row = match:GetNearestFreeTile(SiegeConfig.GetKingTile())
+    side.King.Health = math.ceil(side.King.MaxHealth * SiegeConfig.RESPAWN_HEALTH)
     side.King:SetTile(column, row)
 
     match:SendKingMoved(side, "KingMoved")
@@ -267,15 +705,145 @@ end
 --KILLS--
 
 function SiegeRules:OnPieceKilled(match, piece, attacker)
-    if piece.Team ~= "Black" or not attacker then return end
+    -- A Detonate Barrier only goes off when the enemies break it, never when the players do
+    if piece.Type == "DetonateBarrier" then
+        if match.ActiveTeam == "Black" then
+            self:Detonate(match, piece)
+        end
 
-    local king = self:GetKing(attacker)
-    local silver = piece.Type == "King" and SiegeConfig.BOSS_SILVER or (Points[piece.Type] or 1) * SiegeConfig.SILVER_PER_POINT
-    king.Silver += silver
+        return
+    end
+
+    if piece.Team ~= "Black" then return end
+
+    -- Kills by the barriers' spikes and blasts pay no Silver
+    if attacker then
+        local king = self:GetKing(attacker)
+        local silver = piece.Type == "King" and SiegeConfig.BOSS_SILVER or (Points[piece.Type] or 1) * SiegeConfig.SILVER_PER_POINT
+
+        -- Most kills pay too little for 25% to be a whole Silver, so the rest is kept until it is
+        if match:HasArtifact("SilverHorseshoe", attacker) then
+            king.SilverOwed += silver * ArtifactPool.SilverHorseshoe.SILVER
+            silver += math.floor(king.SilverOwed)
+            king.SilverOwed %= 1
+        end
+
+        king.Silver += silver
+    end
 
     if match.Boss and match.Boss.King == piece then
         match.Boss = nil
+        self:AddBossRegion(piece.ClassName)
     end
+
+    self:CheckCleared(match)
+end
+
+-- A beaten boss brings all of his region's pieces into the waves for the rest of the run
+function SiegeRules:AddBossRegion(className)
+    for _, region in pairs(ExpeditionConfig.Regions) do
+        if region.BossClass == className then
+            for _, pieceType in ipairs(region.EnemyPool) do
+                if not table.find(self.Pool, pieceType) then
+                    table.insert(self.Pool, pieceType)
+                end
+            end
+        end
+    end
+end
+
+-- The last enemy going down frees the board; after a boss or Elite wave it also starts the intermission
+function SiegeRules:CheckCleared(match)
+    if match:CountTeam("Black") > 0 then return end
+
+    if self.isHolding then
+        self:StartIntermission(match)
+    end
+
+    self:SetFreePlay(match, true)
+end
+
+--BARRIERS--
+
+-- Detonate Barrier: every enemy in the blast takes its damage; nobody gets Silver for these kills
+function SiegeRules:Detonate(match, barrier)
+    local config = SiegeConfig.Barriers.DetonateBarrier
+    match:SendAll("DynamiteExploded", {{Column = barrier.Column, Row = barrier.Row}}, config.BLAST)
+
+    for column = barrier.Column - config.BLAST, barrier.Column + config.BLAST do
+        for row = barrier.Row - config.BLAST, barrier.Row + config.BLAST do
+            local target = match:GetPieceAt(column, row)
+
+            if target and target.Team == "Black" then
+                match:DamagePiece(target, config.BLAST_DAMAGE)
+                match:SendAll("PieceDamaged", target.Id, target.Health)
+            end
+        end
+    end
+end
+
+-- Spiked Barrier: the enemy that hit it takes the spikes' damage; nobody gets Silver for these kills
+-- Returns true when the attacker dies on them
+function SiegeRules:OnBarrierAttacked(match, barrier, attacker)
+    local thorns = SiegeConfig.Barriers[barrier.Type] and SiegeConfig.Barriers[barrier.Type].THORNS
+    if not thorns or not match.Pieces[attacker.Id] then return false end
+
+    match:DamagePiece(attacker, thorns)
+    match:SendAll("PieceDamaged", attacker.Id, attacker.Health)
+
+    return not attacker:IsAlive()
+end
+
+-- The Ballista stops the players' own shots
+function SiegeRules:BlocksShot(match, column, row)
+    local piece = match:GetPieceAt(column, row)
+    local barrier = piece and piece.Team == "White" and SiegeConfig.Barriers[piece.Type]
+
+    return barrier ~= nil and barrier.BlocksShots == true
+end
+
+-- Every tile the Ballista's bolt crosses, straight up the board
+function SiegeRules:GetBallistaLine(ballista)
+    local config = SiegeConfig.Barriers.BallistaBarrier
+    local tiles = {}
+
+    for step = 1, config.RANGE do
+        local row = ballista.Row + step
+        if not BoardRules.IsOnBoard(ballista.Column, row) then break end
+
+        table.insert(tiles, {ballista.Column, row})
+    end
+
+    return tiles
+end
+
+-- A King next to the Ballista fires it: its own action, not his Shoot. The bolt passes through the players' barriers
+-- and summons and hits every enemy on the way. Its damage pays Silver but builds no ultimate charge
+function SiegeRules:FireBallista(match, side, pieceId)
+    local config = SiegeConfig.Barriers.BallistaBarrier
+    local ballista = match.Pieces[pieceId]
+
+    if not ballista or ballista.Type ~= "BallistaBarrier" or ballista.Team ~= "White" then return end
+    if BoardRules.GetDistance(side.King.Column, side.King.Row, ballista.Column, ballista.Row) > 1 then return end
+    if (ballista.ReadyTurn or 0) > match.Turn then return end
+    if not match:CanAct(side, config.COST, "Ballista") then return end
+
+    match:SpendEnergy(side, config.COST, "Ballista")
+    ballista.ReadyTurn = match.Turn + config.COOLDOWN
+
+    local tiles = self:GetBallistaLine(ballista)
+    match:SendAll("BallistaFired", ballista.Id, tiles)
+
+    for _, tile in ipairs(tiles) do
+        local target = match:GetPieceAt(tile[1], tile[2])
+
+        if target and target.Team == "Black" then
+            match:DamagePiece(target, config.DAMAGE, side, false)
+            match:SendAll("PieceDamaged", target.Id, target.Health)
+        end
+    end
+
+    match:FinishEvent()
 end
 
 --KING--
@@ -292,35 +860,253 @@ function SiegeRules:CanPassThrough(match, king, column, row)
     return middle ~= nil
 end
 
-function SiegeRules:OnKingMoved(match, side)
-    if SiegeConfig.IsDoor(side.King.Column, side.King.Row) then
-        side:Send("SupplyRoom", true)
+-- A King standing on a door goes down into the supply room with its button, on his own turn
+function SiegeRules:EnterSupply(match, side)
+    if not match:IsSideTurn(side) then return end
+    if not SiegeConfig.IsDoor(side.King.Column, side.King.Row) then return end
+
+    -- He walks in through the door; teammates already down there are listed so he sees them
+    local king = self:GetKing(side)
+    local x, y = table.unpack(SupplyRoomFloor.ARRIVE)
+    king.isInRoom, king.RoomSpot, king.Walk = true, {x, y}, nil
+
+    local others = {}
+    for _, other in ipairs(match:GetTeamSides("White")) do
+        local state = self:GetKing(other)
+        if other ~= side and state.isInRoom and other.Player then
+            table.insert(others, {other.Player.UserId, other.ClassName, state.RoomSpot[1], state.RoomSpot[2]})
+        end
+    end
+
+    side:Send("SupplyRoom", true, others)
+    self:SendRoomKing(match, side, "Enter", side.ClassName, x, y)
+end
+
+-- Tells side's teammates what his King is doing in the supply room: "Enter" (class, x, y), "Walk" (x, y) or "Leave"
+function SiegeRules:SendRoomKing(match, side, event, ...)
+    if not side.Player then return end
+
+    for _, other in ipairs(match:GetTeamSides("White")) do
+        if other ~= side then
+            other:Send("RoomKing", event, side.Player.UserId, ...)
+        end
     end
 end
 
--- The gun loads from the King's bag; returns how many shells it gets
-function SiegeRules:TakeShells(side, missing)
+-- Where the King is walking to in the supply room; only for showing teammates, so it's kept on the floor and throttled
+function SiegeRules:RoomWalk(match, side, x, y)
     local king = self:GetKing(side)
-    local shells = math.min(missing, king.Bag)
-    king.Bag -= shells
+    if not king.isInRoom or os.clock() - king.LastRoomWalk < SiegeConfig.ROOM_WALK_COOLDOWN then return end
 
-    return shells
+    local floor = SupplyRoomFloor
+    x = math.clamp(x, floor.LEFT, floor.LEFT + floor.COLUMNS * floor.GRID)
+    y = math.clamp(y, 0, floor.ROWS * floor.GRID)
+    king.LastRoomWalk = os.clock()
+    king.RoomSpot = {x, y}
+    self:SendRoomKing(match, side, "Walk", x, y)
+end
+
+function SiegeRules:LeaveSupply(match, side)
+    local king = self:GetKing(side)
+    if not king.isInRoom then return end
+
+    king.isInRoom = false
+    self:SendRoomKing(match, side, "Leave")
+end
+
+-- The gun loads the picked slugs first, then shells from the King's bag; returns how many it gets. With the Resource
+-- Doll an empty bag loads his health instead, down to 1
+function SiegeRules:TakeShells(side, missing)
+    local state = self:GetKing(side)
+    local king = side.King
+    local slug = state.LoadSlug
+    local loaded = 0
+
+    if slug then
+        loaded = math.min(missing, state.Slugs[slug] or 0)
+        state.Slugs[slug] -= loaded
+
+        for i = 1, loaded do
+            state.Chamber[king.Ammo + i] = slug
+        end
+
+        if state.Slugs[slug] <= 0 then
+            state.LoadSlug = nil
+        end
+    end
+
+    if loaded < missing and state.Bag <= 0 and side.Match:HasArtifact("ResourceDoll", side) then
+        local health = math.clamp(math.floor(king.Health) - 1, 0, missing - loaded)
+
+        if health > 0 then
+            king.Health -= health
+            side.Match:ShowDamage(king)
+        end
+
+        return loaded + health
+    end
+
+    local shells = math.min(missing - loaded, state.Bag)
+    state.Bag -= shells
+
+    return loaded + shells
+end
+
+--SLUGS--
+
+-- Picks the slug Reload loads; picking it again goes back to the bag's shells
+function SiegeRules:LoadSlug(match, side, name)
+    if not SiegeConfig.Slugs[name] then return end
+
+    local state = self:GetKing(side)
+    if (state.Slugs[name] or 0) <= 0 then return end
+
+    state.LoadSlug = state.LoadSlug ~= name and name or nil
+    match:SendTurnState()
+end
+
+-- The special slugs the next shot of this many shells fires, as {name = count}, or nil; the last shell in goes first
+function SiegeRules:GetNextSlugs(side, shells)
+    local state = self:GetKing(side)
+    local slugs = nil
+
+    for i = side.King.Ammo, math.max(side.King.Ammo - shells + 1, 1), -1 do
+        local name = state.Chamber[i]
+
+        if name then
+            slugs = slugs or {}
+            slugs[name] = (slugs[name] or 0) + 1
+        end
+    end
+
+    return slugs
+end
+
+function SiegeRules:SpendSlugs(side, shells)
+    local slugs = self:GetNextSlugs(side, shells)
+    local chamber = self:GetKing(side).Chamber
+
+    for i = side.King.Ammo, math.max(side.King.Ammo - shells + 1, 1), -1 do
+        chamber[i] = nil
+    end
+
+    return slugs
+end
+
+function SiegeRules:GetSlugDamage(slugs)
+    return (slugs.Heavy or 0) * SiegeConfig.Slugs.Heavy.DAMAGE
+end
+
+function SiegeRules:OnSlugHit(piece, slugs)
+    if slugs.Venomous then
+        piece:ApplyBurn(SiegeConfig.Slugs.Venomous.POISON, SiegeConfig.Slugs.Venomous.TURNS)
+    end
+end
+
+-- Explosive Slugs: every piece the shot hit sets off its own blast, which hurts that piece again and the enemies
+-- around it. They're the King's kills, so they pay Silver
+function SiegeRules:OnSlugsFired(match, side, slugs, hits)
+    if not slugs.Explosive or #hits == 0 then return end
+
+    local config = SiegeConfig.Slugs.Explosive
+    local centers = {}
+
+    for _, hit in ipairs(hits) do
+        table.insert(centers, {Column = hit.Column, Row = hit.Row})
+    end
+
+    match:SendAll("DynamiteExploded", centers, config.BLAST)
+
+    for _, center in ipairs(centers) do
+        for column = center.Column - config.BLAST, center.Column + config.BLAST do
+            for row = center.Row - config.BLAST, center.Row + config.BLAST do
+                local target = match:GetPieceAt(column, row)
+
+                if target and target.Team == "Black" then
+                    match:DamagePiece(target, config.BLAST_DAMAGE, side, true)
+                    match:SendAll("PieceDamaged", target.Id, target.Health)
+                end
+            end
+        end
+    end
+end
+
+--ARTIFACTS--
+
+function SiegeRules:CanSummon(side, pieceType)
+    return table.find(SiegeShop.GetSummonable(side.Match, side), pieceType) ~= nil
+end
+
+-- Summons keep off the doors, so a King can always get in
+function SiegeRules:CanSummonAt(_, column, row)
+    return not SiegeConfig.IsDoor(column, row)
+end
+
+function SiegeRules:OnTotemShattered(_, side)
+    side.ArtifactLog.TotemUsed = false
+    SiegeShop.RemoveArtifact(side, "GuardianTotem")
+end
+
+-- What a repair costs this King and how much it restores, with his Hard Hat and Repair Doll
+function SiegeRules:GetRepair(side)
+    local match = side.Match
+    local hat, doll = ArtifactPool.HardHat, ArtifactPool.RepairDoll
+    local hasHat = match:HasArtifact("HardHat", side)
+
+    if match:HasArtifact("RepairDoll", side) then
+        return {Cost = hasHat and doll.HARD_HAT_COST or doll.COST, Materials = doll.MATERIALS, Share = 1}
+    end
+
+    return {
+        Cost = SiegeConfig.REPAIR_COST,
+        Materials = hasHat and hat.MATERIALS or SiegeConfig.REPAIR_MATERIALS,
+        Share = hasHat and hat.SHARE or SiegeConfig.REPAIR_SHARE,
+    }
 end
 
 --ACTIONS--
 
 function SiegeRules:Repair(match, side, pieceId)
-    if not match:CanAct(side, SiegeConfig.REPAIR_COST, "Repair") then return end
+    local repair = self:GetRepair(side)
+    if not match:CanAct(side, repair.Cost, "Repair") then return end
+
+    local state = self:GetKing(side)
+    if state.Materials < repair.Materials then return end
 
     local piece = match.Pieces[pieceId]
     if not piece or piece.Team ~= "White" or not SiegeConfig.IsBarrier(piece.Type) then return end
     if piece.Health >= piece.MaxHealth then return end
     if BoardRules.GetDistance(side.King.Column, side.King.Row, piece.Column, piece.Row) > SiegeConfig.REPAIR_RANGE then return end
 
-    piece.Health = math.min(piece.Health + math.ceil(piece.MaxHealth * SiegeConfig.REPAIR_SHARE), piece.MaxHealth)
-    match:SpendEnergy(side, SiegeConfig.REPAIR_COST, "Repair")
+    piece.Health = math.min(piece.Health + math.ceil(piece.MaxHealth * repair.Share), piece.MaxHealth)
+    state.Materials -= repair.Materials
+    match:SpendEnergy(side, repair.Cost, "Repair")
     match:SendAll("PieceRepaired", piece.Id, piece.Health)
     match:FinishEvent()
+end
+
+-- The Gunsmith in the supply room: kind is "Damage" (+1 shotgun damage) or "Ammo" (room for one more shot, which the
+-- next reload fills). Either one doubles the price of the next
+function SiegeRules:UpgradeShotgun(match, side, kind)
+    if kind ~= "Damage" and kind ~= "Ammo" then return end
+    if not match:IsSideTurn(side) then return end
+    if not SiegeConfig.IsDoor(side.King.Column, side.King.Row) then return end
+
+    local state = self:GetKing(side)
+    local price = SiegeConfig.GetUpgradePrice(state.Upgrades)
+    if state.Silver < price then return end
+
+    state.Silver -= price
+    state.Upgrades += 1
+
+    if kind == "Damage" then
+        side.King.DamageBonus += SiegeConfig.Gunsmith.DAMAGE
+    else
+        -- The Double Barrel fires two shells at once, so it gets two
+        side.King.AmmoBonus += SiegeConfig.Gunsmith.AMMO * ShotgunRules.GetAmmoCost(side.King.Shotgun)
+    end
+
+    match:SendTurnState()
 end
 
 -- kind is "Ammo" (the Ammo Cabinet) or an item name (Doctor Rook hands one over); only from the supply room, during
@@ -337,6 +1123,12 @@ function SiegeRules:Supply(match, side, kind)
 
         state.Bag += shells
         self.Shells -= shells
+    elseif kind == "Materials" then
+        local materials = math.min(SiegeConfig.MATERIALS_CARRIED - state.Materials, self.Materials)
+        if materials <= 0 then return end
+
+        state.Materials += materials
+        self.Materials -= materials
     else
         local item = SiegeConfig.Items[kind]
         if not item or (self.Stock[kind] or 0) <= 0 or state.Inventory[kind] >= item.MAX_CARRIED then return end
@@ -358,56 +1150,135 @@ function SiegeRules:UseItem(match, side, name)
     if not match:CanAct(side, item.Cost, name) then return end
 
     local king = side.King
-    local cap = item.CAP and math.floor(king.MaxHealth * item.CAP) or king.MaxHealth
-    if king.Health >= cap then return end
 
-    local heal = item.HEAL and math.ceil(king.MaxHealth * item.HEAL) or king.MaxHealth
-    king.Health = math.min(king.Health + heal, cap)
+    if item.TURNS then
+        -- Works over the next turns instead of now
+        table.insert(state.Active[name], item.TURNS)
+    else
+        local cap = item.CAP and math.floor(king.MaxHealth * item.CAP) or king.MaxHealth
+        if king.Health >= cap then return end
+
+        local heal = item.HEAL and math.ceil(king.MaxHealth * item.HEAL) or king.MaxHealth
+        king.Health = math.min(king.Health + heal, cap)
+        side:Send("KingHealed", king.Health)
+    end
+
     state.Inventory[name] -= 1
 
     -- Items can be used more than once a turn while they last
     match:SpendEnergy(side, item.Cost, name)
     side.UsedActions[name] = nil
 
-    side:Send("KingHealed", king.Health)
     match:FinishEvent()
+end
+
+-- Vigor Potions and Stim Shots at the start of the Kings' turn; every one he's on counts
+function SiegeRules:TickItems(match)
+    for _, side in ipairs(match:GetStandingSides()) do
+        local king = side.King
+        local active = self:GetKing(side).Active
+        local vigor, stim = SiegeConfig.Items.VigorPotion, SiegeConfig.Items.StimShot
+        local cap = math.floor(king.MaxHealth * vigor.CAP)
+
+        if #active.VigorPotion > 0 and king.Health < cap then
+            king.Health = math.min(king.Health + math.ceil(king.MaxHealth * vigor.REGEN) * #active.VigorPotion, cap)
+            side:Send("KingHealed", king.Health)
+        end
+
+        side:AddEnergy(stim.ENERGY * #active.StimShot)
+
+        for _, turns in pairs(active) do
+            for i = #turns, 1, -1 do
+                turns[i] -= 1
+                if turns[i] <= 0 then
+                    table.remove(turns, i)
+                end
+            end
+        end
+    end
+end
+
+-- A hit on a King on Vigor Potions, to a tenth of a point
+function SiegeRules:ReduceDamage(side, amount)
+    local potions = #self:GetKing(side).Active.VigorPotion
+    if potions == 0 then return amount end
+
+    return math.round(amount * math.max(1 - SiegeConfig.Items.VigorPotion.GUARD * potions, 0) * 10) / 10
 end
 
 --STATE--
 
+function SiegeRules:GetBallistaTurns(match)
+    local turns = {}
+
+    for _, piece in pairs(match.Pieces) do
+        if piece.Type == "BallistaBarrier" then
+            turns[tostring(piece.Id)] = piece.ReadyTurn or 0
+        end
+    end
+
+    return turns
+end
+
 function SiegeRules:GetState(match, side)
     local king = self:GetKing(side)
+    local nextSlugs = self:GetNextSlugs(side, ShotgunRules.GetAmmoCost(side.King.Shotgun))
 
     return {
         Wave = self.Wave,
         BaseHealth = self.BaseHealth,
         BaseMaxHealth = SiegeConfig.BASE_HEALTH,
-        WaveIn = math.max(math.ceil(self.NextWaveAt - time()), 0),
-        TurnLeft = match.Phase == "PlayerTurn" and math.max(math.ceil(self.TurnEndsAt - time()), 0) or nil,
+        -- No countdown while a boss or Elite wave holds the waves back, or during the intermission
+        WaveIn = not (self.isHolding or self.isIntermission) and math.max(math.ceil(self.NextWaveAt - time()), 0) or nil,
+        isHolding = self.isHolding,
+        isIntermission = self.isIntermission,
+        isReady = self.Ready[side] == true,
+        TurnLeft = match.Phase == "PlayerTurn" and not match.isFreePlay and math.max(math.ceil(self.TurnEndsAt - time()), 0) or nil,
         Bag = king.Bag,
+        Materials = king.Materials,
+        TeamMaterials = self.Materials,
+        -- Turn each Ballista is ready again, by piece id
+        Ballistas = self:GetBallistaTurns(match),
         Shells = self.Shells,
         Inventory = king.Inventory,
         Stock = self.Stock,
         Silver = king.Silver,
+        Upgrades = king.Upgrades,
+        UpgradePrice = SiegeConfig.GetUpgradePrice(king.Upgrades),
+        -- What each Gunsmith upgrade has added so far
+        GunDamage = side.King.DamageBonus,
+        MaxAmmo = side.King:GetMaxAmmo(),
+        AmmoUpgrade = SiegeConfig.Gunsmith.AMMO * ShotgunRules.GetAmmoCost(side.King.Shotgun),
+        Barriers = king.Barriers,
+        Slugs = king.Slugs,
+        LoadSlug = king.LoadSlug,
+        -- The special slugs in the next shot and what they add to its damage
+        NextSlugs = nextSlugs,
+        NextSlugDamage = nextSlugs and self:GetSlugDamage(nextSlugs) or 0,
+        Active = king.Active,
+        Repair = self:GetRepair(side),
+        Markel = self.Shop and self.Shop:GetMarkelStock(side) or nil,
+        Minsky = self.Shop and self.Shop:GetMinskyStock(side) or nil,
+        -- Summon and Command stay hidden until the Infantry Badge or Royal Infantry Pendant
+        Summonable = SiegeShop.GetSummonable(match, side),
         Respawns = king.Respawns,
         OnDoor = SiegeConfig.IsDoor(side.King.Column, side.King.Row),
     }
 end
 
--- The base row with the doors down to the supply room, and the base zone
+-- The base zone with the doors down to the supply room, and the intermission's camp
 function SiegeRules:GetTerrain()
     local tiles = {}
 
-    -- The base zone in front of it, where enemies only move 1 tile
-    for row = SiegeConfig.BASE_ROW + 1, SiegeConfig.BASE_ZONE_TOP do
+    -- The base zone, where enemies only move 1 tile, and the doors in it
+    for row = 1, SiegeConfig.BASE_ZONE_TOP do
         for column = 1, BoardConfig.SIZE do
-            table.insert(tiles, {column, row, "BaseZone"})
+            table.insert(tiles, {column, row, SiegeConfig.IsDoor(column, row) and "BaseDoor" or "BaseZone"})
         end
     end
 
-    for column = 1, BoardConfig.SIZE do
-        local row = SiegeConfig.BASE_ROW
-        table.insert(tiles, {column, row, SiegeConfig.IsDoor(column, row) and "BaseDoor" or "Base"})
+    for _, tile in ipairs(self.Camp or {}) do
+        table.insert(tiles, {tile[1], tile[2], "Camp"})
     end
 
     return {Tiles = tiles}

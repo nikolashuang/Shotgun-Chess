@@ -22,6 +22,9 @@ local LUNGE_PAUSE = 0.2
 
 -- Seconds for a killed piece to fall over before it crumbles
 local TOPPLE_TIME = 0.16
+-- Siege co-op: a downed King lies on his side, faded, until he's revived
+local DOWNED_ROTATION = 90
+local DOWNED_TRANSPARENCY = 0.35
 
 -- Health bar sizes in tiles, times in seconds
 local PIXEL = SpriteConfig.CELL_TILES / SpriteConfig.CELL
@@ -370,6 +373,7 @@ function PieceRigClass:SetHealth(health, maxHealth)
         end
     end
     self:DrawTicks()
+    self.Sprite:SetHealthShare(health / self.MaxHealth)
 
     local fill = UDim2.fromScale(math.clamp(health / self.MaxHealth, 0, 1), 1)
     TweenService:Create(self.HealthFill, TweenInfo.new(SpeedController.Scale(BAR_DRAIN_TIME)), {Size = fill}):Play()
@@ -653,8 +657,31 @@ function PieceRigClass:KnockOver(direction)
     end)
 end
 
+-- Siege co-op: a fallen King topples onto his side and fades, bar hidden, until a teammate revives him
+function PieceRigClass:SetDowned(isDowned)
+    if (self.isDowned or false) == isDowned then return end
+    self.isDowned = isDowned
+
+    local image = self.Sprite.Image
+    local info = TweenInfo.new(SpeedController.Scale(TOPPLE_TIME))
+    TweenService:Create(image, info, {
+        Rotation = isDowned and DOWNED_ROTATION or 0,
+        ImageTransparency = isDowned and DOWNED_TRANSPARENCY or 0,
+    }):Play()
+
+    -- He drops his shotgun while down
+    local gunPivot = self.Rig:FindFirstChild("GunPivot")
+    if gunPivot then
+        gunPivot.Visible = not isDowned
+    end
+
+    self.HideToken += 1
+    self:FadeBar(false, BAR_HIDE_TIME)
+    self.Sprite:Play("Idle")
+end
+
 function PieceRigClass:SetHovered(hovered)
-    if self.isStealthed then return end
+    if self.isStealthed or self.isDowned then return end
 
     self.isHovered = hovered
 

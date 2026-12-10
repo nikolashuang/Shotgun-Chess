@@ -1,15 +1,26 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
 local BoardRules = require(ReplicatedStorage.Shared.Board.BoardRules)
+local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
 local SiegeConfig = require(ReplicatedStorage.Shared.Siege.SiegeConfig)
+local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
+local SiegeSpriteConfig = require(ReplicatedStorage.Shared.Sprites.SiegeSpriteConfig)
 local ArmoryArt = require(ReplicatedStorage.Shared.UI.ArmoryArt)
 local BoardController = require(script.Parent.BoardController)
 local PieceController = require(script.Parent.PieceController)
 local SupplyRoomController = require(script.Parent.SupplyRoomController)
-local ScreenPages = require(script.Parent.Parent.UI.ScreenPages)
+local SiegeHudController = require(script.Parent.SiegeHudController)
+local SiegeCampController = require(script.Parent.SiegeCampController)
+local SiegeShopController = require(script.Parent.SiegeShopController)
+local SupplyPanelController = require(script.Parent.SupplyPanelController)
+local ActionPanelController = require(script.Parent.ActionPanelController)
+local SummonPanelController = require(script.Parent.SummonPanelController)
+local TerrainController = require(script.Parent.TerrainController)
 local ArtifactTooltip = require(script.Parent.Parent.UI.ArtifactTooltip)
+local ScreenPages = require(script.Parent.Parent.UI.ScreenPages)
 
 local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BoardRemote")
 
@@ -17,29 +28,38 @@ local REPAIR_COLOR = Color3.fromHex("8EE04A")
 local LOW_TIME_COLOR = Color3.fromHex("C8644F")
 local TEXT_COLOR = Color3.fromHex("E9E3D6")
 local PANEL_COLOR = Color3.fromHex("271F29")
-local PANEL_STROKE = Color3.fromHex("9C574B")
-local BUTTON_COLOR = Color3.fromHex("332A35")
 local TITLE_COLOR = Color3.fromHex("F1D4AC")
 local FONT = Font.new("rbxasset://fonts/families/Fondamento.json")
-local ITEM_LABELS = {Bandage = "Bandage", MedicalKit = "Med Kit"}
+local DOOR_COLOR = Color3.fromHex("D4A85A")
+local BALLISTA_COLOR = Color3.fromHex("FF9A3C")
+local BOLT_FLIGHT_TIME = 0.25
 -- Turn timers turn red with this many seconds left
 local LOW_TIME = 10
+-- The Silver card's middle in the turn bar: above the respawns in solo, level with the timers in co-op
+local SILVER_Y = 0.34
+local COOP_SILVER_Y = 0.56
 
--- Siege's HUD on the game board: the wave and its timers above the board, the base's health on the right, the
--- King's shells, Silver and respawns on the left, and the Repair action below the board. Also starts runs from the
--- Singleplayer screen and wires up the supply room
+-- Siege's HUD on the game board: the wave and its timers above the board, the base's health on the right, and the
+-- King's Silver and respawns on the left (SiegeHudController lays out the actions and the Inventory). Also starts
+-- runs from the Singleplayer screen and wires up the supply room
 local SiegeController = {}
 
 local hud = nil
 local board = nil
 local infoLabel = nil
-local supplyLabel = nil
+local silverCard = nil
+local respawnLabel = nil
 local baseCard = nil
-local repairButton = nil
--- Item name -> its button below the board, and its row on Doctor Rook's panel
-local itemButtons = {}
-local doctorPanel = nil
-local doctorRows = {}
+-- Over the supply room's doors while the King stands on one during his turn
+local doorButton = nil
+-- Ends the intermission once everyone has pressed it
+local readyButton = nil
+-- A Ballista picked for firing, and the marks along its line
+local aimedBallista = nil
+local ballistaMarks = {}
+-- The bought barrier being placed, and the marks on the tiles it can go on
+local placingName = nil
+local placeMarks = {}
 local resultOverlay = nil
 
 -- The last Siege turn state and when it arrived, for counting the timers down between updates
@@ -56,17 +76,20 @@ end
 
 local function SetShown(isShown)
     infoLabel.Visible = isShown
-    supplyLabel.Visible = isShown
+    silverCard.Visible = isShown
+    respawnLabel.Visible = isShown and not state.Coop
     baseCard.Frame.Visible = isShown
-    repairButton.Visible = isShown
+    SiegeHudController.Apply(isShown)
 
-    for _, button in pairs(itemButtons) do
-        button.Visible = isShown
+    if not isShown then
+        doorButton.Visible = false
+        readyButton.Visible = false
+        SiegeCampController.SetShown(false)
+        SupplyPanelController.Close()
+        SiegeShopController.Update(nil)
     end
 
-    if not isShown and doctorPanel then
-        doctorPanel.Visible = false
-    end
+    ArtifactTooltip.Descriptions = isShown and SiegeConfig.Minsky.Descriptions or {}
 end
 
 --REPAIR--
@@ -100,7 +123,7 @@ end
 local function SetRepairing(isOn)
     isRepairing = isOn
     ClearRepairMarks()
-    repairButton.Label.TextColor3 = isOn and REPAIR_COLOR or TEXT_COLOR
+    SiegeHudController.SetRepairing(isOn, REPAIR_COLOR)
 
     if not isOn then return end
 
@@ -132,7 +155,14 @@ local function OnRepairPressed()
         return
     end
 
-    if state.Energy < SiegeConfig.REPAIR_COST or state.UsedActions.Repair then
+    local repair = state.Siege.Repair
+
+    if state.Siege.Materials < repair.Materials then
+        BoardController.ShowCall(repair.Materials == 1 and "No repair materials - visit the plank pile" or string.format("A repair takes %d materials", repair.Materials), LOW_TIME_COLOR)
+        return
+    end
+
+    if not state.FreePlay and (state.Energy < repair.Cost or state.UsedActions.Repair) then
         BoardController.ShowCall(state.UsedActions.Repair and "Already repaired this turn" or "Not Enough Energy", LOW_TIME_COLOR)
         return
     end
@@ -140,9 +170,232 @@ local function OnRepairPressed()
     SetRepairing(true)
 end
 
--- Takes the board click while Repair is on
+--BALLISTA--
+
+local function ClearBallistaMarks()
+    for _, mark in ipairs(ballistaMarks) do
+        mark:Destroy()
+    end
+
+    ballistaMarks = {}
+    aimedBallista = nil
+end
+
+-- The 6 tiles its bolt will cross, straight up the board
+local function GetBallistaLine(piece)
+    local tiles = {}
+
+    for step = 1, SiegeConfig.Barriers.BallistaBarrier.RANGE do
+        local row = piece.Rig.Row + step
+        if not BoardRules.IsOnBoard(piece.Rig.Column, row) then break end
+
+        table.insert(tiles, {piece.Rig.Column, row})
+    end
+
+    return tiles
+end
+
+local function MarkTiles(tiles, color, thickness)
+    local marks = {}
+
+    for _, tile in ipairs(tiles) do
+        local frame = board:FindFirstChild(BoardRules.GetTileName(tile[1], tile[2]))
+
+        if frame then
+            local mark = Instance.new("UIStroke")
+            mark.Name = "BallistaMark"
+            mark.Color = color
+            mark.Thickness = thickness
+            mark.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+            mark.Parent = frame
+            table.insert(marks, mark)
+        end
+    end
+
+    return marks
+end
+
+-- First click on a Ballista next to the King shows its line, a second click anywhere on it fires
+-- Returns true when the click was for a Ballista
+local function OnBallistaClick(column, row)
+    if aimedBallista then
+        local piece = aimedBallista
+        local isOnLine = piece.Rig.Column == column and piece.Rig.Row == row
+
+        for _, tile in ipairs(GetBallistaLine(piece)) do
+            if tile[1] == column and tile[2] == row then
+                isOnLine = true
+            end
+        end
+
+        ClearBallistaMarks()
+
+        if isOnLine then
+            BoardRemote:FireServer("Ballista", piece.Id)
+        end
+
+        return true
+    end
+
+    local piece = PieceController.GetAt(column, row)
+    if not piece or piece.Type ~= "BallistaBarrier" or not state or state.Phase ~= "PlayerTurn" then return false end
+
+    local _, kingColumn, kingRow = BoardController.GetKing()
+    if not kingColumn or BoardRules.GetDistance(kingColumn, kingRow, column, row) > 1 then
+        BoardController.ShowCall("Stand next to the Ballista to fire it", LOW_TIME_COLOR)
+        return true
+    end
+
+    local readyTurn = state.Siege.Ballistas[tostring(piece.Id)] or 0
+    if readyTurn > state.Turn then
+        local turns = readyTurn - state.Turn
+        BoardController.ShowCall(turns == 1 and "Reloading: 1 turn" or string.format("Reloading: %d turns", turns), LOW_TIME_COLOR)
+        return true
+    end
+
+    if not state.FreePlay and state.Energy < SiegeConfig.Barriers.BallistaBarrier.COST then
+        BoardController.ShowCall("Not Enough Energy", LOW_TIME_COLOR)
+        return true
+    end
+
+    aimedBallista = piece
+    ballistaMarks = MarkTiles(GetBallistaLine(piece), BALLISTA_COLOR, 3)
+
+    return true
+end
+
+local function ToBoardPosition(column, row)
+    return UDim2.fromScale((column - 0.5) / BoardConfig.SIZE, 1 - (row - 0.5) / BoardConfig.SIZE)
+end
+
+-- The Ballista kicks and its bolt flies up the board to the end of its line
+local function OnBallistaFired(ballistaId, tiles)
+    local ballista = PieceController.Get(ballistaId)
+    if not ballista then return end
+
+    ballista.Rig.Sprite:Play("Fire")
+
+    local last = tiles[#tiles]
+    if not last then return end
+
+    local rect = SiegeSpriteConfig.Rects.BallistaBolt
+    local bolt = Instance.new("ImageLabel")
+    bolt.Name = "BallistaBolt"
+    bolt.BackgroundTransparency = 1
+    bolt.Image = SiegeSpriteConfig.ASSET_ID
+    bolt.ImageRectOffset = Vector2.new(rect[1], rect[2])
+    bolt.ImageRectSize = Vector2.new(rect[3], rect[4])
+    bolt.ResampleMode = Enum.ResamplerMode.Pixelated
+    bolt.AnchorPoint = Vector2.new(0.5, 0.5)
+    bolt.Size = UDim2.fromScale(SpriteConfig.CELL_TILES / BoardConfig.SIZE, SpriteConfig.CELL_TILES / BoardConfig.SIZE)
+    bolt.Position = ToBoardPosition(ballista.Rig.Column, ballista.Rig.Row)
+    bolt.ZIndex = BoardConfig.SIZE + 2
+    bolt.Interactable = false
+    bolt.Parent = board:FindFirstChild("Pieces") or board
+
+    local flight = TweenService:Create(bolt, TweenInfo.new(BOLT_FLIGHT_TIME, Enum.EasingStyle.Linear), {Position = ToBoardPosition(last[1], last[2])})
+    flight.Completed:Connect(function()
+        bolt:Destroy()
+    end)
+    flight:Play()
+end
+
+-- Co-op: clicking a downed teammate next to the King gets him back up (REVIVE_COST energy, checked on the server)
+local function OnReviveClick(column, row)
+    local piece = PieceController.GetAt(column, row)
+    if not piece or not piece.Rig.isDowned then return false end
+
+    local _, kingColumn, kingRow = BoardController.GetKing()
+    if not kingColumn or BoardRules.GetDistance(kingColumn, kingRow, column, row) > SiegeConfig.REVIVE_RANGE then
+        BoardController.ShowCall("Stand next to him to revive him")
+        return true
+    end
+
+    BoardRemote:FireServer("Revive", piece.Id)
+    return true
+end
+
+--CAMP--
+
+local function ClearPlaceMarks()
+    for _, mark in ipairs(placeMarks) do
+        mark:Destroy()
+    end
+
+    placeMarks = {}
+end
+
+local function CanPlaceAt(column, row)
+    local _, kingColumn, kingRow = BoardController.GetKing()
+    if column == kingColumn and row == kingRow then return false end
+    if SiegeConfig.IsDoor(column, row) or TerrainController.IsWall(column, row) then return false end
+
+    return PieceController.GetAt(column, row) == nil
+end
+
+-- Outlines every tile the picked barrier can go on
+local function DrawPlaceMarks()
+    ClearPlaceMarks()
+    if not placingName then return end
+
+    local tiles = {}
+
+    for column = 1, BoardConfig.SIZE do
+        for row = 1, BoardConfig.SIZE do
+            if CanPlaceAt(column, row) then
+                table.insert(tiles, {column, row})
+            end
+        end
+    end
+
+    placeMarks = MarkTiles(tiles, REPAIR_COLOR, 2)
+end
+
+local function OnPlace(name)
+    placingName = name
+    DrawPlaceMarks()
+
+    if name then
+        SiegeShopController.Close()
+        BoardController.ShowCall("Click a tile to place it")
+    end
+end
+
+-- The intermission's clicks: placing a barrier, visiting a merchant, or walking to a tile (while no action is picked)
+local function OnCampClick(column, row)
+    if not state or not state.Siege.isIntermission then return false end
+
+    if placingName then
+        if CanPlaceAt(column, row) then
+            BoardRemote:FireServer("PlaceBarrier", placingName, column, row)
+        end
+        return true
+    end
+
+    local merchant = SiegeCampController.GetMerchantAt(column, row)
+    if merchant then
+        ActionPanelController.ClearSelection()
+        BoardRemote:FireServer("Visit", merchant)
+        return true
+    end
+
+    if ActionPanelController.SelectedAction then return false end
+
+    if CanPlaceAt(column, row) or SiegeConfig.IsDoor(column, row) then
+        SiegeShopController.Close()
+        BoardRemote:FireServer("CampWalk", column, row)
+    end
+
+    return true
+end
+
+-- Every board click comes here first: Repair, reviving, the Ballista, then the intermission's camp
 local function OnTileClick(column, row)
-    if not isRepairing then return false end
+    if not isRepairing then
+        if OnReviveClick(column, row) then return true end
+        if OnBallistaClick(column, row) then return true end
+        return OnCampClick(column, row)
+    end
 
     for _, piece in ipairs(GetRepairable()) do
         if piece.Rig.Column == column and piece.Rig.Row == row then
@@ -155,118 +408,51 @@ local function OnTileClick(column, row)
     return true
 end
 
---ITEMS--
+--DOORS--
 
-local function NewText(parent, name, text, position, size, color)
-    local label = Instance.new("TextLabel")
-    label.Name = name
-    label.BackgroundTransparency = 1
-    label.Position = position
-    label.Size = size
-    label.FontFace = FONT
-    label.TextScaled = true
-    label.TextColor3 = color or TEXT_COLOR
-    label.Text = text
-    label.Parent = parent
+-- Across the bottom of both door tiles, which move to the middle of a bigger co-op board
+local function PlaceDoorButton()
+    local doors = SiegeConfig.GetDoorTiles()
+    local first = doors[1]
+    local size = BoardConfig.SIZE
 
-    return label
+    doorButton.Position = UDim2.fromScale((first[1] - 1) / size, (size - first[2] + 1) / size)
+    doorButton.Size = UDim2.fromScale(#doors / size, 0.4 / size)
 end
 
-local function NewButton(parent, name, position, size)
-    local button = Instance.new("TextButton")
-    button.Name = name
-    button.Text = ""
-    button.AutoButtonColor = true
-    button.BackgroundColor3 = BUTTON_COLOR
-    button.BorderSizePixel = 0
-    button.Position = position
-    button.Size = size
-    button.Parent = parent
+local function UpdateDoorButton()
+    doorButton.Visible = state ~= nil and state.Phase == "PlayerTurn" and state.Siege.OnDoor and not SupplyRoomController.IsOpen()
+    if doorButton.Visible then
+        PlaceDoorButton()
+    end
+end
+
+-- A gold button across the bottom of both door tiles, under the King's feet
+local function BuildDoorButton()
+    doorButton = Instance.new("TextButton")
+    doorButton.Name = "SupplyDoorButton"
+    doorButton.AnchorPoint = Vector2.new(0, 1)
+    doorButton.BackgroundColor3 = DOOR_COLOR
+    doorButton.BorderSizePixel = 0
+    doorButton.AutoButtonColor = true
+    doorButton.FontFace = FONT
+    doorButton.TextScaled = true
+    doorButton.TextColor3 = PANEL_COLOR
+    doorButton.Text = "Enter"
+    doorButton.ZIndex = 7
+    doorButton.Visible = false
+    doorButton.Parent = board
 
     local stroke = Instance.new("UIStroke")
-    stroke.Color = PANEL_STROKE
+    stroke.Color = TITLE_COLOR
     stroke.Thickness = 2
     stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    stroke.Parent = button
+    stroke.Parent = doorButton
 
-    return button
-end
-
--- Doctor Rook's panel beside him in the supply room: one row per item, clicked to take one into the inventory
-local function BuildDoctorPanel()
-    local art = SupplyRoomController.GetArt()
-
-    doctorPanel = Instance.new("Frame")
-    doctorPanel.Name = "DoctorPanel"
-    doctorPanel.AnchorPoint = Vector2.new(1, 0)
-    doctorPanel.Position = UDim2.fromScale(0.72, 0.26)
-    doctorPanel.Size = UDim2.fromScale(0.36, 0.34)
-    doctorPanel.BackgroundColor3 = PANEL_COLOR
-    doctorPanel.BorderSizePixel = 0
-    doctorPanel.ZIndex = 10
-    doctorPanel.Visible = false
-    -- Clicks on the panel stop here instead of reaching the room's hotspots underneath
-    doctorPanel.Active = true
-    doctorPanel.Parent = art
-
-    local stroke = Instance.new("UIStroke")
-    stroke.Color = PANEL_STROKE
-    stroke.Thickness = 3
-    stroke.Parent = doctorPanel
-
-    NewText(doctorPanel, "Title", "Doctor Rook", UDim2.fromScale(0.05, 0.04), UDim2.fromScale(0.7, 0.2), TITLE_COLOR)
-
-    local close = NewButton(doctorPanel, "CloseButton", UDim2.fromScale(0.85, 0.05), UDim2.fromScale(0.11, 0.18))
-    NewText(close, "Label", "X", UDim2.fromScale(0.15, 0.1), UDim2.fromScale(0.7, 0.8))
-    close.Activated:Connect(function()
-        doctorPanel.Visible = false
+    doorButton.Activated:Connect(function()
+        doorButton.Visible = false
+        BoardRemote:FireServer("EnterSupply")
     end)
-
-    for i, name in ipairs(SiegeConfig.ITEM_ORDER) do
-        local row = NewButton(doctorPanel, name .. "Row", UDim2.fromScale(0.05, 0.3 + (i - 1) * 0.33), UDim2.fromScale(0.9, 0.28))
-        NewText(row, "Label", "", UDim2.fromScale(0.04, 0.15), UDim2.fromScale(0.92, 0.7))
-        row.Activated:Connect(function()
-            BoardRemote:FireServer("Supply", name)
-        end)
-        doctorRows[name] = row
-    end
-
-    for _, child in ipairs(doctorPanel:GetDescendants()) do
-        if child:IsA("GuiObject") then
-            child.ZIndex = 11
-        end
-    end
-end
-
--- Inventory buttons below the board, between the turn count and Repair
-local function BuildItemButtons(turnBar, template)
-    for i, name in ipairs(SiegeConfig.ITEM_ORDER) do
-        local item = SiegeConfig.Items[name]
-        local button = template:Clone()
-        button.Name = name .. "Button"
-        button.Position = UDim2.new(0.2 + (i - 1) * 0.18, 0, template.Position.Y.Scale, template.Position.Y.Offset)
-        button.Size = UDim2.new(0.16, 0, template.Size.Y.Scale, template.Size.Y.Offset)
-        button.Visible = false
-        button.Parent = turnBar
-        itemButtons[name] = button
-
-        button.Activated:Connect(function()
-            if not state or state.Phase ~= "PlayerTurn" then return end
-
-            if state.Siege.Inventory[name] <= 0 then
-                BoardController.ShowCall(string.format("No %ss - visit Doctor Rook", item.DisplayName), LOW_TIME_COLOR)
-                return
-            end
-
-            BoardRemote:FireServer("UseItem", name)
-        end)
-        button.MouseEnter:Connect(function()
-            ArtifactTooltip.ShowText(item.DisplayName, item.Description, button)
-        end)
-        button.MouseLeave:Connect(function()
-            ArtifactTooltip.Hide(button)
-        end)
-    end
 end
 
 --HUD--
@@ -276,7 +462,19 @@ local function UpdateText()
 
     local siege = state.Siege
     local elapsed = time() - receivedAt
-    local parts = {string.format("Wave %d", siege.Wave), string.format("Next wave %s", FormatTime(siege.WaveIn - elapsed))}
+    local parts = {string.format("Wave %d", siege.Wave)}
+
+    if siege.WaveIn then
+        table.insert(parts, string.format("Next wave %s", FormatTime(siege.WaveIn - elapsed)))
+
+        if state.FreePlay then
+            table.insert(parts, "Board clear")
+        end
+    elseif siege.isIntermission then
+        table.insert(parts, "Intermission")
+    elseif siege.isHolding then
+        table.insert(parts, "Clear the wave")
+    end
     local turnLeft = siege.TurnLeft and siege.TurnLeft - elapsed
 
     if turnLeft then
@@ -286,13 +484,44 @@ local function UpdateText()
     infoLabel.Text = table.concat(parts, "   ")
     infoLabel.TextColor3 = turnLeft and turnLeft <= LOW_TIME and LOW_TIME_COLOR or TEXT_COLOR
 
-    supplyLabel.Text = string.format("Bag %d/%d   Shells %d\nSilver %d   Respawns %d", siege.Bag, SiegeConfig.BAG_SIZE, siege.Shells, siege.Silver, siege.Respawns)
+    silverCard.Amount.Text = string.format("%d Silver", siege.Silver)
+    silverCard.Position = UDim2.fromScale(silverCard.Position.X.Scale, state.Coop and COOP_SILVER_Y or SILVER_Y)
+    -- Hidden in co-op, where teammates revive a fallen King instead
+    respawnLabel.Text = string.format("Respawns %d", siege.Respawns)
 
-    SupplyRoomController.SetStatus(string.format("Bag %d/%d   Team shells %d%s", siege.Bag, SiegeConfig.BAG_SIZE,
-        siege.Shells, turnLeft and string.format("   Turn %s", FormatTime(turnLeft)) or "   Enemy turn"))
+    SupplyRoomController.SetStatus({
+        Bag = siege.Bag, BagSize = SiegeConfig.BAG_SIZE,
+        Materials = siege.Materials, MaterialsMax = SiegeConfig.MATERIALS_CARRIED, Pile = siege.TeamMaterials,
+        TeamShells = siege.Shells,
+        TurnLeft = turnLeft and FormatTime(turnLeft) or nil,
+    })
+end
+
+local function SetBaseHealth(health, maxHealth)
+    baseCard.Fill.Size = UDim2.fromScale(math.clamp(health / maxHealth, 0, 1), 1)
+    baseCard.Text.Text = string.format("%d/%d", health, maxHealth)
+end
+
+-- An enemy lunges at a door; the base's card drops as the blow lands
+local function OnBaseAttacked(pieceId, column, row, baseHealth)
+    local piece = PieceController.Get(pieceId)
+    local maxHealth = SiegeConfig.BASE_HEALTH
+
+    if not piece then
+        SetBaseHealth(baseHealth, maxHealth)
+        return
+    end
+
+    piece.Rig:Lunge(column, row, function()
+        SetBaseHealth(baseHealth, maxHealth)
+        piece.Rig.Sprite:Play("Hit")
+    end)
 end
 
 local function OnTurnState(turnState)
+    -- Co-op Kings who fall lie on their tiles until revived
+    PieceController.KeepFallenKings = turnState.Siege ~= nil and turnState.Coop == true
+
     if not turnState.Siege then
         state = nil
         SetShown(false)
@@ -302,21 +531,28 @@ local function OnTurnState(turnState)
     state = turnState
     receivedAt = time()
     SetShown(true)
+    SupplyRoomController.SetClass(turnState.Class)
 
     local siege = turnState.Siege
-    baseCard.Fill.Size = UDim2.fromScale(math.clamp(siege.BaseHealth / siege.BaseMaxHealth, 0, 1), 1)
-    baseCard.Text.Text = string.format("%d/%d", siege.BaseHealth, siege.BaseMaxHealth)
+    SetBaseHealth(siege.BaseHealth, siege.BaseMaxHealth)
+    readyButton.Visible = siege.isIntermission and turnState.Phase ~= "Over"
+    SiegeCampController.SetShown(siege.isIntermission)
+    readyButton.Label.Text = siege.isReady and "Waiting..." or "Ready"
 
-    repairButton.Visible = turnState.Phase ~= "Over"
+    SiegeHudController.Update(turnState)
+    UpdateDoorButton()
 
-    for name, button in pairs(itemButtons) do
-        button.Label.Text = string.format("%s (%d)", ITEM_LABELS[name], siege.Inventory[name])
-        button.Visible = turnState.Phase ~= "Over"
+    SupplyPanelController.Update(siege)
+    SiegeShopController.Update(turnState)
+    SummonPanelController.SetAllowed(siege.Summonable)
+
+    if placingName and (not siege.isIntermission or (siege.Barriers[placingName] or 0) <= 0) then
+        SiegeHudController.StopPlacing()
     end
+    DrawPlaceMarks()
 
-    for name, row in pairs(doctorRows) do
-        local item = SiegeConfig.Items[name]
-        row.Label.Text = string.format("%s   %d in stock   You carry %d/%d", item.DisplayName, siege.Stock[name] or 0, siege.Inventory[name], item.MAX_CARRIED)
+    if aimedBallista and turnState.Phase ~= "PlayerTurn" then
+        ClearBallistaMarks()
     end
 
     if isRepairing and turnState.Phase ~= "PlayerTurn" then
@@ -362,6 +598,12 @@ function SiegeController.Start()
     BoardRemote:FireServer("StartMatch", "Siege")
 end
 
+-- A co-op party's run has started on the server: every member goes to the board
+local function OnCoopStarted()
+    ScreenPages.Show(nil)
+    hud.Enabled = true
+end
+
 local init = false
 function SiegeController.Init()
     if init then return end
@@ -380,12 +622,16 @@ function SiegeController.Init()
     infoLabel.Size = UDim2.fromScale(0.44, clock.Size.Y.Scale)
     infoLabel.TextScaled = true
 
-    -- The companion card's spot on the left, two lines
-    local companion = turnBar:WaitForChild("CompanionHealth")
-    supplyLabel = CloneLabel(clock, "SiegeSupplies", UDim2.fromScale(0, 0.5), UDim2.fromScale(0.26, 0.9))
-    supplyLabel.AnchorPoint = Vector2.new(0, 0.5)
-    supplyLabel.TextXAlignment = Enum.TextXAlignment.Left
-    supplyLabel.Position = UDim2.fromScale(companion.Position.X.Scale, 0.55)
+    -- Expedition's Silver card and the respawns, just left of the board so pieces in the top corner don't cover them
+    local expedition = Players.LocalPlayer.PlayerGui:WaitForChild("ExpeditionScreen")
+    local silver = expedition:WaitForChild("Root"):WaitForChild("MapView"):WaitForChild("RunPanel"):WaitForChild("Silver")
+    silverCard = CloneLabel(silver, "SiegeSilver", UDim2.fromScale(-0.02, SILVER_Y), UDim2.fromScale(0.22, 0.54))
+    silverCard.AnchorPoint = Vector2.new(1, 0.5)
+    silverCard.Parent = turnBar
+
+    respawnLabel = CloneLabel(clock, "SiegeRespawns", UDim2.fromScale(-0.02, 0.86), UDim2.fromScale(0.22, 0.42))
+    respawnLabel.AnchorPoint = Vector2.new(1, 0.5)
+    respawnLabel.TextXAlignment = Enum.TextXAlignment.Right
 
     -- The rival's health card on the right, as the base's
     local baseFrame = turnBar:WaitForChild("RivalHealth"):Clone()
@@ -405,27 +651,43 @@ function SiegeController.Init()
 
     baseCard = {Frame = baseFrame, Text = baseFrame:WaitForChild("HealthText"), Fill = bar:WaitForChild("Fill")}
 
-    -- Between the turn count and End Turn, below the board
-    local endTurn = turnBar:WaitForChild("EndTurnButton")
-    repairButton = endTurn:Clone()
-    repairButton.Name = "RepairButton"
-    repairButton.Position = UDim2.new(0.56, 0, endTurn.Position.Y.Scale, endTurn.Position.Y.Offset)
-    repairButton.Size = UDim2.new(0.16, 0, endTurn.Size.Y.Scale, endTurn.Size.Y.Offset)
-    repairButton.Label.Text = string.format("Repair (%d)", SiegeConfig.REPAIR_COST)
-    repairButton.Visible = false
-    repairButton.Parent = turnBar
-    repairButton.Activated:Connect(OnRepairPressed)
+    SiegeHudController.Init()
+    SiegeCampController.Init()
+    SiegeHudController.OnRepair = OnRepairPressed
 
-    BuildItemButtons(turnBar, repairButton)
-    BuildDoctorPanel()
+    -- Between the turn count and End Turn while the intermission waits for everyone
+    local endTurn = turnBar:WaitForChild("EndTurnButton")
+    readyButton = endTurn:Clone()
+    readyButton.Name = "ReadyButton"
+    readyButton.Position = UDim2.new(0.5, 0, endTurn.Position.Y.Scale, endTurn.Position.Y.Offset)
+    readyButton.Size = UDim2.new(0.2, 0, endTurn.Size.Y.Scale, endTurn.Size.Y.Offset)
+    readyButton.Label.Text = "Ready"
+    readyButton.Visible = false
+    readyButton.Parent = turnBar
+    readyButton.Activated:Connect(function()
+        BoardRemote:FireServer("SiegeReady")
+    end)
+
+    BuildDoorButton()
+    SupplyPanelController.Init()
+    SiegeShopController.Init()
+    SiegeHudController.OnPlace = OnPlace
 
     BoardController.OnTileClick = OnTileClick
 
     SupplyRoomController.OnAmmoCabinet = function()
         BoardRemote:FireServer("Supply", "Ammo")
     end
-    SupplyRoomController.OnDoctorRook = function()
-        doctorPanel.Visible = not doctorPanel.Visible
+    SupplyRoomController.OnPlankPile = function()
+        BoardRemote:FireServer("Supply", "Materials")
+    end
+    -- Back out on the door: teammates stop seeing his King down there, and the button comes back for another trip in
+    SupplyRoomController.OnLeft = function()
+        BoardRemote:FireServer("LeaveSupply")
+        UpdateDoorButton()
+    end
+    SupplyRoomController.OnWalk = function(x, y)
+        BoardRemote:FireServer("RoomWalk", x, y)
     end
 
     BoardRemote.OnClientEvent:Connect(function(action, ...)
@@ -436,12 +698,37 @@ function SiegeController.Init()
             SetRepairing(false)
             SetShown(false)
             SupplyRoomController.Reset()
+        elseif action == "BaseAttacked" then
+            OnBaseAttacked(...)
+        elseif action == "ShopOpened" then
+            SiegeShopController.Open(...)
+        elseif action == "Terrain" and state then
+            -- New terrain puts every summon card back; which ones he has goes by his Badge and Pendant
+            task.defer(function()
+                if state then
+                    SummonPanelController.SetAllowed(state.Siege.Summonable)
+                end
+            end)
         elseif action == "SiegeCall" then
             BoardController.ShowCall((...))
         elseif action == "PieceRepaired" then
             PieceController.Heal(...)
+        elseif action == "BallistaFired" then
+            OnBallistaFired(...)
+        elseif action == "SiegeCoopStarted" then
+            OnCoopStarted()
         elseif action == "SupplyRoom" then
-            SupplyRoomController.Open()
+            local _, others = ...
+            SupplyRoomController.Open(others)
+        elseif action == "RoomKing" then
+            local event, userId, first, second, third = ...
+            if event == "Enter" then
+                SupplyRoomController.ShowTeammate(userId, first, second, third)
+            elseif event == "Walk" then
+                SupplyRoomController.WalkTeammate(userId, first, second)
+            elseif event == "Leave" then
+                SupplyRoomController.RemoveTeammate(userId)
+            end
         elseif action == "SiegeResult" then
             ShowResult(...)
         end

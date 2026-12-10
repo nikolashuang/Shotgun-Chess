@@ -130,7 +130,7 @@ local ExpeditionConfig = {
     },
 
     -- name -> {DisplayName, Description, Price, Cursed, tuning}; prices are placeholders until the Shop is tuned
-    -- Cursed Dolls are only sold at Minsky's Market and never dropped
+    -- Cursed Dolls are only sold at Minsky's Market and never dropped; SiegeOnly ones never show up in Expeditions
     Artifacts = {
         MAX = 5,
         Pool = {
@@ -171,6 +171,20 @@ local ExpeditionConfig = {
             -- Every command costs one energy however far it goes; summons never drop below 1 damage
             PuppeteerDoll = {DisplayName = "Minsky's Puppeteer Doll", Description = "Every Command costs 1 energy. Summons deal 1 less damage.",
                 Price = 50, Cursed = true, DAMAGE = 1},
+
+            InfantryBadge = {DisplayName = "Infantry Badge", Description = "Summon Pawns, Knights and Bishops.", SiegeOnly = true,
+                SUMMONS = {"Pawn", "Knight", "Bishop"}},
+            RoyalInfantryPendant = {DisplayName = "Royal Infantry Pendant", Description = "Summon Rooks and Queens.", SiegeOnly = true,
+                SUMMONS = {"Rook", "Queen"}},
+            HardHat = {DisplayName = "Hard Hat", Description = "Repairs restore 50% for 2 materials.", SiegeOnly = true, SHARE = 0.5, MATERIALS = 2},
+            SluggishDoll = {DisplayName = "Minsky's Sluggish Doll", Description = "+2 shotgun range. Moving costs 2 energy.",
+                Cursed = true, SiegeOnly = true, MOVE_COST = 2, RANGE = 2},
+            ResourceDoll = {DisplayName = "Minsky's Resource Doll", Description = "With an empty bag, reload with your health: 1 health per shell, down to 1.",
+                Cursed = true, SiegeOnly = true},
+            LiegeDoll = {DisplayName = "Minsky's Liege Doll", Description = "Summoning costs half. Your shotgun deals 2 less damage.",
+                Cursed = true, SiegeOnly = true, COST_SHARE = 0.5, DAMAGE = 2},
+            RepairDoll = {DisplayName = "Minsky's Repair Doll", Description = "Repairs restore a barrier fully, for 4 materials and 3 energy (2 with the Hard Hat).",
+                Cursed = true, SiegeOnly = true, MATERIALS = 4, COST = 3, HARD_HAT_COST = 2},
         },
     },
 

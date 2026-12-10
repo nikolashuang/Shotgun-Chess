@@ -4,7 +4,7 @@ local BoardRules = require(ReplicatedStorage.Shared.Board.BoardRules)
 local AIConfig = require(script.Parent.AIConfig)
 
 local DIRECTIVES = {"Defend", "Attack", "Evade", "Position", "Teamwork", "Advance"}
-local PARTS = {"Defend", "Attack", "Evade", "Position", "Teamwork", "Advance", "Risk"}
+local PARTS = {"Defend", "Attack", "Evade", "Position", "Teamwork", "Advance", "Risk", "Base"}
 
 -- Prints the enemy AI's reasoning to the output while balancing
 local AIDebug = {}
@@ -14,8 +14,8 @@ function AIDebug.IsOn()
 end
 
 local function DescribeOption(option)
-    if option.Type == "Attack" then
-        return "Attack " .. BoardRules.GetTileName(option.TargetColumn, option.TargetRow)
+    if option.Type == "Attack" or option.Type == "BaseAttack" then
+        return (option.Type == "BaseAttack" and "Strike base " or "Attack ") .. BoardRules.GetTileName(option.TargetColumn, option.TargetRow)
     elseif option.Type == "Shoot" then
         return "Shoot " .. BoardRules.GetTileName(math.floor(option.AimX) + 1, math.floor(option.AimY) + 1)
     end

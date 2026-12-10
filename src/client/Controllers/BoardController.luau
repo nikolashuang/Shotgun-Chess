@@ -178,6 +178,8 @@ end
 
 local function CanAct(cost, action)
     if not IsMyTurn() then return false end
+    -- Siege with the board clear: everything is free and repeatable
+    if turnState.FreePlay then return true end
     if turnState.UsedActions[action] then return false end
 
     return turnState.Energy >= cost
@@ -261,7 +263,7 @@ end
 -- The King's step costs energy like any action; Assimilate's bonus moves are free
 local function CanMove()
     if not IsMyTurn() then return false end
-    if IsAssimilating() then return true end
+    if IsAssimilating() or turnState.FreePlay then return true end
 
     return not turnState.HasMoved and turnState.Energy >= GetMoveCost()
 end
@@ -490,6 +492,11 @@ local function GetShotDamage(piece, weapon, shotType)
     -- Unyielding (Monarch) adds to the King's own hits too, until he attacks
     damage += turnState.Ability and turnState.Ability.KingDamageBonus or 0
     damage += (turnState.DamageBonus or 0) * (shotType == "Knife" and 1 or weapon.Blasts)
+
+    -- Heavy Slugs loaded for this shot
+    if turnState.Siege and shotType ~= "Knife" then
+        damage += turnState.Siege.NextSlugDamage
+    end
 
     if turnState.Class == "Outlaw" and IsIsolated(piece) then
         damage += OutlawConfig.Opportunist.Damage
@@ -935,6 +942,15 @@ local function BindTile(tile)
 end
 
 local function PlaceKing(column, row)
+    -- Siege: a Light Barrier's gates swing open as the King passes through them
+    if kingColumn and IsPassThrough(column, row) then
+        local gate = PieceController.GetAt(kingColumn + (column - kingColumn) / 2, kingRow + (row - kingRow) / 2)
+
+        if gate then
+            gate.Rig.Sprite:Play("Swing")
+        end
+    end
+
     kingColumn = column
     kingRow = row
     TerrainController.SetKingTile(column, row)
@@ -966,9 +982,17 @@ local function ResetKingEffects()
     SetKingHidden(false)
 end
 
--- The server's turn state is the truth for the King's effects; a dead or knocked out King leaves the board
+-- The server's turn state is the truth for the King's effects; a dead or knocked out King leaves the board (in Siege
+-- co-op he lies downed on his tile until revived)
 local function SyncKing(state)
     if not kingRig then return end
+
+    if state.IsDowned then
+        kingRig:SetDowned(true)
+        return
+    elseif kingRig.isDowned then
+        kingRig:SetDowned(false)
+    end
 
     if state.IsOut or (state.KingHealth or 1) <= 0 then
         kingRig:Die()
@@ -1401,6 +1425,15 @@ function BoardController.Init(actionPanelController)
             BoardEffectsController.ShowEnergy(...)
         elseif action == "KingHealed" then
             OnKingHealed(...)
+        elseif action == "KingDowned" or action == "KingRevived" then
+            -- The player's own King isn't one of PieceController's pieces
+            local id, health = ...
+            local isDowned = action == "KingDowned"
+            if PieceController.Get(id) then
+                PieceController.SetDowned(id, isDowned, health)
+            elseif kingRig then
+                kingRig:SetDowned(isDowned)
+            end
         elseif action == "PieceHealed" then
             -- A rival or boss Reaper healing, once his souls have reached him
             task.delay(BoardEffectsController.GetAbsorbWait(), PieceController.Heal, ...)
@@ -1431,7 +1464,7 @@ function BoardController.Init(actionPanelController)
             end
             -- Loyalty (Monarch) makes the first Queen cheaper until one is summoned
             local queenCost = turnState.Ability and turnState.Ability.QueenCost
-            SummonPanelController.SetCostOverrides(queenCost and {Queen = queenCost} or {})
+            SummonPanelController.SetCostOverrides(turnState.SummonCosts or queenCost and {Queen = queenCost} or {})
             SummonPanelController.SetBonuses(turnState.SummonHealthBonus, turnState.SummonDamageBonus)
 
             if kingRig then

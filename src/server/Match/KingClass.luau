@@ -61,7 +61,8 @@ KingClass.TickStun = PieceClass.TickStun
 -- Returns the health actually lost
 function KingClass:TakeDamage(amount)
     local dealt = math.min(amount, self.Health)
-    self.Health -= dealt
+    -- Siege's Vigor Potion can leave tenths of a point; rounding keeps the sums exact
+    self.Health = math.round((self.Health - dealt) * 10) / 10
 
     return dealt
 end

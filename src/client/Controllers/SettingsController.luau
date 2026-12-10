@@ -80,6 +80,8 @@ local function BindKeybinds(page)
         row.Name = action
         row.Label.Text = KeybindConfig.DisplayNames[action]
         row.LayoutOrder = i
+        -- Every row fits in the list, however many actions there are
+        row.Size = UDim2.new(row.Size.X.Scale, row.Size.X.Offset, math.min(row.Size.Y.Scale, 0.95 / #KeybindConfig.ORDER), row.Size.Y.Offset)
         row.Visible = true
         row.Parent = page.List
 

@@ -440,6 +440,11 @@ local function ScoreOption(context, piece, weights, option)
 
     local isPieceAttack = option.Type == "Attack"
 
+    -- Siege: hitting the base is what the whole army is marching for, worth more than any piece or barrier
+    if option.Type == "BaseAttack" then
+        parts.Base = weights.Attack * AIConfig.BASE_ATTACK_VALUE
+    end
+
     if option.Hits then
         parts.Attack = weights.Attack * GetAttackValue(context, option)
 
@@ -640,8 +645,10 @@ local function LimitToRules(context, piece, options, rules)
     for _, option in ipairs(options) do
         local column = option.TargetColumn or option.Column
         local row = option.TargetRow or option.Row
+        -- Enemies never stand on the doors; they strike them instead
+        local isOntoDoor = option.Type == "Move" and rules:IsDoor(option.Column, option.Row)
 
-        if option.Type == "Stay" or rules:AllowsEnemyMove(piece.Column, piece.Row, column, row) then
+        if not isOntoDoor and (option.Type == "Stay" or rules:AllowsEnemyMove(piece.Column, piece.Row, column, row)) then
             table.insert(allowed, option)
         end
     end
@@ -657,7 +664,9 @@ local function LimitToRules(context, piece, options, rules)
                 local key = GetKey(column, row)
                 local target = context.Targets[key]
 
-                if target and context.Health[target] > 0 then
+                if rules:IsDoor(column, row) then
+                    table.insert(allowed, {Type = "BaseAttack", Column = piece.Column, Row = piece.Row, TargetColumn = column, TargetRow = row})
+                elseif target and context.Health[target] > 0 then
                     local damage = piece:GetDamage()
                     local isCapture = not target.isKing and damage >= context.Health[target]
 
@@ -714,6 +723,23 @@ local function GetOptions(context, piece)
                 TargetRow = attack.Row,
                 Hits = {{Target = target, Damage = damage}},
             })
+        end
+
+        -- Siege: the base's doors are struck like a piece, with the piece's own attack pattern
+        local rules = context.Match.Rules
+        if rules and rules.IsDoor then
+            local function IsDoor(column, row)
+                return rules:IsDoor(column, row)
+            end
+
+            -- A door stops a slider's line like a piece would, so Rooks and Bishops can hit it
+            local function IsBlockedOrDoor(column, row)
+                return IsBlocked(column, row) or IsDoor(column, row)
+            end
+
+            for _, attack in pairs(PieceRules.GetAttacks(piece.Type, piece.Team, piece.Column, piece.Row, IsBlockedOrDoor, IsDoor)) do
+                table.insert(options, {Type = "BaseAttack", Column = piece.Column, Row = piece.Row, TargetColumn = attack.Column, TargetRow = attack.Row})
+            end
         end
 
         if piece.Type == "ArcherBishop" or piece.Type == "SharpshooterKnight" then

@@ -52,6 +52,9 @@ local MOVES = {
     Payload = "Moves every 2 turns",
     HeavyBarrier = "Blocks enemies; shoot through it, walk around it",
     LightBarrier = "Blocks enemies; shoot and walk through it",
+    SpikedBarrier = "Blocks enemies; hitting it costs them 2 health",
+    DetonateBarrier = "Blocks enemies; blows up in a 3x3 when they break it",
+    BallistaBarrier = "Blocks enemies and your shots; fires 6 tiles up the board",
 }
 
 -- Pixels of the idle sprite cropped for the portrait, the same head crop the health cards use

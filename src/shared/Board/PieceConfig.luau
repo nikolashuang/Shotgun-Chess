@@ -38,6 +38,9 @@ local PieceConfig = {
         -- Siege barriers in front of the base
         HeavyBarrier = 25,
         LightBarrier = 10,
+        SpikedBarrier = 15,
+        DetonateBarrier = 15,
+        BallistaBarrier = 20,
     },
 
     -- Damage a summoned piece deals when commanded onto an enemy

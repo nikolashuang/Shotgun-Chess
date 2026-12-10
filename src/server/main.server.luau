@@ -50,6 +50,7 @@ if isDuelPlace then
     DuelPlaceService.Init(StartMatch)
 else
     ExpeditionService.Init(StartMatch)
+    SiegeService.Init(StartMatch)
     DuelService.Init(StartMatch)
     TutorialService.Init(StartMatch)
     DevService.Init()
@@ -179,6 +180,66 @@ BoardRemote.OnServerEvent:Connect(function(player, action, first, second, third)
         if typeof(first) ~= "string" or not match.Rules or not match.Rules.Supply then return end
 
         match.Rules:Supply(match, side, first)
+    elseif action == "Gunsmith" then
+        -- Siege: a shotgun upgrade from the Gunsmith in the supply room
+        if not match.Rules or not match.Rules.UpgradeShotgun then return end
+
+        match.Rules:UpgradeShotgun(match, side, first)
+    elseif action == "CampWalk" then
+        -- Siege's intermission: walk to a tile
+        if not IsTileArgument(first, second) or not match.Rules or not match.Rules.CampWalk then return end
+
+        match.Rules:CampWalk(match, side, first, second)
+    elseif action == "Visit" then
+        -- Siege's intermission: walk up to "Minsky" or "Markel"
+        if typeof(first) ~= "string" or not match.Rules or not match.Rules.Visit then return end
+
+        match.Rules:Visit(match, side, first)
+    elseif action == "Buy" then
+        -- Siege's intermission: merchant, name
+        if typeof(first) ~= "string" or typeof(second) ~= "string" or not match.Rules or not match.Rules.Buy then return end
+
+        match.Rules:Buy(match, side, first, second)
+    elseif action == "PlaceBarrier" then
+        -- Siege's intermission: a bought barrier from the Inventory
+        if typeof(first) ~= "string" or not IsTileArgument(second, third) then return end
+        if not match.Rules or not match.Rules.PlaceBarrier then return end
+
+        match.Rules:PlaceBarrier(match, side, first, second, third)
+    elseif action == "LoadSlug" then
+        -- Siege: the slug the next reloads load
+        if typeof(first) ~= "string" or not match.Rules or not match.Rules.LoadSlug then return end
+
+        match.Rules:LoadSlug(match, side, first)
+    elseif action == "SiegeReady" then
+        -- Siege: ready for the next wave after an intermission
+        if not match.Rules or not match.Rules.SetReady then return end
+
+        match.Rules:SetReady(match, side)
+    elseif action == "Ballista" then
+        -- Siege: fire a Ballista the King stands next to
+        if not IsFiniteNumber(first) or not match.Rules or not match.Rules.FireBallista then return end
+
+        match.Rules:FireBallista(match, side, first)
+    elseif action == "EnterSupply" then
+        -- Siege: the door button over the supply room's doors
+        if not match.Rules or not match.Rules.EnterSupply then return end
+
+        match.Rules:EnterSupply(match, side)
+    elseif action == "RoomWalk" then
+        -- Siege: where the King is walking to in the supply room, for teammates to see
+        if not IsFiniteNumber(first) or not IsFiniteNumber(second) or not match.Rules or not match.Rules.RoomWalk then return end
+
+        match.Rules:RoomWalk(match, side, first, second)
+    elseif action == "Revive" then
+        -- Siege co-op: get a downed teammate next to the King back up
+        if not IsFiniteNumber(first) or not match.Rules or not match.Rules.Revive then return end
+
+        match.Rules:Revive(match, side, first)
+    elseif action == "LeaveSupply" then
+        if not match.Rules or not match.Rules.LeaveSupply then return end
+
+        match.Rules:LeaveSupply(match, side)
     elseif action == "UseItem" then
         -- Siege: a healing item from the King's inventory
         if typeof(first) ~= "string" or not match.Rules or not match.Rules.UseItem then return end

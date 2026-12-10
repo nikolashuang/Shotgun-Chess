@@ -12,6 +12,8 @@ local captureCallback = nil
 local InputController = {}
 
 InputController.OnBindingsChanged = nil
+-- Actions with no button on the action panel (Siege's Inventory, Repair and quick select); returns true if handled
+InputController.OnExtraAction = nil
 
 function InputController.GetKeyLabel(keyCode)
     return KeybindConfig.KeyLabels[keyCode.Name] or keyCode.Name
@@ -153,6 +155,8 @@ function InputController.Init(actionPanelController, turnControllerModule)
 
         if action == "EndTurn" then
             turnController.EndTurn()
+        elseif InputController.OnExtraAction and InputController.OnExtraAction(action) then
+            return
         else
             actionPanel.ToggleAction(action)
         end

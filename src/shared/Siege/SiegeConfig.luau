@@ -1,23 +1,49 @@
 -- Siege: hold the base on the near edge of the board against waves of pieces marching down from the far edge
 -- Numbers marked "assumed" aren't in the design notes yet and are first guesses to tune
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
+local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
+
 local SiegeConfig = {
     -- The run ends when the base or every King falls
     BASE_HEALTH = 200,
     -- The near row is the base; enemies that reach it crash into it for their remaining health (assumed) and are gone
     BASE_ROW = 1,
-    -- Stepping onto one of these base tiles takes the King down into the supply room
+    -- The supply room's doors: a King standing on one can go down into the room
     DOOR_TILES = {{5, 1}, {6, 1}},
     KING_TILE = {5, 2},
 
-    -- Solo Kings come back this many times before the run ends; in co-op the others revive him instead (Phase 3)
+    -- Solo Kings come back this many times before the run ends; in co-op the others revive him instead
     RESPAWNS = 3,
+
+    -- Co-op: the board grows like co-op Expedition's (12x12, 14x14, 16x16). The base, the L walls and the doors stay
+    -- in the middle of the near rows, the outer wall on row OUTER_ROW stretches to both edges with an OUTER_GAP wide
+    -- gap of Light Barriers, and the far rows (the enemies' side) move out to the far edge
+    OUTER_ROW = 5,
+    COOP_OUTER_GAP = 3,
+    -- Co-op Kings start side by side on row 2 between the L walls, in this order (columns on the 10x10 board)
+    COOP_KING_COLUMNS = {5, 6, 4, 7},
+    -- Co-op: a King who falls lies on his tile, out of the fight, until a teammate within REVIVE_RANGE revives him
+    -- for REVIVE_COST energy; he gets up with REVIVE_HEALTH of his health
+    REVIVE_COST = 6,
+    REVIVE_HEALTH = 0.75,
+    REVIVE_RANGE = 1,
+    -- Co-op Ready at the intermission: more than this share of the Kings still in the run
+    READY_SHARE = 0.5,
+
+    -- The intermission's camp on the 10x10 board, solid while it's up: the wagon tavern on D8-F9 (WAGON_TILE is the
+    -- middle of its front) with the merchants standing in front of it
+    WAGON_TILE = {5, 8},
+    WAGON_TILES = {{4, 8}, {5, 8}, {6, 8}, {4, 9}, {5, 9}, {6, 9}},
+    MERCHANT_TILES = {Minsky = {4, 7}, Markel = {6, 7}},
 
     -- Shells the whole team shares, and the most one King carries in his bag on top of what's in the gun
     TEAM_SHELLS = 200,
     BAG_SIZE = 20,
     -- Past the outer barrier row is the base zone: enemies there (or stepping in) move and attack only 1 tile, so
     -- Rooks, Bishops and Queens can't snipe the base from across the board. Jumpers step like a King inside it
-    BASE_ZONE_TOP = 3,
+    BASE_ZONE_TOP = 4,
 
     -- Every King carries his own healing items; Doctor Rook hands them out from the team's stock, one at a time
     -- Stock before Markel's first restock and how many of each a King can carry are assumed
@@ -36,13 +62,39 @@ local SiegeConfig = {
             Cost = 1,
             MAX_CARRIED = 2,
         },
+        VigorPotion = {
+            DisplayName = "Vigor Potion",
+            Description = "Heals 12% at the start of your next 3 turns (not past 65%), and you take 10% less damage until then. Free.",
+            Cost = 0,
+            REGEN = 0.12,
+            CAP = 0.65,
+            GUARD = 0.1,
+            TURNS = 3,
+            MAX_CARRIED = 2,
+        },
+        StimShot = {
+            DisplayName = "Stim Shot",
+            Description = "+2 energy at the start of your next 4 turns. Free.",
+            Cost = 0,
+            ENERGY = 2,
+            TURNS = 4,
+            MAX_CARRIED = 2,
+        },
     },
-    ITEM_ORDER = {"Bandage", "MedicalKit"},
-    START_STOCK = {Bandage = 3, MedicalKit = 1},
+    -- Vigor Potions and Stim Shots work at the start of each of the next TURNS turns, and stack. They wait while the
+    -- board is clear
+    ITEM_ORDER = {"Bandage", "MedicalKit", "VigorPotion", "StimShot"},
+    -- Doctor Rook's stock at the start of a run, for each player
+    START_STOCK_PER_PLAYER = {Bandage = 5, MedicalKit = 1},
 
     -- Seconds: each turn (the supply room too) and the time between waves
     TURN_TIME = 30,
     WAVE_TIME = 60,
+    -- Every WAVE_TIME_EVERY waves the team gets through, the time between waves drops by WAVE_TIME_STEP, down to
+    -- MIN_WAVE_TIME (60, 50, 40, 30)
+    WAVE_TIME_EVERY = 20,
+    WAVE_TIME_STEP = 10,
+    MIN_WAVE_TIME = 30,
 
     -- Wave point budgets: the first wave has FIRST_POINTS and each wave after adds POINTS_PER_WAVE
     FIRST_POINTS = 5,
@@ -53,16 +105,26 @@ local SiegeConfig = {
     FIRST_BOSS = 10,
     BOSS_EVERY = 20,
     TWO_QUEENS_FROM = 40,
-    -- Boss Kings fight with a class's abilities like Expedition bosses; health grows with each boss (assumed)
-    BOSS_CLASSES = {"Monarch", "Reaper", "Hunter", "Gunslinger", "Outlaw"},
-    BOSS_HEALTH = 30,
-    BOSS_HEALTH_PER_BOSS = 15,
-    -- Each 10 waves bring a new enemy into the pool, from the wave listed
+    -- Boss Kings fight with their Expedition region's class: the first three follow the Acts (either region's boss),
+    -- then each is a random one of the five
+    BOSS_ORDER = {{"Monarch", "Hunter"}, {"Outlaw", "Gunslinger"}, {"Reaper"}},
+    BOSS_CLASSES = {"Monarch", "Hunter", "Outlaw", "Gunslinger", "Reaper"},
+    -- The first boss has BOSS_HEALTH; each later one has BOSS_GROWTH more than the last, adding at most
+    -- BOSS_GROWTH_CAP, rounded up (15, 19, 24, 30...)
+    BOSS_HEALTH = 15,
+    BOSS_GROWTH = 0.25,
+    BOSS_GROWTH_CAP = 15,
+    -- The enemies every wave starts from; beating a boss adds all of his region's pieces for the rest of the run
     POOL = {"Pawn", "Knight", "Bishop", "Rook"},
-    Unlocks = {
-        {Wave = 11, Type = "Regent"},
-        {Wave = 21, Type = "Necromancer"},
-    },
+    -- From wave SCALE_FROM, every SCALE_EVERY waves (11, 21, 31...) enemies get SCALE_HEALTH more health (each step
+    -- adding at most SCALE_HEALTH_CAP) and SCALE_DAMAGE more damage. Bosses only follow their own health
+    SCALE_FROM = 11,
+    SCALE_EVERY = 10,
+    SCALE_HEALTH = 0.25,
+    SCALE_HEALTH_CAP = 15,
+    SCALE_DAMAGE = 2,
+    -- A respawned King comes back with this share of his health and skips his next turn
+    RESPAWN_HEALTH = 0.75,
     AI_RATING = 1000,
     -- The army marches on the base far harder than Expedition armies chase the King
     AI_WEIGHTS = {Advance = 4},
@@ -78,23 +140,107 @@ local SiegeConfig = {
         -- Players shoot through every barrier but the Ballista; enemies can't move through any of them
         HeavyBarrier = {DisplayName = "Heavy Barrier", Description = "Blocks enemies. You can shoot through it but not walk through it."},
         LightBarrier = {DisplayName = "Light Barrier", Description = "Blocks enemies. You can shoot and walk through it.", Passable = true},
+        -- An enemy takes THORNS damage every time it attacks it
+        SpikedBarrier = {DisplayName = "Spiked Barrier", Description = "Blocks enemies. Enemies take 2 damage every time they hit it.", THORNS = 2},
+        -- Destroyed by an enemy, it blows up for BLAST_DAMAGE on every enemy within BLAST tiles
+        DetonateBarrier = {DisplayName = "Detonate Barrier", Description = "Blocks enemies. When an enemy destroys it, it explodes for 5 damage in a 3x3.", BLAST = 1, BLAST_DAMAGE = 5},
+        -- A King next to it fires a bolt RANGE tiles straight up the board, DAMAGE to every enemy on the way, then it
+        -- reloads for COOLDOWN of his turns. Players can't shoot through it
+        BallistaBarrier = {DisplayName = "Ballista", Description = "Blocks enemies and your shots. Stand next to it and click it to fire 6 tiles up the board for 8 damage to every enemy in line. 1 energy, then 3 turns to reload.",
+            BlocksShots = true, RANGE = 6, DAMAGE = 8, COST = 1, COOLDOWN = 3},
     },
-    -- Repairing a barrier next to the King costs REPAIR_COST energy and restores REPAIR_SHARE of its health, once a turn
+    -- The Gunsmith in the supply room: each upgrade is +DAMAGE shotgun damage or room for AMMO more shots for that King.
+    -- Both share one price, which doubles with every upgrade (50, 100, 200, 400...) with no cap
+    Gunsmith = {PRICE = 50, DAMAGE = 1, AMMO = 1},
+
+    -- Special shells sold by Markel, carried in the Inventory apart from the bag. A picked slug is what Reload loads
+    Slugs = {
+        -- Poison is a burn: a new hit restarts it
+        Venomous = {DisplayName = "Venomous Slugs", Description = "Poisons what it hits: 1 damage a turn for 3 turns. A new hit restarts it.", POISON = 1, TURNS = 3},
+        Explosive = {DisplayName = "Explosive Slugs", Description = "Every piece hit sets off a 2 damage blast in a 3x3, enemies only.", BLAST = 1, BLAST_DAMAGE = 2},
+        Heavy = {DisplayName = "Heavy Slugs", Description = "+2 damage.", DAMAGE = 2},
+    },
+    SLUG_ORDER = {"Venomous", "Explosive", "Heavy"},
+
+    -- Markel restocks the team for free at every intermission, then sells hardware for Silver. Chance is how likely he
+    -- is to have something that visit; barriers are limited for the whole team, medical items (which go to Doctor
+    -- Rook) come MEDICAL_MIN to MEDICAL_MAX of each, the Vial is one per player and slugs one bundle per player
+    Markel = {
+        SHELLS = 75,
+        SHELLS_PER_EXTRA_PLAYER = 50,
+        BANDAGES_PER_PLAYER = 1,
+        BARRIER_ORDER = {"HeavyBarrier", "LightBarrier", "SpikedBarrier", "DetonateBarrier", "BallistaBarrier"},
+        Barriers = {
+            HeavyBarrier = {Price = 75, Limit = 5, Chance = 1},
+            LightBarrier = {Price = 50, Limit = 5, Chance = 1},
+            SpikedBarrier = {Price = 150, Limit = 3, Chance = 0.4},
+            DetonateBarrier = {Price = 150, Limit = 3, Chance = 0.4},
+            BallistaBarrier = {Price = 200, Limit = 1, Chance = 0.1},
+        },
+        Medical = {
+            Bandage = {Price = 5, Chance = 1},
+            MedicalKit = {Price = 20, Chance = 1},
+            VigorPotion = {Price = 15, Chance = 0.4},
+            StimShot = {Price = 25, Chance = 0.4},
+        },
+        MEDICAL_MIN = 2,
+        MEDICAL_MAX = 5,
+        Vial = {Price = 75, Chance = 0.15},
+        Slugs = {Price = 40, Chance = 0.1, COUNT = 20},
+    },
+
+    -- Minsky offers each player his own STOCK artifacts, and sometimes one hand sewn doll. What they do is in
+    -- ExpeditionConfig.Artifacts.Pool; a King holds at most its MAX, dolls included
+    Minsky = {
+        STOCK = 3,
+        DOLL_CHANCE = 0.25,
+        Artifacts = {
+            StealthCloth = 90, WingedBoots = 105, GuardianTotem = 120, GuardianToken = 120, HandcraftedScope = 90,
+            SilverHorseshoe = 75, PristinePocketWatch = 90, InfantryBadge = 100, RoyalInfantryPendant = 150, HardHat = 90,
+        },
+        Dolls = {DoubleEdgedDoll = 75, SluggishDoll = 75, ResourceDoll = 75, LiegeDoll = 90, RepairDoll = 90},
+        -- Where Siege's version differs from Expedition's
+        GUARDIAN_SHIELD = 10,
+        Descriptions = {
+            GuardianToken = "When a hit would kill you, gain a 10 health shield first. Recharges every intermission.",
+        },
+    },
+    -- Seconds per tile as a King walks through the camp by himself during the intermission
+    CAMP_STEP_TIME = 0.16,
+
+    -- Seconds between a King's walks in the supply room that teammates are told about
+    ROOM_WALK_COOLDOWN = 0.1,
+
+    -- Repairing a barrier next to the King costs REPAIR_COST energy and REPAIR_MATERIALS repair materials, and restores
+    -- REPAIR_SHARE of its health, once a turn
     REPAIR_COST = 1,
+    REPAIR_MATERIALS = 1,
     REPAIR_SHARE = 0.25,
     REPAIR_RANGE = 1,
 
-    -- Two layers in front of the base, all Heavy but 4 Light Barriers: the outer row has gaps, and the inner row's
-    -- Light Barriers sit right behind them so the King can walk out through a gap
+    -- Repair materials: a team pool, and each King carries his own (starting with none), filled at the plank pile
+    TEAM_MATERIALS = 30,
+    MATERIALS_CARRIED = 8,
+
+    -- Two layers, Heavy with Light Barriers filling their gaps: a straight outer wall across row 5, and the last line,
+    -- an L-shaped wall on each side of the doors with its own gap on row 3
     Layout = {
-        {Type = "HeavyBarrier", Row = 4, Columns = {1, 2, 4, 7, 9, 10}},
-        {Type = "HeavyBarrier", Row = 3, Columns = {1, 2, 4, 7, 9, 10}},
-        {Type = "LightBarrier", Row = 3, Columns = {3, 5, 6, 8}},
+        {Type = "HeavyBarrier", Row = 5, Columns = {1, 2, 3, 4, 7, 8, 9, 10}},
+        {Type = "LightBarrier", Row = 5, Columns = {5, 6}},
+        {Type = "HeavyBarrier", Row = 3, Columns = {3, 4, 7, 8}},
+        {Type = "HeavyBarrier", Row = 2, Columns = {3, 8}},
+        {Type = "HeavyBarrier", Row = 1, Columns = {3, 8}},
+        {Type = "LightBarrier", Row = 3, Columns = {5, 6}},
     },
 }
 
 function SiegeConfig.IsBarrier(pieceType)
     return SiegeConfig.Barriers[pieceType] ~= nil
+end
+
+-- The name and description of anything the Inventory or Markel lists: items, barriers and slugs
+function SiegeConfig.GetGoods(name)
+    return SiegeConfig.Items[name] or SiegeConfig.Barriers[name] or SiegeConfig.Slugs[name]
 end
 
 function SiegeConfig.IsPassable(pieceType)
@@ -106,12 +252,102 @@ function SiegeConfig.IsInBaseZone(row)
     return row <= SiegeConfig.BASE_ZONE_TOP
 end
 
-function SiegeConfig.IsDoor(column, row)
+-- The doors on the board in play (they stay in the middle of a bigger co-op board)
+function SiegeConfig.GetDoorTiles()
+    local tiles = {}
+
     for _, tile in ipairs(SiegeConfig.DOOR_TILES) do
+        table.insert(tiles, {BoardConfig.Shift(tile[1], tile[2])})
+    end
+
+    return tiles
+end
+
+function SiegeConfig.IsDoor(column, row)
+    for _, tile in ipairs(SiegeConfig.GetDoorTiles()) do
         if tile[1] == column and tile[2] == row then return true end
     end
 
     return false
+end
+
+-- Where a solo King starts and gets back up, on the board in play
+function SiegeConfig.GetKingTile()
+    return BoardConfig.Shift(SiegeConfig.KING_TILE[1], SiegeConfig.KING_TILE[2])
+end
+
+function SiegeConfig.GetWagonTile()
+    return BoardConfig.Shift(SiegeConfig.WAGON_TILE[1], SiegeConfig.WAGON_TILE[2])
+end
+
+function SiegeConfig.GetMerchantTile(name)
+    local tile = SiegeConfig.MERCHANT_TILES[name]
+
+    return BoardConfig.Shift(tile[1], tile[2])
+end
+
+-- Every tile the camp takes up, on the board in play
+function SiegeConfig.GetCampTiles()
+    local tiles = {}
+
+    for _, tile in ipairs(SiegeConfig.WAGON_TILES) do
+        table.insert(tiles, {BoardConfig.Shift(tile[1], tile[2])})
+    end
+
+    for name in pairs(SiegeConfig.MERCHANT_TILES) do
+        table.insert(tiles, {SiegeConfig.GetMerchantTile(name)})
+    end
+
+    return tiles
+end
+
+-- Where each of count co-op Kings starts: side by side on the solo King's row between the L walls
+function SiegeConfig.GetKingTiles(count)
+    local tiles = {}
+
+    for i = 1, count do
+        local column = SiegeConfig.COOP_KING_COLUMNS[(i - 1) % #SiegeConfig.COOP_KING_COLUMNS + 1]
+        table.insert(tiles, {BoardConfig.Shift(column, SiegeConfig.KING_TILE[2])})
+    end
+
+    return tiles
+end
+
+-- The walls for the board in play: Layout as it is on the 10x10 board; on a bigger board shifted to the middle,
+-- with the outer wall stretched to both edges around a COOP_OUTER_GAP wide gap
+function SiegeConfig.GetLayout()
+    local size = BoardConfig.SIZE
+    if size == BoardConfig.DEFAULT_SIZE then return SiegeConfig.Layout end
+
+    local layout = {}
+
+    for _, layer in ipairs(SiegeConfig.Layout) do
+        if layer.Row ~= SiegeConfig.OUTER_ROW then
+            local columns = {}
+            local row = layer.Row
+
+            for _, column in ipairs(layer.Columns) do
+                local shifted
+                shifted, row = BoardConfig.Shift(column, layer.Row)
+                table.insert(columns, shifted)
+            end
+
+            table.insert(layout, {Type = layer.Type, Row = row, Columns = columns})
+        end
+    end
+
+    local gap = SiegeConfig.COOP_OUTER_GAP
+    local first = size // 2 - (gap - 1) // 2
+    local heavy, light = {}, {}
+
+    for column = 1, size do
+        table.insert((column >= first and column < first + gap) and light or heavy, column)
+    end
+
+    table.insert(layout, {Type = "HeavyBarrier", Row = SiegeConfig.OUTER_ROW, Columns = heavy})
+    table.insert(layout, {Type = "LightBarrier", Row = SiegeConfig.OUTER_ROW, Columns = light})
+
+    return layout
 end
 
 -- A King walks through a passable barrier: two tiles in a straight or diagonal line, the barrier in the middle
@@ -135,20 +371,42 @@ function SiegeConfig.IsEliteWave(wave)
     return wave % SiegeConfig.BIG_EVERY == 0 and not SiegeConfig.IsBossWave(wave)
 end
 
-function SiegeConfig.GetWavePoints(wave)
-    return SiegeConfig.FIRST_POINTS + SiegeConfig.POINTS_PER_WAVE * (wave - 1)
+-- players is how many are still in the run (1 solo); co-op waves grow like co-op Expedition's budgets, rounded half up
+function SiegeConfig.GetWavePoints(wave, players)
+    local points = SiegeConfig.FIRST_POINTS + SiegeConfig.POINTS_PER_WAVE * (wave - 1)
+    local multipliers = ExpeditionConfig.Coop.BUDGET_MULTIPLIER
+    local multiplier = multipliers[math.clamp(players or 1, 1, #multipliers)]
+
+    return math.floor(points * multiplier + 0.5)
 end
 
-function SiegeConfig.GetPool(wave)
-    local pool = table.clone(SiegeConfig.POOL)
+-- Silver for a King's next Gunsmith upgrade, after the ones he already has
+function SiegeConfig.GetUpgradePrice(upgrades)
+    return SiegeConfig.Gunsmith.PRICE * 2 ^ upgrades
+end
 
-    for _, unlock in ipairs(SiegeConfig.Unlocks) do
-        if wave >= unlock.Wave then
-            table.insert(pool, unlock.Type)
-        end
+-- Seconds until the next wave once this wave is on the board
+function SiegeConfig.GetWaveTime(wave)
+    local completed = wave - 1
+    local steps = completed // SiegeConfig.WAVE_TIME_EVERY
+
+    return math.max(SiegeConfig.WAVE_TIME - steps * SiegeConfig.WAVE_TIME_STEP, SiegeConfig.MIN_WAVE_TIME)
+end
+
+-- How many scaling steps the wave has had (0 before SCALE_FROM)
+function SiegeConfig.GetScaleSteps(wave)
+    if wave < SiegeConfig.SCALE_FROM then return 0 end
+
+    return (wave - SiegeConfig.SCALE_FROM) // SiegeConfig.SCALE_EVERY + 1
+end
+
+-- Health after a number of growth steps, each adding share of the current health, at most cap, rounded up
+function SiegeConfig.Grow(health, steps, share, cap)
+    for _ = 1, steps do
+        health += math.min(math.ceil(health * share), cap)
     end
 
-    return pool
+    return health
 end
 
 return SiegeConfig

@@ -16,8 +16,7 @@ local TILE_LOOKS = {
     Track = {Color = Color3.fromHex("9C574B"), Transparency = 0.65},
     Gold = {Color = Color3.fromHex("D4A85A"), Chest = true},
     Artifact = {Color = Color3.fromHex("8E6FD1"), Chest = true},
-    -- Siege: the base row enemies march on, and its doors down to the supply room
-    Base = {Color = Color3.fromHex("332A35"), Transparency = 0.45},
+    -- Siege: the doors down to the supply room
     BaseDoor = {Color = Color3.fromHex("D4A85A"), Transparency = 0.35, Stroke = Color3.fromHex("F1D4AC")},
     -- Where enemies only move 1 tile
     BaseZone = {Color = Color3.fromHex("9C574B"), Transparency = 0.8},
@@ -256,13 +255,16 @@ function TerrainController.SetKingTile(column, row)
 end
 
 function TerrainController.IsWall(column, row)
-    return tileKinds[GetKey(column, row)] == "Wall"
+    local kind = tileKinds[GetKey(column, row)]
+
+    -- The Siege camp's tiles draw nothing of their own, but nobody walks through the wagon or the merchants
+    return kind == "Wall" or kind == "Camp"
 end
 
 -- Cliffs and walls keep the King out; in the Haunted Mansion he can't squeeze diagonally between two walls
 function TerrainController.CanKingEnter(fromColumn, fromRow, column, row)
     local kind = tileKinds[GetKey(column, row)]
-    if kind == "Cliff" or kind == "Wall" then return false end
+    if kind == "Cliff" or TerrainController.IsWall(column, row) then return false end
 
     if terrain.NoCornerCutting and column ~= fromColumn and row ~= fromRow then
         if TerrainController.IsWall(column, fromRow) and TerrainController.IsWall(fromColumn, row) then return false end
@@ -273,7 +275,11 @@ end
 
 -- Deadman Walking keeps summons on the path, off the cliff
 function TerrainController.CanSummonAt(column, row)
-    return not (terrain.SummonOnPath and tileKinds[GetKey(column, row)] == "Cliff")
+    local kind = tileKinds[GetKey(column, row)]
+    -- Siege's doors stay clear
+    if kind == "BaseDoor" then return false end
+
+    return not (terrain.SummonOnPath and kind == "Cliff")
 end
 
 -- Piece types this fight allows summoning, or nil for all
