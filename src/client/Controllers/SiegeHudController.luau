@@ -69,7 +69,7 @@ local actionPanel = nil
 local rightPanel = nil
 local abilityPanel = nil
 local ammoBar = nil
-local buttons = {}
+local buttonsByAction: {[string]: any} = {}
 local saved = {}
 local isApplied = false
 
@@ -110,23 +110,23 @@ local function NewText(parent, name, text, position, size, color, alignment)
 end
 
 local function NewButton(parent, name, position, size)
-    local button = Instance.new("TextButton")
-    button.Name = name
-    button.Text = ""
-    button.AutoButtonColor = true
-    button.BackgroundColor3 = BUTTON_COLOR
-    button.BorderSizePixel = 0
-    button.Position = position
-    button.Size = size
-    button.Parent = parent
+    local newButton = Instance.new("TextButton")
+    newButton.Name = name
+    newButton.Text = ""
+    newButton.AutoButtonColor = true
+    newButton.BackgroundColor3 = BUTTON_COLOR
+    newButton.BorderSizePixel = 0
+    newButton.Position = position
+    newButton.Size = size
+    newButton.Parent = parent
 
     local stroke = Instance.new("UIStroke")
     stroke.Color = PANEL_STROKE
     stroke.Thickness = 2
     stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    stroke.Parent = button
+    stroke.Parent = newButton
 
-    return button
+    return newButton
 end
 
 local function GetItem(name)
@@ -188,43 +188,43 @@ local function GetKeyText(action)
     return keyCode and InputController.GetKeyLabel(keyCode) or nil
 end
 
-local function SetBadge(button, action)
+local function SetBadge(badgeButton, action)
     local text = GetKeyText(action)
-    button.KeybindBadge.Visible = text ~= nil
-    button.KeybindBadge.Text = text or ""
+    badgeButton.KeybindBadge.Visible = text ~= nil
+    badgeButton.KeybindBadge.Text = text or ""
 end
 
 --GRID--
 
 -- A grid button's badge, name and cost, sized for half the panel's width
-local function FitInside(button)
-    button.KeybindBadge.Position = BADGE_POSITION
-    button.KeybindBadge.Size = BADGE_SIZE
-    button.Label.Position = NAME_POSITION
-    button.Label.Size = NAME_SIZE
-    button.CostLabel.Position = COST_POSITION
-    button.CostLabel.Size = COST_SIZE
+local function FitInside(gridButton)
+    gridButton.KeybindBadge.Position = BADGE_POSITION
+    gridButton.KeybindBadge.Size = BADGE_SIZE
+    gridButton.Label.Position = NAME_POSITION
+    gridButton.Label.Size = NAME_SIZE
+    gridButton.CostLabel.Position = COST_POSITION
+    gridButton.CostLabel.Size = COST_SIZE
 end
 
 -- A copy of the Move button, so Siege's actions look like the rest. It has no Action attribute, so the action
 -- panel's own handling leaves it alone
 local function CloneAction(name, label, cost)
-    local button = buttons.Move:Clone()
-    button.Name = name .. "Button"
-    button:SetAttribute("Action", nil)
-    button.Label.Text = label
-    button.CostLabel.Text = cost
-    button.Label.TextTransparency = 0
-    button.Visible = false
-    button.Parent = actionPanel
-    FitInside(button)
+    local actionButton = buttonsByAction.Move:Clone()
+    actionButton.Name = name .. "Button"
+    actionButton:SetAttribute("Action", nil)
+    actionButton.Label.Text = label
+    actionButton.CostLabel.Text = cost
+    actionButton.Label.TextTransparency = 0
+    actionButton.Visible = false
+    actionButton.Parent = actionPanel
+    FitInside(actionButton)
 
-    local stroke = button:FindFirstChildOfClass("UIStroke")
+    local stroke = actionButton:FindFirstChildOfClass("UIStroke")
     if stroke then
         stroke.Color = PANEL_STROKE
     end
 
-    return button
+    return actionButton
 end
 
 local function CanSummon()
@@ -235,14 +235,14 @@ local function LayOutGrid()
     local shown = {}
 
     for _, action in ipairs(GRID_ORDER) do
-        local button = buttons[action]
+        local layoutButton = buttonsByAction[action]
 
-        if button then
+        if layoutButton then
             local isShown = not SUMMON_ACTIONS[action] or CanSummon()
-            button.Visible = isShown
+            layoutButton.Visible = isShown
 
             if isShown then
-                table.insert(shown, button)
+                table.insert(shown, layoutButton)
             end
         end
     end
@@ -250,11 +250,11 @@ local function LayOutGrid()
     local rows = math.ceil(#shown / 2)
     local step = ROW_HEIGHT + ROW_GAP
 
-    for i, button in ipairs(shown) do
+    for i, shownButton in ipairs(shown) do
         local column = (i - 1) % 2
         local row = (i - 1) // 2
-        button.Position = UDim2.fromScale(column * (1 - COLUMN_WIDTH), GRID_TOP + row * step)
-        button.Size = UDim2.fromScale(COLUMN_WIDTH, ROW_HEIGHT)
+        shownButton.Position = UDim2.fromScale(column * (1 - COLUMN_WIDTH), GRID_TOP + row * step)
+        shownButton.Size = UDim2.fromScale(COLUMN_WIDTH, ROW_HEIGHT)
     end
 
     -- Quick select sits right under the last row
@@ -283,7 +283,7 @@ end
 
 local function BuildQuickSlots()
     quickHeader = NewText(actionPanel, "QuickSelectHeader", "Quick select", UDim2.fromScale(0, 0), UDim2.fromScale(0.5, 0.06),
-        buttons.Move.CostLabel.TextColor3, Enum.TextXAlignment.Left)
+        buttonsByAction.Move.CostLabel.TextColor3, Enum.TextXAlignment.Left)
     quickHeader.Visible = false
 
     for i = 1, 2 do
@@ -541,7 +541,7 @@ local function SetInventoryShown(isShown)
     isInventoryShown = isShown
     UpdateRightSide()
 
-    local stroke = buttons.Inventory:FindFirstChildOfClass("UIStroke")
+    local stroke = buttonsByAction.Inventory:FindFirstChildOfClass("UIStroke")
     if stroke then
         stroke.Color = isShown and TITLE_COLOR or PANEL_STROKE
     end
@@ -549,7 +549,7 @@ end
 
 -- Repair's label lights up while a barrier is being picked to repair
 function SiegeHudController.SetRepairing(isOn, color)
-    buttons.Repair.Label.TextColor3 = isOn and color or TEXT_COLOR
+    buttonsByAction.Repair.Label.TextColor3 = isOn and color or TEXT_COLOR
 end
 
 --APPLY--
@@ -575,8 +575,8 @@ local function Restore()
 end
 
 local function SetExtrasVisible(isVisible)
-    buttons.Inventory.Visible = isVisible
-    buttons.Repair.Visible = isVisible
+    buttonsByAction.Inventory.Visible = isVisible
+    buttonsByAction.Repair.Visible = isVisible
     quickHeader.Visible = isVisible
     bagLabel.Visible = isVisible
 
@@ -596,13 +596,13 @@ function SiegeHudController.Apply(isSiege)
 
     if isSiege then
         for _, action in ipairs(GRID_ORDER) do
-            local button = buttons[action]
-            if button and button:GetAttribute("Action") then
-                Save(button, {"Position", "Size", "Visible"})
-                Save(button.KeybindBadge, {"Position", "Size"})
-                Save(button.Label, {"Position", "Size"})
-                Save(button.CostLabel, {"Position", "Size"})
-                FitInside(button)
+            local savedButton = buttonsByAction[action]
+            if savedButton and savedButton:GetAttribute("Action") then
+                Save(savedButton, {"Position", "Size", "Visible"})
+                Save(savedButton.KeybindBadge, {"Position", "Size"})
+                Save(savedButton.Label, {"Position", "Size"})
+                Save(savedButton.CostLabel, {"Position", "Size"})
+                FitInside(savedButton)
             end
         end
         Save(rightPanel, {"Visible"})
@@ -637,8 +637,8 @@ function SiegeHudController.Update(turnState)
     UpdateRightSide()
 
     LayOutGrid()
-    SetBadge(buttons.Inventory, "Inventory")
-    SetBadge(buttons.Repair, "Repair")
+    SetBadge(buttonsByAction.Inventory, "Inventory")
+    SetBadge(buttonsByAction.Repair, "Repair")
     UpdateQuickSlots()
     UpdateInventory()
 
@@ -654,7 +654,7 @@ function SiegeHudController.Update(turnState)
         end
 
         bagLabel.Text = text
-        buttons.Repair.CostLabel.Text = string.format("%d Energy", siege.Repair.Cost)
+        buttonsByAction.Repair.CostLabel.Text = string.format("%d Energy", siege.Repair.Cost)
     end
 end
 
@@ -671,17 +671,17 @@ function SiegeHudController.Init()
     for _, child in ipairs(actionPanel:GetChildren()) do
         local action = child:IsA("TextButton") and child:GetAttribute("Action")
         if action then
-            buttons[action] = child
+            buttonsByAction[action] = child
         end
     end
 
-    buttons.Inventory = CloneAction("Inventory", "Inventory", "")
-    buttons.Inventory.Activated:Connect(function()
+    buttonsByAction.Inventory = CloneAction("Inventory", "Inventory", "")
+    buttonsByAction.Inventory.Activated:Connect(function()
         SetInventoryShown(not isInventoryShown)
     end)
 
-    buttons.Repair = CloneAction("Repair", "Repair", string.format("%d Energy", SiegeConfig.REPAIR_COST))
-    buttons.Repair.Activated:Connect(function()
+    buttonsByAction.Repair = CloneAction("Repair", "Repair", string.format("%d Energy", SiegeConfig.REPAIR_COST))
+    buttonsByAction.Repair.Activated:Connect(function()
         if SiegeHudController.OnRepair then SiegeHudController.OnRepair() end
     end)
 
