@@ -3,7 +3,7 @@ local CombatConfig = require(script.Parent.CombatConfig)
 local ClassConfig = {
     -- Equipped until the player picks another in the Armory; only the tutorial plays without a class
     STARTER = "Monarch",
-    ORDER = {"Monarch", "Reaper", "Hunter", "Gunslinger", "Outlaw", "HonoredOne"},
+    ORDER = {"Monarch", "Reaper", "Hunter", "Gunslinger", "Outlaw", "HonoredOne", "DisgracedOne"},
 
     -- Text is display only; the numbers each ability uses sit beside its text
     -- Distances are in tiles (chess king distance), durations in enemy turns
@@ -171,6 +171,61 @@ local ClassConfig = {
                 StunTurns = 3,
             },
         },
+
+        -- Developer-only class, like the Honored One
+        DisgracedOne = {
+            DisplayName = "Disgraced One",
+            DevOnly = true,
+            Passive = "Intimidate and Slash: Enemies within 2 tiles can't move. Slash replaces your shotgun: 8 damage through everything in a 4 tile Pump spread. Each one spends an energy orb; Channel brings all 5 back.",
+            Special = "Global Slash / Flame Arrow: Right Click swaps. Global Slash (4 energy) cuts everything in front of you, 10 tiles wide to the board's edge, for 1000 damage. Flame Arrow (2 energy) flies at the first enemy in a line and blows up in a 5x5 for 10 damage.",
+            Ultimate = "Altar of Carnage: Raise a 3x3 Altar with 20 health behind your King. Every enemy takes 5 damage at the start of each of your turns until it's destroyed.",
+
+            -- Right Click swaps the Special between these two; each has its own Cost
+            SPECIAL_MODES = {"GlobalSlash", "FlameArrow"},
+
+            Intimidate = {
+                -- Tiles from the King, so 2 covers the 5x5 around him
+                Radius = 2,
+            },
+
+            -- Takes the shotgun's place: this shotgun's spread with Range more tiles of reach, through everything
+            Slash = {
+                Weapon = "Pump",
+                Range = 1,
+                Damage = 8,
+                -- His ammo: one orb per Slash, and Channel (his Reload) lights them all again
+                Orbs = 5,
+            },
+
+            GlobalSlash = {
+                Text = "Global Slash: Cut everything in front of you, 10 tiles wide to the board's edge, for 1000 damage. Right Click swaps to Flame Arrow.",
+                Cost = 4,
+                Width = 10,
+                Damage = 1000,
+                -- Seconds before the cut leaves the King and its speed (tiles per second); the server times the reveals with them
+                Windup = 0.2,
+                Speed = 22,
+            },
+
+            FlameArrow = {
+                Text = "Flame Arrow: Fire at the first enemy in a straight line. It blows up in a 5x5 for 10 damage. Right Click swaps to Global Slash.",
+                Cost = 2,
+                Damage = 10,
+                -- Tiles from the enemy it hits, so 2 makes a 5x5 blast
+                Radius = 2,
+                Windup = 0.1,
+                Speed = 18,
+                -- Seconds into the blast before players see the damage
+                RevealDelay = 0.1,
+            },
+
+            -- The Altar's health is PieceConfig.Health.Altar
+            AltarOfCarnage = {
+                Damage = 5,
+                -- Seconds into the small slices before players see the damage
+                RevealDelay = 0.15,
+            },
+        },
     },
 }
 
@@ -195,9 +250,14 @@ function ClassConfig.GetAbility(className, slot)
     return name or text, description or ""
 end
 
--- Specials cost CombatConfig.ActionCost.Special unless the class sets its own SpecialCost
-function ClassConfig.GetSpecialCost(className)
+-- Specials cost CombatConfig.ActionCost.Special unless the class sets its own SpecialCost, or the mode in use its own Cost
+function ClassConfig.GetSpecialCost(className, mode)
     local class = className and ClassConfig.Classes[className]
+
+    if class and class.SPECIAL_MODES and table.find(class.SPECIAL_MODES, mode) and class[mode].Cost then
+        return class[mode].Cost
+    end
+
     return class and class.SpecialCost or CombatConfig.ActionCost.Special
 end
 

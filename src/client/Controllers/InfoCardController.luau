@@ -14,6 +14,7 @@ local PieceController = require(script.Parent.PieceController)
 local CombatHudController = require(script.Parent.CombatHudController)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local ArtifactTooltip = require(script.Parent.Parent.UI.ArtifactTooltip)
+local AnimatedSpriteClass = require(script.Parent.Parent.UI.AnimatedSpriteClass)
 
 local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BoardRemote")
 
@@ -23,6 +24,7 @@ local NAMES = {
     FallenBishop = "Fallen Bishop",
     FallenRook = "Fallen Rook",
     SniperBishop = "Sniper Bishop",
+    Altar = "Altar of Carnage",
 }
 
 local MOVES = {
@@ -55,6 +57,7 @@ local MOVES = {
     SpikedBarrier = "Blocks enemies; hitting it costs them 2 health",
     DetonateBarrier = "Blocks enemies; blows up in a 3x3 when they break it",
     BallistaBarrier = "Blocks enemies and your shots; fires 6 tiles up the board",
+    Altar = "Never moves, cuts every enemy each turn",
 }
 
 -- Pixels of the idle sprite cropped for the portrait, the same head crop the health cards use
@@ -80,6 +83,7 @@ local profileMoves = nil
 local movesSize = nil
 local profileDamage = nil
 local portrait = nil
+local portraitCrown = nil
 local healthCard = nil
 local artifactRow = nil
 -- "Pieces" shows a piece's profile (the King's until another is hovered),
@@ -153,6 +157,8 @@ local function GetPieceProfile(piece)
         damage = GetGunDamage(piece.ShotgunName or ShotgunConfig.ENEMY_KING, piece.ClassName, 0) .. " dmg"
     elseif SiegeConfig.IsBarrier(piece.Type) then
         damage = string.format("Repair beside it: %d energy, +%d%%", SiegeConfig.REPAIR_COST, SiegeConfig.REPAIR_SHARE * 100)
+    elseif piece.Type == "Altar" then
+        damage = string.format("Damage %d a turn", ClassConfig.Classes.DisgracedOne.AltarOfCarnage.Damage)
     elseif piece.Type == "SniperBishop" then
         damage = string.format("Damage %d per marked tile", ExpeditionConfig.Exclusives.DeadmanWalking.SNIPER_DAMAGE)
     else
@@ -191,8 +197,11 @@ local function SetPortrait(rig)
 
     portrait.Image = sprite.Image.Image
     portrait.ImageColor3 = sprite.Image.ImageColor3
-    portrait.ImageRectOffset = Vector2.new(sprite.TeamOffset + PORTRAIT_INSET, sprite.Rows.Idle + headRow)
-    portrait.ImageRectSize = Vector2.new(PORTRAIT_SIZE, PORTRAIT_SIZE)
+    -- Bigger sprites (the Altar) show a bigger crop
+    local scale = sprite.Cell / SpriteConfig.CELL
+    portrait.ImageRectOffset = Vector2.new(sprite.TeamOffset + PORTRAIT_INSET * scale, sprite.Rows.Idle + headRow)
+    portrait.ImageRectSize = Vector2.new(PORTRAIT_SIZE, PORTRAIT_SIZE) * scale
+    portraitCrown.Visible = sprite.Crown ~= nil
 end
 
 local function ShowProfile(profile)
@@ -203,6 +212,7 @@ local function ShowProfile(profile)
         profileMoves.Text = "Hover a piece to see it"
         profileDamage.Text = ""
         portrait.ImageTransparency = 1
+        portraitCrown.Visible = false
         return
     end
 
@@ -265,7 +275,7 @@ local function Refresh()
     local profile = hovered or GetPlayerKing()
     local rig = profile and profile.Rig
     local key = profile and string.format("%s:%s:%s:%s:%s:%s", tostring(profile.Key), profile.Type, tostring(rig.Health),
-        tostring(rig.MaxHealth), tostring(rig.Shield), tostring(rig.Sprite.Outfit)) or "None"
+        tostring(rig.MaxHealth), tostring(rig.Shield), tostring(rig.Sprite.Outfit or rig.Sprite.Crown)) or "None"
 
     if key == shownKey then return end
     shownKey = key
@@ -332,6 +342,10 @@ function InfoCardController.Init()
     movesSize = profileMoves.Size
     profileDamage = profileView:WaitForChild("Damage")
     portrait = profileView:WaitForChild("PortraitFrame"):WaitForChild("Portrait")
+    portraitCrown = AnimatedSpriteClass.NewCrown(portrait, PORTRAIT_SIZE)
+    portraitCrown.Position = UDim2.fromScale(0.5, 0.5)
+    portraitCrown.ZIndex = portrait.ZIndex
+    portraitCrown.Visible = false
     healthCard = CombatHudController.NewHealthCard(profileView)
 
     tabRow = card:WaitForChild("Tabs")

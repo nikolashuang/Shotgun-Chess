@@ -4,6 +4,7 @@ local UserInputService = game:GetService("UserInputService")
 local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
 local BoardRules = require(ReplicatedStorage.Shared.Board.BoardRules)
 local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
+local DisgracedRules = require(ReplicatedStorage.Shared.Combat.DisgracedRules)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local CombatConfig = require(ReplicatedStorage.Shared.Combat.CombatConfig)
 local PieceController = require(script.Parent.PieceController)
@@ -26,8 +27,11 @@ local REPULSION_RANGE = 99
 
 local board = nil
 
--- The Honored One's Special mode, swapped with Right Click
-local honoredMode = HonoredConfig.SPECIAL_MODES[1]
+-- Class -> the Special mode in use, for classes whose Special swaps with Right Click (the dev classes)
+local specialModes = {}
+for name, class in pairs(Classes) do
+    specialModes[name] = class.SPECIAL_MODES and class.SPECIAL_MODES[1]
+end
 
 -- Tiles or piece ids picked so far for multi-pick abilities (traps, bounty marks)
 local picks = {}
@@ -44,10 +48,17 @@ local function GetEnemies()
     return PieceController.GetTeamPieces("Black")
 end
 
+local function GetSpecialMode()
+    local state = board and board.GetTurnState()
+    return state and state.Class and specialModes[state.Class]
+end
+
 local function GetSpecialCost()
     local state = board.GetTurnState()
-    return ClassConfig.GetSpecialCost(state and state.Class)
+    return ClassConfig.GetSpecialCost(state and state.Class, GetSpecialMode())
 end
+
+AbilityController.GetSpecialCost = GetSpecialCost
 
 local function CanSpecial()
     return board.CanAct(GetSpecialCost(), "Special")
@@ -184,6 +195,28 @@ function AbilityController.IsThrowingBolas()
     return board.IsSelected("Ultimate") and CanUltimate()
 end
 
+--SPECIAL MODES--
+
+-- The Special button shows the mode in use and what it costs
+function AbilityController.ShowSpecialMode()
+    local mode = GetSpecialMode()
+    if not mode then return end
+
+    local className = board.GetTurnState().Class
+    local name, description = string.match(Classes[className][mode].Text, "^(.-):%s*(.*)$")
+    board.SetAbilityLabel("Special", name, description)
+    board.SetSpecialCost(GetSpecialCost())
+end
+
+local function SwapSpecialMode()
+    local className = board.GetTurnState().Class
+    local modes = Classes[className].SPECIAL_MODES
+    specialModes[className] = modes[table.find(modes, specialModes[className]) % #modes + 1]
+
+    AbilityController.ShowSpecialMode()
+    board.RefreshPreview()
+end
+
 --HONORED ONE--
 
 local function IsHonoredOne()
@@ -191,32 +224,65 @@ local function IsHonoredOne()
     return state ~= nil and state.Class == "HonoredOne"
 end
 
--- The Special button is named after the mode in use
-function AbilityController.ShowHonoredMode()
-    if not IsHonoredOne() then return end
-
-    local name, description = string.match(HonoredConfig[honoredMode].Text, "^(.-):%s*(.*)$")
-    board.SetAbilityLabel("Special", name, description)
-end
-
-local function SwapHonoredMode()
-    local modes = HonoredConfig.SPECIAL_MODES
-    honoredMode = modes[table.find(modes, honoredMode) % #modes + 1]
-
-    AbilityController.ShowHonoredMode()
-    board.RefreshPreview()
-end
-
 -- Repulsion aims a line, Singularity a longer Pump spread; nil when the Special isn't being aimed
 function AbilityController.GetHonoredAim()
     if not IsHonoredOne() or not board.IsSelected("Special") or not CanSpecial() then return nil end
 
-    if honoredMode == "Repulsion" then
+    if GetSpecialMode() == "Repulsion" then
         return {LineRange = REPULSION_RANGE}
     end
 
     local singularity = HonoredConfig.Singularity
     return {Weapon = singularity.Weapon, Tuning = {Range = singularity.Range, Width = 0}}
+end
+
+--DISGRACED ONE--
+
+-- Tile aims for the shotgun preview: the tiles each mode would hit, and the way the King's hand points
+local function AimGlobalSlash(column, row, targetX, targetY)
+    local tiles, stepColumn, stepRow = DisgracedRules.GetGlobalSlash(column, row, targetX, targetY)
+    return tiles, math.atan2(stepRow, stepColumn)
+end
+
+local function AimFlameArrow(column, row, targetX, targetY)
+    local line, target, blast = DisgracedRules.GetFlameArrow(column, row, targetX, targetY, board.IsEnemyTile)
+    if not line[1] then return line end
+
+    local tiles = line
+
+    if target then
+        tiles = table.clone(blast)
+
+        -- The way there too, up to where the blast begins
+        for _, tile in ipairs(line) do
+            if BoardRules.GetDistance(tile.Column, tile.Row, target.Column, target.Row) > Classes.DisgracedOne.FlameArrow.Radius then
+                table.insert(tiles, tile)
+            end
+        end
+    end
+
+    return tiles, math.atan2(line[1].Row - row, line[1].Column - column)
+end
+
+-- The Altar needs a free 3x3 somewhere; it can take the old one's
+local function HasAltarRoom()
+    local kingColumn, kingRow = board.GetKingTile()
+
+    return DisgracedRules.GetAltarTile(kingColumn, kingRow, 1, function(column, row)
+        local piece = PieceController.GetAt(column, row)
+        if piece and piece.Type == "Altar" and piece.Team == "White" then return true end
+
+        return board.CanBuildAt(column, row)
+    end) ~= nil
+end
+
+-- The tiles to preview; nil when the Special isn't being aimed
+function AbilityController.GetDisgracedAim()
+    local state = board and board.GetTurnState()
+    if not state or state.Class ~= "DisgracedOne" then return nil end
+    if not board.IsSelected("Special") or not CanSpecial() then return nil end
+
+    return GetSpecialMode() == "FlameArrow" and AimFlameArrow or AimGlobalSlash
 end
 
 -- Abilities that are aimed by clicking enemies directly (High Noon's Bounty)
@@ -297,9 +363,26 @@ local function ClickSpecial(className, column, row)
         local targetX, targetY = board.GetAimPosition()
         local kingColumn, kingRow = board.GetKingTile()
 
-        if honoredMode == "Repulsion" and not ShotgunRules.GetPreciseShot(kingColumn, kingRow, targetX, targetY, REPULSION_RANGE) then return end
+        if GetSpecialMode() == "Repulsion" and not ShotgunRules.GetPreciseShot(kingColumn, kingRow, targetX, targetY, REPULSION_RANGE) then return end
 
-        Send("Special", {X = targetX, Y = targetY, Mode = honoredMode})
+        Send("Special", {X = targetX, Y = targetY, Mode = GetSpecialMode()})
+    elseif className == "DisgracedOne" then
+        local targetX, targetY = board.GetAimPosition()
+        local kingColumn, kingRow = board.GetKingTile()
+        local mode = GetSpecialMode()
+
+        if mode == "FlameArrow" then
+            local _, target = DisgracedRules.GetFlameArrow(kingColumn, kingRow, targetX, targetY, board.IsEnemyTile)
+
+            if not target then
+                board.ShowWarning("No Target")
+                return
+            end
+        elseif #DisgracedRules.GetGlobalSlash(kingColumn, kingRow, targetX, targetY) == 0 then
+            return
+        end
+
+        Send("Special", {X = targetX, Y = targetY, Mode = mode})
     end
 end
 
@@ -392,8 +475,14 @@ function AbilityController.OnSelected(action)
         return true
     end
 
-    -- Cognitive Overload (Honored One) stuns everything at once
-    if state.Class == "Monarch" or state.Class == "HonoredOne" then
+    -- Cognitive Overload (Honored One) stuns everything at once; the Altar of Carnage (Disgraced One) rises behind the King
+    if state.Class == "Monarch" or state.Class == "HonoredOne" or state.Class == "DisgracedOne" then
+        if state.Class == "DisgracedOne" and not HasAltarRoom() then
+            board.ShowWarning("No Room")
+            board.ClearSelection()
+            return true
+        end
+
         Send("Ultimate", {})
         return true
     end
@@ -408,13 +497,13 @@ function AbilityController.Init(boardApi)
 
     board = boardApi
 
-    -- Right Click swaps the Honored One's Special, except while aiming the shotgun (its alt mode)
+    -- Right Click swaps a Special with two modes, except while aiming the shotgun (its alt mode)
     -- Board tiles sink mouse input, so processed isn't checked here
     UserInputService.InputBegan:Connect(function(input)
         if input.UserInputType ~= Enum.UserInputType.MouseButton2 then return end
-        if not IsHonoredOne() or board.IsSelected("Fire") then return end
+        if not GetSpecialMode() or board.IsSelected("Fire") then return end
 
-        SwapHonoredMode()
+        SwapSpecialMode()
     end)
 end
 

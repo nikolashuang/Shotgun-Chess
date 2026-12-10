@@ -185,7 +185,13 @@ function AIBoard.BuildContext(match)
 
     for _, piece in pairs(match.Pieces) do
         local key = GetKey(piece.Column, piece.Row)
-        context.Occupied[key] = true
+        local footprint = PieceConfig.FOOTPRINT[piece.Type] or 0
+
+        for column = piece.Column - footprint, piece.Column + footprint do
+            for row = piece.Row - footprint, piece.Row + footprint do
+                context.Occupied[GetKey(column, row)] = true
+            end
+        end
 
         -- The focus King is already in as PlayerKing; a hidden co-op King can't be aimed at
         if piece == king then continue end
@@ -198,7 +204,14 @@ function AIBoard.BuildContext(match)
             local target = {Piece = piece, Type = piece.Type, Column = piece.Column, Row = piece.Row}
 
             context.Health[target] = piece.Health
-            context.Targets[key] = target
+
+            -- The Altar can be hit on any tile it covers
+            for column = piece.Column - footprint, piece.Column + footprint do
+                for row = piece.Row - footprint, piece.Row + footprint do
+                    context.Targets[GetKey(column, row)] = target
+                end
+            end
+
             table.insert(context.Whites, target)
         else
             if piece.Type == "King" then

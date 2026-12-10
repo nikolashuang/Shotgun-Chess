@@ -41,6 +41,8 @@ local PieceConfig = {
         SpikedBarrier = 15,
         DetonateBarrier = 15,
         BallistaBarrier = 20,
+        -- The Disgraced One's Altar of Carnage (dev class)
+        Altar = 20,
     },
 
     -- Damage a summoned piece deals when commanded onto an enemy
@@ -177,6 +179,11 @@ local PieceConfig = {
         SkirmisherPawn = {Sprite = "Pawn", Tint = Color3.fromHex("7C8DA6")},
         SharpshooterKnight = {Sprite = "Knight", Tint = Color3.fromHex("D8B98A")},
         DynamiterPawn = {Sprite = "Pawn", Tint = Color3.fromHex("D8B98A")},
+    },
+
+    -- Pieces bigger than one tile: tiles covered out from their own, so 1 is a 3x3
+    FOOTPRINT = {
+        Altar = 1,
     },
 
     SUMMONABLE = {"Pawn", "Knight", "Bishop", "Rook", "Queen"},

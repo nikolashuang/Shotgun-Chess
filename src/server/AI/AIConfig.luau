@@ -66,6 +66,8 @@ local AIConfig = {
         SharpshooterKnight = 5,
         DynamiterPawn = 3,
         Queen = 9,
+        -- Worth tearing down: it hurts the whole army every turn
+        Altar = 9,
         King = 20,
     },
 

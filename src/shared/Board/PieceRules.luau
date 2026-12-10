@@ -1,6 +1,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local BoardRules = require(ReplicatedStorage.Shared.Board.BoardRules)
+local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 
 local ORTHOGONAL = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
 local DIAGONAL = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}}
@@ -51,6 +52,19 @@ local SLIDES = {
 local KING_STEPPERS = {FallenPawn = true, FallenBishop = true, FallenRook = true}
 
 local PieceRules = {}
+
+-- Whether a piece standing on pieceColumn, pieceRow covers the tile; only the Altar of Carnage covers more than its own
+function PieceRules.CoversTile(pieceType, pieceColumn, pieceRow, column, row)
+    if pieceColumn == column and pieceRow == row then return true end
+
+    local footprint = PieceConfig.FOOTPRINT[pieceType]
+    return footprint ~= nil and BoardRules.GetDistance(pieceColumn, pieceRow, column, row) <= footprint
+end
+
+-- Pieces covering several tiles are never captured: nobody takes their place when they fall
+function PieceRules.IsWide(pieceType)
+    return PieceConfig.FOOTPRINT[pieceType] ~= nil
+end
 
 function PieceRules.IsPawn(pieceType)
     return PAWNS[pieceType] == true

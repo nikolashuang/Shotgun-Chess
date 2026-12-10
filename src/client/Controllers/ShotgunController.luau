@@ -63,6 +63,8 @@ local aimAngle = 0
 local mode = "Normal"
 -- Set while aiming a straight-line ability instead of the shotgun
 local lineRange = nil
+-- Set while aiming an ability with its own shape: takes the King's tile and the aim, returns its tiles and the angle to face
+local tileAim = nil
 
 -- On touch the finger's board position stands in for the mouse
 local touchAimX, touchAimY = nil, nil
@@ -275,10 +277,13 @@ local function DrawArc()
     end
 
     -- Line abilities and knife swings only preview their tiles
-    if lineRange or mode == "Alt" then
+    if lineRange or tileAim or mode == "Alt" then
         local hitTiles = nil
+        local faceAngle = nil
 
-        if lineRange then
+        if tileAim then
+            hitTiles, faceAngle = tileAim(column, row, targetX, targetY)
+        elseif lineRange then
             hitTiles = select(2, ShotgunRules.GetPreciseShot(column, row, targetX, targetY, lineRange))
         else
             hitTiles = select(2, ShotgunRules.GetFireResult(column, row, targetX, targetY, weapon, mode, isBlockingTile))
@@ -293,9 +298,11 @@ local function DrawArc()
 
         UpdatePreviewTiles(table.concat(tileNames, ","), function()
             return hitTiles
-        end, not lineRange and not aimWeapon and "Knife" or nil)
+        end, not lineRange and not tileAim and not aimWeapon and "Knife" or nil)
 
-        if hitTiles[1] then
+        if faceAngle then
+            AimGun(faceAngle)
+        elseif hitTiles[1] then
             AimGun(math.atan2(hitTiles[1].Row - 0.5 - originY, hitTiles[1].Column - 0.5 - originX))
         end
 
@@ -305,7 +312,7 @@ local function DrawArc()
 
     local pointBlankColumn, pointBlankRow = ShotgunRules.GetPointBlankTarget(column, row, targetX, targetY, isBlockingTile)
 
-    if pointBlankColumn then
+    if pointBlankColumn and not weapon.IsSlash then
         local pointBlankAngle = math.atan2(pointBlankRow - 0.5 - originY, pointBlankColumn - 0.5 - originX)
 
         UpdatePreviewTiles("PointBlank" .. BoardRules.GetTileName(pointBlankColumn, pointBlankRow), function()
@@ -444,7 +451,7 @@ end
 function ShotgunController.ToggleMode()
     if not weapon or not weapon.AltMode then return end
     -- Ability aims have no alt mode
-    if lineRange or aimWeapon then return end
+    if lineRange or tileAim or aimWeapon then return end
 
     SetMode(mode == "Normal" and "Alt" or "Normal")
 end
@@ -453,6 +460,14 @@ function ShotgunController.SetLineAim(range)
     if lineRange == range then return end
 
     lineRange = range
+    ClearPreviewTiles()
+end
+
+-- getTiles must be the same function from call to call while the aim doesn't change
+function ShotgunController.SetTileAim(getTiles)
+    if tileAim == getTiles then return end
+
+    tileAim = getTiles
     ClearPreviewTiles()
 end
 

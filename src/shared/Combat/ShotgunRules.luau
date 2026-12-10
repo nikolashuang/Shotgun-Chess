@@ -28,6 +28,29 @@ local tunedWeapons = {}
 
 local function GetClassWeapon(shotgunName, className)
     local weapon = ShotgunConfig.Shotguns[shotgunName]
+
+    -- The Disgraced One slashes with his hand whatever shotgun is equipped
+    if weapon and className == "DisgracedOne" then
+        classWeapons.Slash = classWeapons.Slash or (function()
+            local slash = ClassConfig.Classes.DisgracedOne.Slash
+            local tuned = table.clone(ShotgunConfig.Shotguns[slash.Weapon])
+
+            tuned.DisplayName = "Slash"
+            tuned.IsSlash = true
+            tuned.MaxAmmo = slash.Orbs
+            tuned.AmmoPerShot = 1
+            tuned.MaxRange += slash.Range
+            tuned.MaxDamage = slash.Damage
+            tuned.MinDamage = slash.Damage
+            tuned.Pierces = true
+            tuned.PierceDamageLoss = 0
+
+            return tuned
+        end)()
+
+        return classWeapons.Slash
+    end
+
     if not weapon or className ~= "Gunslinger" then return weapon end
 
     classWeapons[shotgunName] = classWeapons[shotgunName] or (function()
@@ -329,7 +352,8 @@ function ShotgunRules.GetFireResult(kingColumn, kingRow, targetX, targetY, weapo
     local originX, originY = ShotgunRules.GetKingOrigin(kingColumn, kingRow)
 
     local pointBlankColumn, pointBlankRow = ShotgunRules.GetPointBlankTarget(kingColumn, kingRow, targetX, targetY, isBlocking)
-    if pointBlankColumn then
+    -- Slash keeps its whole cone up close
+    if pointBlankColumn and not weapon.IsSlash then
         local pellets, hitTiles = nil, nil
 
         -- Piercing blasts go through the adjacent enemy and on in a straight line to max range
@@ -351,7 +375,7 @@ function ShotgunRules.GetFireResult(kingColumn, kingRow, targetX, targetY, weapo
     -- Piercing blasts aren't shielded or stopped by anything
     local pellets, hitTiles = ShotgunRules.GetShot(originX, originY, angle, radius, not weapon.Pierces and isBlocking or nil, weapon)
 
-    return pellets, hitTiles, "Spread"
+    return pellets, hitTiles, weapon.IsSlash and "Slash" or "Spread"
 end
 
 function ShotgunRules.GetHitDamage(weapon, shotType, tileDistance)

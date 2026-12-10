@@ -22,9 +22,8 @@ local LUNGE_PAUSE = 0.2
 
 -- Seconds for a killed piece to fall over before it crumbles
 local TOPPLE_TIME = 0.16
--- Siege co-op: a downed King lies on his side, faded, until he's revived
-local DOWNED_ROTATION = 90
-local DOWNED_TRANSPARENCY = 0.35
+-- Siege co-op: a downed King stands see-through on his tile until he's revived
+local DOWNED_TRANSPARENCY = 0.6
 
 -- Health bar sizes in tiles, times in seconds
 local PIXEL = SpriteConfig.CELL_TILES / SpriteConfig.CELL
@@ -121,13 +120,24 @@ local function GetBarLayer(board)
     return layer
 end
 
+-- The Altar is drawn in cells several times the pieces' size, centered on the tiles it covers
+local function GetCellScale(pieceType)
+    local sheet = AnimatedSpriteClass.GetSheet(pieceType)
+    return sheet and sheet.CELL_SCALE or 1
+end
+
+local function GetBodyBottom(pieceType)
+    return BODY_BOTTOM + (GetCellScale(pieceType) - 1) / 2
+end
+
 -- Height of the top of the sprite's head inside the rig, in tiles from the rig's top
 local function GetHeadTop(pieceType)
     local standIn = PieceConfig.SpriteStandIns[pieceType]
     local sheet = AnimatedSpriteClass.GetSheet(pieceType)
     local headRow = sheet and sheet.HeadRows[pieceType] or SpriteConfig.HeadRows[standIn and standIn.Sprite or pieceType]
 
-    return BODY_BOTTOM - SpriteConfig.CELL_TILES * (1 - headRow / SpriteConfig.CELL)
+    local scale = GetCellScale(pieceType)
+    return GetBodyBottom(pieceType) - SpriteConfig.CELL_TILES * (scale - headRow / SpriteConfig.CELL)
 end
 
 -- Distance from the tile center up to just above the sprite's head, in tiles
@@ -150,8 +160,9 @@ function PieceRigClass.new(board, pieceType, team, outfit)
 
     self.Sprite = AnimatedSpriteClass.new(pieceType, self.Rig, team, outfit)
     self.Sprite.Image.AnchorPoint = Vector2.new(0.5, 1)
-    self.Sprite.Image.Position = UDim2.fromScale(0.5, BODY_BOTTOM)
-    self.Sprite.Image.Size = UDim2.fromScale(SpriteConfig.CELL_TILES, SpriteConfig.CELL_TILES)
+    self.Sprite.Image.Position = UDim2.fromScale(0.5, GetBodyBottom(pieceType))
+    local cellTiles = SpriteConfig.CELL_TILES * GetCellScale(pieceType)
+    self.Sprite.Image.Size = UDim2.fromScale(cellTiles, cellTiles)
     self.Sprite.Image.ZIndex = 3
 
     self.Column = nil
@@ -412,7 +423,7 @@ function PieceRigClass:FadeBar(isShown, duration)
 end
 
 function PieceRigClass:SetOutfit(outfit)
-    if self.Sprite.Outfit == outfit then return end
+    if self.Sprite.Outfit == outfit and not self.Sprite.Crown then return end
 
     self.Sprite:SetOutfit(outfit)
 end
@@ -544,6 +555,12 @@ function PieceRigClass:SetTile(column, row)
     self.Column = column
     self.Row = row
     PlaceRig(self.Rig, column, row)
+
+    -- The Altar's fire reaches into the row behind it, so whoever stands there is drawn over it
+    local scale = GetCellScale(self.PieceType)
+    if scale > 1 then
+        self.Rig.ZIndex -= (scale + 1) / 2 + 1
+    end
 end
 
 -- Animates a hop between two board positions without changing the rig's tile
@@ -616,6 +633,11 @@ function PieceRigClass:Lunge(column, row, onHit)
     end)
 end
 
+-- Nudges the sprite sideways (tiles), for pieces shaking in fear of the Disgraced One
+function PieceRigClass:SetTremble(offset)
+    self.Sprite.Image.Position = UDim2.fromScale(0.5 + offset, BODY_BOTTOM)
+end
+
 -- Rotates the sprite around its base, positive degrees tip it to the right
 function PieceRigClass:SetTilt(degrees)
     local image = self.Sprite.Image
@@ -652,12 +674,18 @@ end
 
 -- Classic chess knock over for a killed piece: falls away from the attacker, then crumbles
 function PieceRigClass:KnockOver(direction)
+    -- The Altar is too big to tip over, so it just crumbles
+    if GetCellScale(self.PieceType) > 1 then
+        self:Die()
+        return
+    end
+
     self:Tilt(0, 90 * direction, SpeedController.Scale(TOPPLE_TIME), Enum.EasingStyle.Quad, Enum.EasingDirection.In, function()
         self:Die()
     end)
 end
 
--- Siege co-op: a fallen King topples onto his side and fades, bar hidden, until a teammate revives him
+-- Siege co-op: a fallen King turns see-through where he stands, bar hidden, until a teammate revives him
 function PieceRigClass:SetDowned(isDowned)
     if (self.isDowned or false) == isDowned then return end
     self.isDowned = isDowned
@@ -665,7 +693,6 @@ function PieceRigClass:SetDowned(isDowned)
     local image = self.Sprite.Image
     local info = TweenInfo.new(SpeedController.Scale(TOPPLE_TIME))
     TweenService:Create(image, info, {
-        Rotation = isDowned and DOWNED_ROTATION or 0,
         ImageTransparency = isDowned and DOWNED_TRANSPARENCY or 0,
     }):Play()
 

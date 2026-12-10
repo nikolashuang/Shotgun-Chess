@@ -123,14 +123,18 @@ local SiegeConfig = {
     SCALE_HEALTH = 0.25,
     SCALE_HEALTH_CAP = 15,
     SCALE_DAMAGE = 2,
+    -- Each step also makes every piece worth this many more points (a Pawn 1, 2, 3...): they take more of the wave's
+    -- budget, so fewer come, and their kills pay more Silver
+    SCALE_POINTS = 1,
     -- A respawned King comes back with this share of his health and skips his next turn
     RESPAWN_HEALTH = 0.75,
     AI_RATING = 1000,
     -- The army marches on the base far harder than Expedition armies chase the King
     AI_WEIGHTS = {Advance = 4},
 
-    -- Silver for each enemy killed, by its wave points (a Pawn is 1); a boss King pays BOSS_SILVER
-    SILVER_PER_POINT = 1,
+    -- Silver for each enemy killed, SILVER_PER_POINT for each of its wave points (a Pawn is 1 point);
+    -- a boss King pays BOSS_SILVER
+    SILVER_PER_POINT = 3,
     BOSS_SILVER = 25,
 
     -- Gold and XP for every wave the base held (assumed)
@@ -150,7 +154,7 @@ local SiegeConfig = {
             BlocksShots = true, RANGE = 6, DAMAGE = 8, COST = 1, COOLDOWN = 3},
     },
     -- The Gunsmith in the supply room: each upgrade is +DAMAGE shotgun damage or room for AMMO more shots for that King.
-    -- Both share one price, which doubles with every upgrade (50, 100, 200, 400...) with no cap
+    -- Each has its own price, which doubles every time that one is bought (50, 100, 200, 400...) with no cap
     Gunsmith = {PRICE = 50, DAMAGE = 1, AMMO = 1},
 
     -- Special shells sold by Markel, carried in the Inventory apart from the bag. A picked slug is what Reload loads
@@ -380,7 +384,7 @@ function SiegeConfig.GetWavePoints(wave, players)
     return math.floor(points * multiplier + 0.5)
 end
 
--- Silver for a King's next Gunsmith upgrade, after the ones he already has
+-- Silver for a King's next Gunsmith upgrade of a kind, after the ones of that kind he already has
 function SiegeConfig.GetUpgradePrice(upgrades)
     return SiegeConfig.Gunsmith.PRICE * 2 ^ upgrades
 end
@@ -398,6 +402,11 @@ function SiegeConfig.GetScaleSteps(wave)
     if wave < SiegeConfig.SCALE_FROM then return 0 end
 
     return (wave - SiegeConfig.SCALE_FROM) // SiegeConfig.SCALE_EVERY + 1
+end
+
+-- Points every enemy of the wave is worth on top of its normal ones
+function SiegeConfig.GetExtraPoints(wave)
+    return SiegeConfig.SCALE_POINTS * SiegeConfig.GetScaleSteps(wave)
 end
 
 -- Health after a number of growth steps, each adding share of the current health, at most cap, rounded up

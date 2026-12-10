@@ -81,10 +81,11 @@ local function UpdateGunsmith()
     confirmPanel.Visible = gunsmithPanel.Visible and pickedUpgrade ~= nil
     if not pickedUpgrade then return end
 
-    local canPay = siege.Silver >= siege.UpgradePrice
+    local price = siege.UpgradePrices[pickedUpgrade]
+    local canPay = siege.Silver >= price
     local upgrade = pickedUpgrade == "Damage" and "more damage" or "more ammo"
-    confirmPanel.Question.Text = canPay and string.format("Spend %d Silver on %s?", siege.UpgradePrice, upgrade)
-        or string.format("That costs %d Silver. You have %d.", siege.UpgradePrice, siege.Silver)
+    confirmPanel.Question.Text = canPay and string.format("Spend %d Silver on %s?", price, upgrade)
+        or string.format("That costs %d Silver. You have %d.", price, siege.Silver)
     SiegeUI.SetEnabled(confirmPanel.YesButton, canPay)
 end
 

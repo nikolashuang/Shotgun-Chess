@@ -51,7 +51,7 @@ Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `
 ## Kings
 - **Solo respawns:** 3. The King comes back on E2 at **75%** health and **skips his next turn**: it ends at once and the enemies move again.
 - **Co-op revive (Phase 3):**
-  - A fallen King lies on his tile. He can't be hit, can't act, and enemies ignore him.
+  - A fallen King stays standing on his tile, see-through, with his gun dropped. He can't be hit, can't act, and enemies ignore him.
   - Another King next to him uses **Revive** for **6 energy**, and he gets back up at **75%** health.
   - Co-op Kings get no free respawns.
 - **Classes:** Kings keep their Armory class (passive, special, ultimate).
@@ -73,7 +73,7 @@ Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `
 - **No new waves while a boss or an Elite wave's Queens are alive.**
 - **Intermission:** starts once every enemy is dead after a boss or Elite wave. No new waves come at all between the boss or Elite wave and the intermission.
 - **New enemies:** beating a boss brings in **all of his region's pieces** for the rest of the run. Example: Monarch adds Regents and Guard Pawns. There's no fixed Regent/Necromancer order.
-- **Scaling from wave 11:** every 10 waves (11, 21, 31…) enemies gain +25% health (each step adding at most +15) and +2 damage. Bosses don't get this; they only follow their own health.
+- **Scaling from wave 11:** every 10 waves (11, 21, 31…) enemies gain +25% health (each step adding at most +15) and +2 damage. Each step also makes every piece worth +1 point (waves 11–20: Pawn 2, Knight/Bishop 4, Rook 6, Queen 10), so the wave's budget buys fewer of them and the board doesn't overcrowd. Elite Queens are still added on top of the budget. Bosses don't get this; they only follow their own health.
 
 ## Shells
 - The team pool starts at **200**. Each King also starts with a full bag of **20 extra on top**.
@@ -120,7 +120,7 @@ Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `
   - **Mockup:** https://claude.ai/artifact/6th3HtnbJtbrGQFLLSCQFZ
 
 ## Silver and rewards
-- **Silver:** each kill pays the enemy's wave points (a Pawn pays 1), and a boss pays 25. Summons' kills count for their King.
+- **Silver:** each kill pays 3× the enemy's wave points (a Pawn pays 3; was 1× until Dec 10), and a boss pays 25. From wave 11, kills pay more along with the enemies' points (a Pawn pays 3, 6, 9, 12…). Bosses stay at 25. Summons' kills count for their King.
 - **Rewards:** 20 Gold and 10 XP per wave held, paid even when leaving mid-run.
 
 ## Supply drops
@@ -202,7 +202,7 @@ Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `
 Numbers follow the Google design doc where it differs from this one (Royal Blood Vial 15%, Guardian Token +10 shield).
 - **Code:** `SiegeShop.luau` (stock, buying, artifacts), `SiegeWalk.luau` (walking through the camp), `SiegeShopController.luau` (shop screens), `SupplyPanelController.luau` (Doctor Rook, Gunsmith), `SiegeUI.luau` (shared panels). Tuning is in `SiegeConfig` (`Markel`, `Minsky`, `Slugs`, `Items`, `Gunsmith`); Siege-only artifacts are in `ExpeditionConfig.Artifacts.Pool` with `SiegeOnly = true`.
 - **Walking:** during the intermission, clicking a tile with no action picked walks there; clicking a merchant walks over and opens his shop. Buying needs the King next to the merchant.
-- **Gunsmith:** +1 damage or +1 ammo capacity (+2 with the Double Barrel), then a Yes/No prompt below. Both share one price: 50, doubling with every upgrade.
+- **Gunsmith:** +1 damage or +1 ammo capacity (+2 with the Double Barrel), then a Yes/No prompt below. Each has its own price: 50, doubling every time that one is bought (separate since Dec 10).
 - **Slugs:** picked in the Inventory, then Reload loads them; the last shell in fires first. One bundle of 20 per player per visit.
 - **Vigor Potions and Stim Shots** don't tick while the board is clear.
 - **Not done:** Markel selling repair materials (no price decided), icons for the 7 Siege-only artifacts, the medical items and the slugs.

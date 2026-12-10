@@ -69,7 +69,8 @@ end
 
 -- kind is "Battle", "Elite" or "Boss"; returns a list of {Type, Column, Row}
 -- settings: Pool (piece types the region fields), Ambush (Mystery.Ambush: the army surrounds the King instead of
--- lining the back rows), Taken (tiles already used, as {column, row}), NoMinimums (skip MinCount, for Siege waves)
+-- lining the back rows), Taken (tiles already used, as {column, row}), NoMinimums (skip MinCount, for Siege waves),
+-- ExtraPoints (added to every piece's cost, for buffed Siege waves)
 function EncounterRules.Generate(points, kind, random, settings)
     random = random or Random.new()
     settings = settings or {}
@@ -78,6 +79,7 @@ function EncounterRules.Generate(points, kind, random, settings)
     -- The Fallen Knight's army fills with Fallen Pawns instead
     local pawnType = table.find(pool, "FallenPawn") and "FallenPawn" or "Pawn"
     local ambush = settings.Ambush
+    local extraPoints = settings.ExtraPoints or 0
 
     local enemies = {}
     local taken = {}
@@ -85,6 +87,10 @@ function EncounterRules.Generate(points, kind, random, settings)
 
     for _, tile in ipairs(settings.Taken or {}) do
         taken[GetKey(tile[1], tile[2])] = true
+    end
+
+    local function GetCost(pieceType)
+        return Points[pieceType] + extraPoints
     end
 
     local function Place(pieceType, column, row)
@@ -95,7 +101,7 @@ function EncounterRules.Generate(points, kind, random, settings)
     -- Elites and Bosses always field the Queen on her own tile, paid from the budget; the Boss King is free
     if kind == "Elite" or kind == "Boss" then
         Place("Queen", BoardConfig.Shift(EnemyConfig.QUEEN_TILE[1], EnemyConfig.QUEEN_TILE[2]))
-        points -= Points.Queen
+        points -= GetCost("Queen")
     end
 
     if kind == "Boss" then
@@ -104,7 +110,7 @@ function EncounterRules.Generate(points, kind, random, settings)
 
     -- Hold back a couple of pawns, spend most of the rest on the region's majors, then fill with pawns
     local hasPawns = table.find(pool, pawnType) ~= nil
-    local reserved = hasPawns and EnemyConfig.RESERVED_PAWNS or 0
+    local reserved = hasPawns and EnemyConfig.RESERVED_PAWNS * GetCost(pawnType) or 0
     local spend = math.max(points - reserved, 0)
     local majors = {}
 
@@ -117,14 +123,14 @@ function EncounterRules.Generate(points, kind, random, settings)
         local group = GetGroup(pieceType)
         local cap = EnemyConfig.MaxCount[pieceType]
 
-        return Points[pieceType] * group <= spend and (not cap or (counts[pieceType] or 0) + group <= cap)
+        return GetCost(pieceType) * group <= spend and (not cap or (counts[pieceType] or 0) + group <= cap)
     end
 
     local function Buy(pieceType)
         for _ = 1, GetGroup(pieceType) do
             table.insert(majors, pieceType)
             counts[pieceType] = (counts[pieceType] or 0) + 1
-            spend -= Points[pieceType]
+            spend -= GetCost(pieceType)
         end
     end
 
@@ -173,7 +179,7 @@ function EncounterRules.Generate(points, kind, random, settings)
         end
     end
 
-    local pawns = hasPawns and math.clamp(spend + reserved, 0, EnemyConfig.MAX_PAWNS) or 0
+    local pawns = hasPawns and math.clamp((spend + reserved) // GetCost(pawnType), 0, EnemyConfig.MAX_PAWNS) or 0
 
     local free = {}
 

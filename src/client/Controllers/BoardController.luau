@@ -17,6 +17,7 @@ local PieceController = require(script.Parent.PieceController)
 local AbilityController = require(script.Parent.AbilityController)
 local BoardEffectsController = require(script.Parent.BoardEffectsController)
 local HonoredEffectsController = require(script.Parent.HonoredEffectsController)
+local DisgracedEffectsController = require(script.Parent.DisgracedEffectsController)
 local BoardSkinController = require(script.Parent.BoardSkinController)
 local LegendaryBoardController = require(script.Parent.LegendaryBoardController)
 local ShotgunController = require(script.Parent.ShotgunController)
@@ -116,6 +117,7 @@ local function CanKingStep(column, row)
     if not BoardRules.IsValidKingMove(kingColumn, kingRow, column, row) and not IsPassThrough(column, row) then return false end
     if IsOccupied(column, row) then return false end
     if IsBlastBlocked(column, row) then return false end
+    if DisgracedEffectsController.IsIntimidated("White", kingColumn, kingRow) then return false end
 
     return TerrainController.CanKingEnter(kingColumn, kingRow, column, row)
 end
@@ -191,14 +193,35 @@ local BOSS_CALL_FONT = Font.new("rbxasset://fonts/families/Fondamento.json")
 local CALL_COLOR = Color3.fromHex("F1D4AC")
 local WARNING_COLOR = Color3.fromRGB(220, 60, 60)
 
+local CALL_TOP = 0.12
+local CALL_HEIGHT = 0.09
+local CALL_PUSH = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
 local warningLabel = nil
+-- Calls still on screen, newest first
+local boardCalls = {}
+
+-- The newest call takes the top spot, and the ones still showing move down a line each
+local function PushCalls(label)
+    local showing = {label}
+
+    for _, call in ipairs(boardCalls) do
+        if call.Parent then
+            local position = UDim2.fromScale(0.5, CALL_TOP + #showing * CALL_HEIGHT)
+            TweenService:Create(call, CALL_PUSH, {Position = position}):Play()
+            table.insert(showing, call)
+        end
+    end
+
+    boardCalls = showing
+end
 
 local function ShowBoardCall(text, color)
     local label = Instance.new("TextLabel")
     label.Name = "BossCall"
     label.AnchorPoint = Vector2.new(0.5, 0.5)
-    label.Position = UDim2.fromScale(0.5, 0.12)
-    label.Size = UDim2.fromScale(0.8, 0.09)
+    label.Position = UDim2.fromScale(0.5, CALL_TOP)
+    label.Size = UDim2.fromScale(0.8, CALL_HEIGHT)
     label.BackgroundTransparency = 1
     label.FontFace = BOSS_CALL_FONT
     label.TextScaled = true
@@ -211,6 +234,7 @@ local function ShowBoardCall(text, color)
     stroke.Thickness = 3
     stroke.Parent = label
     label.Parent = board
+    PushCalls(label)
 
     local fade = TweenInfo.new(0.4)
     task.delay(BOSS_CALL_TIME, function()
@@ -372,6 +396,7 @@ local function UpdateHoverOutline()
         or (actionPanel.SelectedAction == "Special" and turnState ~= nil and turnState.Class == "Gunslinger")
         or AbilityController.IsThrowingBolas()
         or AbilityController.GetHonoredAim() ~= nil
+        or AbilityController.GetDisgracedAim() ~= nil
 
     outline.Visible = isChoice and not isAiming
 
@@ -413,6 +438,9 @@ local function FilterAffordable(piece, tiles)
 end
 
 local function GetCommandMoves(piece)
+    -- Too close to a rival Disgraced One to move
+    if DisgracedEffectsController.IsIntimidated(piece.Team, piece.Rig.Column, piece.Rig.Row) then return {} end
+
     return FilterAffordable(piece, PieceRules.GetMoves(piece.Type, piece.Team, piece.Rig.Column, piece.Rig.Row, IsOccupied))
 end
 
@@ -427,7 +455,7 @@ local teammatePieces = {}
 -- pieces take commands
 local function IsCommandable(piece)
     if piece.Team ~= "White" then return false end
-    if piece.Type == "FallenKnight" or piece.Type == "King" or piece.Type == "Payload" then return false end
+    if piece.Type == "FallenKnight" or piece.Type == "King" or piece.Type == "Payload" or piece.Type == "Altar" then return false end
     if SiegeConfig.IsBarrier(piece.Type) then return false end
 
     return not teammatePieces[piece.Id]
@@ -583,7 +611,7 @@ local function UpdateEnergyPreview()
     elseif action == "Reload" then
         cost = turnState and (turnState.Ammo < turnState.MaxAmmo or (turnState.Heat or 0) > 0) and ActionCost.Reload or 0
     elseif action == "Special" then
-        cost = ClassConfig.GetSpecialCost(turnState and turnState.Class)
+        cost = AbilityController.GetSpecialCost()
     elseif action == "Move" then
         cost = IsAssimilating() and 0 or GetMoveCost()
     elseif action then
@@ -646,15 +674,19 @@ local function DrawPreview()
     local isThrowing = AbilityController.IsThrowingBolas()
     -- Honored One: Repulsion aims a line, Singularity a longer Pump spread
     local honoredAim = AbilityController.GetHonoredAim()
+    -- Disgraced One: Global Slash and Flame Arrow preview the tiles they hit
+    local disgracedAim = AbilityController.GetDisgracedAim()
 
     ShotgunController.SetLineAim(isFanning and FanConfig.Range or honoredAim and honoredAim.LineRange or nil)
+    ShotgunController.SetTileAim(disgracedAim)
     ShotgunController.SetRevolverAimed(isFanning)
     ShotgunController.SetAimWeapon(isThrowing and HuntingStrikeConfig.Weapon or honoredAim and honoredAim.Weapon or nil, honoredAim and honoredAim.Tuning)
-    ShotgunController.SetActive(isFanning or isThrowing or honoredAim ~= nil or (selectedAction == "Fire" and CanAct(ActionCost.Fire, "Fire")))
+    ShotgunController.SetActive(isFanning or isThrowing or honoredAim ~= nil or disgracedAim ~= nil or (selectedAction == "Fire" and CanAct(ActionCost.Fire, "Fire")))
 
     -- Aiming Repulsion or Singularity, the King holds its orb in his hand instead of the shotgun (red or blue)
     local isCharging = honoredAim ~= nil
-    ShotgunController.SetGunHidden(isCharging)
+    -- The Disgraced One holds nothing: his hand is on the HUD, where the gun was
+    ShotgunController.SetGunHidden(isCharging or turnState ~= nil and turnState.Class == "DisgracedOne")
     HonoredEffectsController.SetHandOrb(isCharging and ShotgunController.GetGunPivot() or nil, isCharging and (honoredAim.LineRange and "RepulsionCharge" or "SingularityCharge") or nil)
 
     if not kingColumn then return end
@@ -772,7 +804,7 @@ local function OnTileClicked(column, row)
         local targetX, targetY = ShotgunController.GetMouseBoardPosition()
 
         if turnState.Ammo < ShotgunRules.GetAmmoCost(weapon, mode) then
-            ShowWarning("No Ammo")
+            ShowWarning(weapon.IsSlash and "No energy left" or "No Ammo")
             return
         end
 
@@ -983,7 +1015,7 @@ local function ResetKingEffects()
 end
 
 -- The server's turn state is the truth for the King's effects; a dead or knocked out King leaves the board (in Siege
--- co-op he lies downed on his tile until revived)
+-- co-op he stays downed on his tile until revived)
 local function SyncKing(state)
     if not kingRig then return end
 
@@ -1023,11 +1055,13 @@ local function OnShotFired(pellets, hitTiles, damaged, shotType)
     end
 
     local damageByTile = {}
+    local struckTiles = {}
 
     for _, result in pairs(damaged) do
         local piece = PieceController.Get(result.Id)
 
         if piece then
+            table.insert(struckTiles, {Column = piece.Rig.Column, Row = piece.Rig.Row})
             damageByTile[BoardRules.GetTileName(piece.Rig.Column, piece.Rig.Row)] = {
                 Id = result.Id,
                 StartHealth = piece.Rig.Health,
@@ -1043,8 +1077,13 @@ local function OnShotFired(pellets, hitTiles, damaged, shotType)
             if not kingRig then return end
 
             kingRig.Sprite:Play("Recoil")
-            if shotType ~= "Knife" then
+            if shotType ~= "Knife" and shotType ~= "Slash" then
                 SoundController.Play("Shot")
+            end
+
+            if shotType == "Slash" then
+                DisgracedEffectsController.PlaySlash(kingColumn, kingRow, pellets, struckTiles)
+                pellets = {}
             end
 
             ShotgunController.PlayShot(pellets, hitTiles, function(column, row)
@@ -1059,7 +1098,7 @@ local function OnShotFired(pellets, hitTiles, damaged, shotType)
                     PieceController.Move(result.Id, result.KnockColumn, result.KnockRow)
                     BoardController.RefreshPreview()
                 end
-            end, nil, nil, nil, shotType == "Knife")
+            end, nil, nil, nil, shotType == "Knife" or shotType == "Slash")
         end)
     end
 end
@@ -1162,13 +1201,16 @@ end
 
 -- Other Kings fight with a shotgun like the player's king, so they hold one
 -- shotgunName is the real shotgun in duels (rivals and the 2v2 teammate); campaign Kings leave it out
-local function OnPieceAdded(id, pieceType, team, column, row, _health, _maxHealth, shotgunName, isTeammates)
+local function OnPieceAdded(id, pieceType, team, column, row, _health, _maxHealth, shotgunName, isTeammates, className)
     if isTeammates then
         teammatePieces[id] = true
     end
 
     if pieceType ~= "King" then return end
     if team ~= "Black" and not shotgunName then return end
+
+    -- The Disgraced One fights empty-handed
+    if className == "DisgracedOne" then return end
 
     ShotgunController.AttachEnemyGun(PieceController.Get(id).Rig.Rig, column, row, shotgunName)
 end
@@ -1184,7 +1226,13 @@ local function OnEnemyShotFired(shooterId, pellets, hitTiles, damaged, shotType)
         damageByTile[BoardRules.GetTileName(result.Column, result.Row)] = result
     end
 
-    SoundController.Play("Shot")
+    if shotType == "Slash" then
+        DisgracedEffectsController.PlaySlash(shooter.Rig.Column, shooter.Rig.Row, pellets, damaged)
+        pellets = {}
+    else
+        SoundController.Play("Shot")
+    end
+
     ShotgunController.PlayShot(pellets, hitTiles, function(column, row)
         local result = damageByTile[BoardRules.GetTileName(column, row)]
         if not result then return end
@@ -1264,6 +1312,9 @@ function BoardController.Init(actionPanelController)
     end
     BoardEffectsController.Init(board, GetKingTile)
     HonoredEffectsController.Init(board)
+    DisgracedEffectsController.Init(board, function()
+        return kingRig and kingColumn, kingRow, turnState and turnState.Class
+    end)
     BoardGridController.Init(board, BindTile)
     BoardSkinController.Init(board)
     SandboxController.Init(actionPanel)
@@ -1281,6 +1332,9 @@ function BoardController.Init(actionPanelController)
         CanAct = CanAct,
         TryAct = TryAct,
         IsOccupied = IsOccupied,
+        CanBuildAt = function(column, row)
+            return not IsOccupied(column, row) and TerrainController.CanSummonAt(column, row)
+        end,
         HighlightTile = HighlightTile,
         IsEnemyTile = IsEnemyTile,
         GetAimPosition = function()
@@ -1295,6 +1349,10 @@ function BoardController.Init(actionPanelController)
         SetAbilityLabel = function(...)
             actionPanel.SetAbilityLabel(...)
         end,
+        SetSpecialCost = function(cost)
+            actionPanel.SetSpecialCost(cost)
+        end,
+        ShowWarning = ShowWarning,
     })
 
     for _, tile in pairs(board:GetChildren()) do
@@ -1322,6 +1380,7 @@ function BoardController.Init(actionPanelController)
             PieceController.Clear()
             BoardEffectsController.Clear()
             HonoredEffectsController.Clear()
+            DisgracedEffectsController.Clear()
             TerrainController.Clear()
             SummonPanelController.SetAllowed(nil)
 
@@ -1421,6 +1480,8 @@ function BoardController.Init(actionPanelController)
             BoardEffectsController.SetSmoke(...)
         elseif action == "HonoredFx" then
             HonoredEffectsController.Play(...)
+        elseif action == "DisgracedFx" then
+            DisgracedEffectsController.Play(...)
         elseif action == "EnergyDropped" then
             BoardEffectsController.ShowEnergy(...)
         elseif action == "KingHealed" then
@@ -1434,6 +1495,9 @@ function BoardController.Init(actionPanelController)
             elseif kingRig then
                 kingRig:SetDowned(isDowned)
             end
+        elseif action == "KingLeft" then
+            -- Siege co-op: a teammate quit the run, so his King doesn't stay behind
+            PieceController.Remove(...)
         elseif action == "PieceHealed" then
             -- A rival or boss Reaper healing, once his souls have reached him
             task.delay(BoardEffectsController.GetAbsorbWait(), PieceController.Heal, ...)
@@ -1476,8 +1540,9 @@ function BoardController.Init(actionPanelController)
             actionPanel.SetClassActionsVisible(turnState.Class ~= nil)
             SandboxController.SetActive(turnState.Sandbox == true and turnState.Phase ~= "Over")
             actionPanel.SetClass(turnState.Class)
-            AbilityController.ShowHonoredMode()
-            actionPanel.SetSpecialCost(ClassConfig.GetSpecialCost(turnState.Class))
+            AbilityController.ShowSpecialMode()
+            actionPanel.SetSpecialCost(AbilityController.GetSpecialCost())
+            actionPanel.SetActionLabel("Reload", turnState.Class == "DisgracedOne" and "Channel" or "Reload")
             actionPanel.SetUsedActions(turnState.UsedActions)
 
             if not IsMyTurn() then
@@ -1512,6 +1577,7 @@ function BoardController.LeaveMatch()
     PieceController.Clear()
     BoardEffectsController.Clear()
     HonoredEffectsController.Clear()
+    DisgracedEffectsController.Clear()
     TerrainController.Clear()
     SummonPanelController.SetAllowed(nil)
     BoardController.RefreshPreview()

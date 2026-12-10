@@ -31,6 +31,7 @@ local ClassComponents = {
     Outlaw = require(script.Parent.Classes.OutlawClass),
     Monarch = require(script.Parent.Classes.MonarchClass),
     HonoredOne = require(script.Parent.Classes.HonoredOneClass),
+    DisgracedOne = require(script.Parent.Classes.DisgracedOneClass),
 }
 
 local BoardRemote = ReplicatedStorage.Remotes.BoardRemote
@@ -920,7 +921,7 @@ end
 
 function MatchClass:GetPieceAt(column, row)
     for _, piece in pairs(self.Pieces) do
-        if piece.Column == column and piece.Row == row then return piece end
+        if PieceRules.CoversTile(piece.Type, piece.Column, piece.Row, column, row) then return piece end
     end
 
     return nil
@@ -978,6 +979,11 @@ function MatchClass:AddPiece(pieceType, team, column, row, health, owner, classN
     -- Skirmishers keep their Dodge even after they promote
     if pieceType == "SkirmisherPawn" then
         piece.HasDodge = true
+    end
+
+    -- The Disgraced One's Altar is built, not alive, like Siege's barriers
+    if pieceType == "Altar" then
+        piece.isStructure = true
     end
     self.NextPieceId += 1
     self.Pieces[piece.Id] = piece
@@ -1250,6 +1256,15 @@ end
 
 function MatchClass:RollHit(column, row, attacker)
     return self.Random:NextNumber() < self:GetHitChance(column, row, attacker)
+end
+
+-- Intimidate (Disgraced One): a unit too close to an enemy King with it can attack but not move
+function MatchClass:IsMoveBlocked(unit)
+    for _, side in pairs(self.Sides) do
+        if side.Team ~= unit.Team and self:CallAbility(side, "BlocksMove", unit) then return true end
+    end
+
+    return false
 end
 
 -- Called whenever a piece or king ends up on a new tile; the other team's traps can catch it
@@ -1564,7 +1579,7 @@ function MatchClass:ShareDamage(side, target, amount)
     end
 
     for _, piece in pairs(self.Pieces) do
-        if piece.Team == "White" and piece.Owner == side and piece ~= target then
+        if piece.Team == "White" and piece.Owner == side and piece ~= target and not piece.isStructure then
             table.insert(summons, piece)
         end
     end
@@ -1849,6 +1864,7 @@ end
 function MatchClass:Move(side, column, row)
     if not self:IsSideTurn(side) then return end
     if side.King:IsStunned() then return end
+    if self:IsMoveBlocked(side.King) then return end
     if self:IsOccupied(column, row) then return end
 
     local king = side.King
@@ -1933,7 +1949,8 @@ function MatchClass:Fire(side, targetX, targetY, mode)
             -- A Guard Pawn's shield takes the hit, and a Skirmisher may sidestep a shot (not the knife)
             local isDodged = shotType ~= "Knife" and not self:IsShieldBlocked(piece, king.Row) and self:TryDodge(piece)
 
-            if not self:IsShieldBlocked(piece, king.Row) and not isDodged then
+            -- The Altar covers several tiles of a blast but is only hit once
+            if not self:IsShieldBlocked(piece, king.Row) and not isDodged and not table.find(targets, piece) then
                 table.insert(targets, piece)
             end
         end
@@ -2046,7 +2063,7 @@ end
 
 -- Pushes the piece away from the shooting king
 function MatchClass:KnockBack(piece, tiles, fromKing)
-    if piece.Type == "King" then return nil end
+    if piece.Type == "King" or piece.isStructure then return nil end
 
     local stepColumn = math.sign(piece.Column - fromKing.Column)
     local stepRow = math.sign(piece.Row - fromKing.Row)
@@ -2115,7 +2132,7 @@ end
 
 -- payload is a table whose fields depend on the class; the class component validates it
 function MatchClass:Special(side, payload)
-    local cost = ClassConfig.GetSpecialCost(side.ClassName)
+    local cost = ClassConfig.GetSpecialCost(side.ClassName, payload.Mode)
     if not self:CanAct(side, cost, "Special") then return end
     if not self:CallAbility(side, "Special", payload) then return end
 
@@ -2226,7 +2243,7 @@ function MatchClass:Command(side, pieceId, column, row)
         end
 
         local damage = piece:GetDamage() + allyBonus
-        local isCapture = self:DamagePiece(target, damage, side, true)
+        local isCapture = self:DamagePiece(target, damage, side, true) and not PieceRules.IsWide(target.Type)
 
         if isCapture then
             piece.Column = column
@@ -2244,6 +2261,7 @@ function MatchClass:Command(side, pieceId, column, row)
     end
 
     if not PieceRules.IsValidMove(piece.Type, piece.Team, piece.Column, piece.Row, column, row, IsBlocked) then return end
+    if self:IsMoveBlocked(piece) then return end
     if side.Energy < cost then return end
 
     self:SpendEnergy(side, cost, "Command")
@@ -3071,9 +3089,19 @@ function MatchClass:ExplodeDynamite()
     local damage = PieceConfig.Damage.DynamiterPawn
 
     for _, stick in ipairs(exploding) do
+        -- The Altar covers several tiles of a blast but is only hit once
+        local struck = {}
+
         for column = stick.Column - DynamiteConfig.BLAST, stick.Column + DynamiteConfig.BLAST do
             for row = stick.Row - DynamiteConfig.BLAST, stick.Row + DynamiteConfig.BLAST do
+                local piece = self:GetPieceAt(column, row)
+                if piece and struck[piece] then continue end
+
                 if BoardRules.IsOnBoard(column, row) and self:RollHit(column, row) then
+                    if piece then
+                        struck[piece] = true
+                    end
+
                     local kingSide = self:GetWhiteKingAt(column, row)
                     local health, targetId = self:DamageWhiteTile(column, row, damage)
 
@@ -3123,7 +3151,7 @@ function MatchClass:RunEnemyPlans(plans)
     for _, plan in ipairs(plans) do
         local piece = self.Pieces[plan.PieceId]
 
-        if piece and plan.Type == "Move" and not self:IsOccupied(plan.Column, plan.Row)
+        if piece and plan.Type == "Move" and not self:IsMoveBlocked(piece) and not self:IsOccupied(plan.Column, plan.Row)
             and not self:InterceptWhite(piece, plan.Column, plan.Row) then
             piece.Column = plan.Column
             piece.Row = plan.Row
@@ -3246,7 +3274,7 @@ function MatchClass:EnemyAttack(piece, column, row)
 
     -- Killing a summoned piece captures its square, like the player's own captures; Kings are never captured
     -- (Siege: not when a Detonate Barrier's blast killed the attacker too)
-    local isCapture = not kingSide and target.Health <= 0 and self.Pieces[piece.Id] ~= nil
+    local isCapture = not kingSide and target.Health <= 0 and self.Pieces[piece.Id] ~= nil and not PieceRules.IsWide(target.Type)
 
     if isCapture then
         piece.Column = column
@@ -3320,9 +3348,18 @@ function MatchClass:EnemyShoot(piece, aimX, aimY)
     if not pellets then return end
 
     local damaged = {}
+    -- The Altar covers several tiles of a blast but is only hit once
+    local struck = {}
 
     for _, tile in pairs(hitTiles) do
+        local piece = self:GetPieceAt(tile.Column, tile.Row)
+        if piece and struck[piece] then continue end
+
         if IsWhiteTile(tile.Column, tile.Row) and self:RollHit(tile.Column, tile.Row) then
+            if piece then
+                struck[piece] = true
+            end
+
             local distance = BoardRules.GetDistance(piece.Column, piece.Row, tile.Column, tile.Row)
             -- Boss class bonuses (Reaper's High, Opportunist); Deadly Rounds loses damage per white unit passed
             local damage = ShotgunRules.GetHitDamage(weapon, shotType, distance) + BossAbilityService.GetShotBonus(self.Boss, tile.Column, tile.Row)
@@ -3386,6 +3423,9 @@ function MatchClass:StartPlayerTurn()
     end
 
     self:TickBleed("White")
+
+    -- The Disgraced One's Altar can finish the fight as the turn starts
+    if self:CheckVictory() then return end
 
     -- A king stunned by a boss Hunter's trap or bolas loses this turn
     local isSkipping = false

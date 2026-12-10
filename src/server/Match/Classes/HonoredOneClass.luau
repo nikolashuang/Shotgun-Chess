@@ -42,6 +42,7 @@ end
 function HonoredOneClass:TryMove(piece, column, row)
     if not BoardRules.IsOnBoard(column, row) then return nil end
     if self.Match:IsOccupied(column, row) then return nil end
+    if piece.isStructure then return nil end
 
     piece.Column = column
     piece.Row = row
@@ -114,10 +115,13 @@ function HonoredOneClass:Repulsion(targetX, targetY)
     local sides = {{-stepRow, stepColumn}, {stepRow, -stepColumn}}
 
     local hits = {}
+    local struck = {}
 
     for _, tile in ipairs(hitTiles) do
         local piece = match:GetPieceAt(tile.Column, tile.Row)
-        if not self:IsEnemy(piece) then continue end
+        if not self:IsEnemy(piece) or struck[piece] then continue end
+
+        struck[piece] = true
 
         local hit = {Piece = piece, Column = piece.Column, Row = piece.Row}
         match:DamagePiece(piece, RepulsionConfig.Damage, self.Side, true)
@@ -179,7 +183,7 @@ function HonoredOneClass:Singularity(targetX, targetY)
     for _, tile in pairs(hitTiles) do
         local piece = match:GetPieceAt(tile.Column, tile.Row)
 
-        if self:IsEnemy(piece) then
+        if self:IsEnemy(piece) and not table.find(targets, piece) then
             table.insert(targets, piece)
         end
     end

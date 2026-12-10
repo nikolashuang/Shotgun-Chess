@@ -1,3 +1,6 @@
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local PieceRules = require(ReplicatedStorage.Shared.Board.PieceRules)
 local PieceRigClass = require(script.Parent.Parent.UI.PieceRigClass)
 
 local board = nil
@@ -7,7 +10,7 @@ local dyingRigs = {}
 
 local PieceController = {}
 
--- Siege co-op: Kings who fall lie where they are until revived, rather than dying off the board
+-- Siege co-op: Kings who fall stay where they are until revived, rather than dying off the board
 PieceController.KeepFallenKings = false
 
 function PieceController.Add(id, pieceType, team, column, row, health, maxHealth, shotgunName, _isTeammates, className, damage)
@@ -37,6 +40,11 @@ function PieceController.Move(id, column, row)
     piece.Rig:HopTo(column, row)
 end
 
+-- Only the players' own Kings (always White in co-op); a boss King dies like any piece
+local function StaysDowned(piece)
+    return PieceController.KeepFallenKings and piece.Type == "King" and piece.Team == "White"
+end
+
 function PieceController.ApplyDamage(id, health)
     local piece = pieces[id]
     if not piece then return end
@@ -50,11 +58,18 @@ function PieceController.ApplyDamage(id, health)
         return
     end
 
-    -- A King lying downed is only taken away when his player leaves (a second 0)
-    if PieceController.KeepFallenKings and piece.Type == "King" and not piece.Rig.isDowned then
+    -- The hit can land after he's already down, since shots and lunges take a moment to arrive
+    if StaysDowned(piece) then
         piece.Rig:SetDowned(true)
         return
     end
+
+    PieceController.Remove(id)
+end
+
+function PieceController.Remove(id)
+    local piece = pieces[id]
+    if not piece then return end
 
     pieces[id] = nil
     dyingRigs[piece.Rig] = true
@@ -84,7 +99,7 @@ function PieceController.Attack(attackerId, targetId, health, isCapture)
         return
     end
 
-    if health > 0 then
+    if health > 0 or StaysDowned(target) then
         attacker.Rig:Lunge(target.Rig.Column, target.Rig.Row, function()
             PieceController.ApplyDamage(targetId, health)
         end)
@@ -162,7 +177,7 @@ function PieceController.SetHidden(id, isHidden)
     piece.Rig:SetHidden(isHidden)
 end
 
--- Siege co-op: a King lying where he fell; health is what he gets back up with when revived
+-- Siege co-op: a King downed where he fell; health is what he gets back up with when revived
 function PieceController.SetDowned(id, isDowned, health)
     local piece = pieces[id]
     if not piece then return end
@@ -221,7 +236,7 @@ end
 -- server decides what a shot or command there actually hits
 function PieceController.GetAt(column, row)
     for _, piece in pairs(pieces) do
-        if piece.Rig.Column == column and piece.Rig.Row == row and not piece.Rig.isStealthed then return piece end
+        if not piece.Rig.isStealthed and PieceRules.CoversTile(piece.Type, piece.Rig.Column, piece.Rig.Row, column, row) then return piece end
     end
 
     return nil

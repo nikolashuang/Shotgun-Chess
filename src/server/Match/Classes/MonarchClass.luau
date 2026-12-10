@@ -25,11 +25,12 @@ function MonarchClass.new(side)
     return self
 end
 
+-- Siege barriers are on the player's team but aren't his pieces
 function MonarchClass:GetAllies()
     local allies = {}
 
     for _, piece in pairs(self.Match.Pieces) do
-        if piece.Team == self.Side.Team and piece.Type ~= "King" then
+        if piece.Team == self.Side.Team and piece.Type ~= "King" and not piece.isStructure then
             table.insert(allies, piece)
         end
     end

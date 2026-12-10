@@ -108,7 +108,7 @@ local function GetKingTiles(match, side)
     local king = side.King
     local tiles = {{Column = king.Column, Row = king.Row}}
 
-    if side.HasMoved or king:IsStunned() then return tiles end
+    if side.HasMoved or king:IsStunned() or match:IsMoveBlocked(king) then return tiles end
     if not match:CanAct(side, ActionCost.Move, "Move") then return tiles end
 
     for columnStep = -1, 1 do

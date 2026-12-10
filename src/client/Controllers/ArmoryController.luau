@@ -5,7 +5,9 @@ local GuiService = game:GetService("GuiService")
 
 local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
+local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
+local DisgracedEffectsConfig = require(ReplicatedStorage.Shared.Sprites.DisgracedEffectsConfig)
 local ArmoryArt = require(ReplicatedStorage.Shared.UI.ArmoryArt)
 local SkinConfig = require(ReplicatedStorage.Shared.Skins.SkinConfig)
 local AtlasImage = require(script.Parent.Parent.UI.AtlasImage)
@@ -103,6 +105,15 @@ local function ShowShotgun()
     end
 
     shotgunBar.Label.Text = weapon.DisplayName
+
+    -- The Disgraced One fights with his hand whatever shotgun is equipped
+    local slash = ShotgunRules.GetWeapon(name, player:GetAttribute("Class"))
+    if slash.IsSlash then
+        AtlasImage.SetRect(gunImage, nil, {AssetId = DisgracedEffectsConfig.ASSET_ID, Rect = DisgracedEffectsConfig.Effects.SlashHand.Rects[1]})
+        gunBody.Text = string.format("Slash replaces your shotgun and cuts through everything in its spread.\n\nOrbs %d   Range %d   Damage %g", slash.MaxAmmo, slash.MaxRange, slash.MaxDamage)
+        return
+    end
+
     AtlasImage.SetRect(gunImage, SpriteConfig.Guns[name].Rect)
     gunBody.Text = string.format("%s\n\nAmmo %d   Range %d   Damage %s", weapon.Description, weapon.MaxAmmo, weapon.MaxRange, damage)
 end
@@ -345,6 +356,7 @@ function ArmoryController.Init()
     BindTabs(root, {classBox, shotgunBox}, skinsBox, indexBox)
 
     player:GetAttributeChangedSignal("Class"):Connect(ShowClass)
+    player:GetAttributeChangedSignal("Class"):Connect(ShowShotgun)
     player:GetAttributeChangedSignal("Shotgun"):Connect(ShowShotgun)
     player:GetAttributeChangedSignal("BoardSkin"):Connect(ShowSkins)
     ProfileController.OnChanged(ShowSkins)

@@ -1,10 +1,51 @@
 -- Game version shown in the corner of every screen, and the patch notes on the main menu
 -- Bump the last number for each release (a day can have several), and the middle one (resetting the last) only for a huge update
 local PatchNotes = {
-    VERSION = "0.8.2",
+    VERSION = "0.9.1",
 
     -- Newest first
     Releases = {
+        {
+            Version = "0.9.1",
+            Date = "Dec 10",
+            Title = "Siege Fixes and Economy Balance",
+            Notes = {
+                "Co-op Siege: a fallen teammate no longer vanishes from the board. His King stays standing on his tile, see-through and without his shotgun, so you can reach him and revive him.",
+                "Co-op Siege: a King whose player leaves the run is now cleared off the board.",
+                "Co-op Siege: boss Kings no longer stay on the board after you beat them.",
+                "Monarch's Morale and Unyielding no longer affect Siege's barriers, only your King and your pieces.",
+                "Siege economy: kills pay triple Silver, so a Pawn pays 3 (was 1). Boss Kings still pay 25.",
+                "Siege economy: every 10 waves, starting at wave 11, each enemy piece is worth 1 more point. Fewer come per wave, so the board is less crowded, and each kill pays 3 more Silver.",
+                "Siege economy: the Gunsmith's damage and ammo upgrades now have separate prices. Buying one no longer raises the cost of the other.",
+            },
+        },
+        {
+            Version = "0.9.0",
+            Date = "Dec 10",
+            Title = "Siege",
+            Notes = {
+                "Siege is here! Hold your base against endless waves of pieces, solo from Singleplayer or with up to 4 players from Multiplayer.",
+                "A new wave arrives every 60 seconds, and the time between waves drops the longer you last. Clear the board early and you can move, shoot, reload and repair for free until the next one. The run ends when your base's 200 health is gone or every King has fallen.",
+                "Every 10th wave is a big one: boss Kings on waves 10, 30, 50 and so on, and Elite waves with Queens in between. Beat a boss and his region's enemies join the waves for the rest of the run. From wave 11, enemies keep getting tougher.",
+                "Walls guard your base. You can shoot through them, and your King can walk through the gates. Stand next to a damaged one and press Repair to patch it up with the materials you carry.",
+                "Supply room: step onto the base's doors and press the button to go down. Refill your shells and repair materials, get healing items from Doctor Rook, and pay the Gunsmith for more damage or ammo. Every class King has his own look down there. You're safe inside, but the waves keep coming.",
+                "Intermission: after every boss and Elite wave, a wagon tavern rolls in with two merchants. Minsky sells Artifacts and Cursed Dolls, and Markel sells barriers, healing items and special slugs, all for the Silver you earn from kills. Move freely and press Ready when you're done.",
+                "New barriers from Markel: Spiked hurts whatever attacks it, Detonate explodes when enemies break it, and the Ballista fires a bolt up the board through every enemy in line.",
+                "You can't summon in Siege until you buy Minsky's Infantry Badge (Pawns, Knights and Bishops) or Royal Infantry Pendant (Rooks and Queens).",
+                "Solo Kings get 3 respawns. In co-op, the board grows with your party, and a fallen King stays down until a teammate next to him spends 6 energy to revive him.",
+                "Every wave you hold pays 20 Gold and 10 XP, even if you leave mid-run.",
+                "Siege has its own keys for Inventory (Tab), Repair (V) and two quick select slots (Z and X). Change them in Settings > Keybinds.",
+                "Siege is PC only for now.",
+                "Eight new Expedition enemies, each in its region's colors. They're in the Enemy Index once you've beaten them, and in the Practice Sandbox.",
+                "King's Throne: Guard Pawns march in a wall, and their shields block every hit from the front, so strike from the side or behind. Regents now come in pairs when the army can afford it, each covering half the board.",
+                "Thorned Forest: Archer Bishops snipe along straight and diagonal lines from up to 4 tiles away, and Scout Pawns hide spike traps near your King.",
+                "Cliffside: Prowler Rooks turn invisible, but your shots still hit them. Skirmisher Pawns can dodge your shots.",
+                "Outskirts: Sharpshooter Knights fire a revolver from up to 3 tiles away, and Dynamiter Pawns throw dynamite that blows up a turn later. Stay out of the red tiles.",
+                "Gravehollow: Grave Knights grab your King from up to 3 tiles away and drag him into reach of their allies.",
+                "The Fallen Knight's army is now only Fallen pieces, and every Fallen Pawn, Bishop and Rook can also move and attack 1 tile in any direction like a King.",
+                "When several callouts show over the board at once, they now stack instead of covering each other.",
+            },
+        },
         {
             Version = "0.8.2",
             Date = "Dec 8",

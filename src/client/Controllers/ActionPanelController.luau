@@ -207,7 +207,7 @@ function ActionPanelController.SetClass(className)
     end
 end
 
--- Renames one class action's button (the Honored One's Special shows its current mode)
+-- Renames one class action's button (a Special with two modes shows the one in use)
 function ActionPanelController.SetAbilityLabel(action, name, description)
     abilities[action] = {Name = name, Description = description}
 
@@ -220,6 +220,16 @@ function ActionPanelController.SetAbilityLabel(action, name, description)
 
     if ActionPanelController.HoveredAction == action then
         ShowTooltip(action)
+    end
+end
+
+-- Renames an action to suit the class (the Disgraced One channels instead of reloading)
+function ActionPanelController.SetActionLabel(action, text)
+    local button = buttonsByAction[action]
+    local label = button and button:FindFirstChild("Label")
+
+    if label then
+        label.Text = text
     end
 end
 

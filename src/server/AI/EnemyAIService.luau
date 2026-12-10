@@ -551,9 +551,16 @@ local function AddShots(context, piece, options)
 
             if hitTiles then
                 local hits = {}
+                local counted = {}
 
                 for _, tile in pairs(hitTiles) do
                     local hitTarget = context.Targets[GetKey(tile.Column, tile.Row)]
+
+                    -- The Altar covers several tiles but only takes the blast once
+                    if hitTarget and counted[hitTarget] then continue end
+                    if hitTarget then
+                        counted[hitTarget] = true
+                    end
 
                     -- Blasts into the Outlaw's smoke only land part of the time, so they count for less
                     local hitChance = context.Match:GetHitChance(tile.Column, tile.Row)
@@ -668,7 +675,7 @@ local function LimitToRules(context, piece, options, rules)
                     table.insert(allowed, {Type = "BaseAttack", Column = piece.Column, Row = piece.Row, TargetColumn = column, TargetRow = row})
                 elseif target and context.Health[target] > 0 then
                     local damage = piece:GetDamage()
-                    local isCapture = not target.isKing and damage >= context.Health[target]
+                    local isCapture = not target.isKing and damage >= context.Health[target] and not PieceRules.IsWide(target.Type)
 
                     table.insert(allowed, {
                         Type = "Attack",
@@ -678,7 +685,7 @@ local function LimitToRules(context, piece, options, rules)
                         TargetRow = row,
                         Hits = {{Target = target, Damage = damage}},
                     })
-                elseif not context.Occupied[key] then
+                elseif not context.Occupied[key] and not context.Match:IsMoveBlocked(piece) then
                     table.insert(allowed, {Type = "Move", Column = column, Row = row})
                 end
             end
@@ -713,7 +720,7 @@ local function GetOptions(context, piece)
             local damage = piece:GetDamage()
 
             -- A kill on a summoned piece captures its square, so the attacker ends the turn there
-            local isCapture = not target.isKing and damage >= context.Health[target]
+            local isCapture = not target.isKing and damage >= context.Health[target] and not PieceRules.IsWide(target.Type)
 
             table.insert(options, {
                 Type = "Attack",
@@ -762,7 +769,12 @@ local function GetOptions(context, piece)
         moveCap = math.min(moveCap or lowHealthRange, lowHealthRange)
     end
 
+    -- A piece scared stiff by the Disgraced One attacks from where it stands or stays put
+    local isScared = context.Match:IsMoveBlocked(piece)
+
     for _, move in pairs(PieceRules.GetMoves(piece.Type, piece.Team, piece.Column, piece.Row, IsMoveBlocked)) do
+        if isScared then break end
+
         if not moveCap or BoardRules.GetDistance(piece.Column, piece.Row, move.Column, move.Row) <= moveCap then
             table.insert(options, {Type = "Move", Column = move.Column, Row = move.Row})
         end

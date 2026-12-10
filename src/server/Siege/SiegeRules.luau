@@ -67,7 +67,7 @@ function SiegeRules:GetKing(side)
     if not king then
         -- Each King starts with a full bag on top of the team's shells
         king = {Bag = SiegeConfig.BAG_SIZE, Silver = 0, Respawns = SiegeConfig.RESPAWNS, Materials = 0, Inventory = {}, isSkipping = false,
-            Upgrades = 0, isInRoom = false, RoomSpot = nil, LastRoomWalk = 0,
+            Upgrades = {Damage = 0, Ammo = 0}, isInRoom = false, RoomSpot = nil, LastRoomWalk = 0,
             -- Bought barriers and slugs he carries (name -> count), the slug Reload loads (nil for the bag's shells), and
             -- the special slugs in the gun: shell number (1 is at the bottom, the last one fires first) -> slug name
             Barriers = {}, Slugs = {}, LoadSlug = nil, Chamber = {},
@@ -200,6 +200,7 @@ function SiegeRules:RollWave(wave, match, players)
         Taken = taken,
         -- Siege waves only field Regents when they're rolled, not a pair in every wave
         NoMinimums = true,
+        ExtraPoints = SiegeConfig.GetExtraPoints(wave),
     })
 
     table.move(extras, 1, #extras, #enemies + 1, enemies)
@@ -631,15 +632,16 @@ function SiegeRules:Revive(match, side, kingId)
     match:SendTurnState()
 end
 
--- A co-op player left the run: his body (if he was down) is cleared away, he leaves the supply room, and the Ready
+-- A co-op player left the run: his King is cleared away (downed or not), he leaves the supply room, and the Ready
 -- vote and wave sizes go by who's left
 function SiegeRules:OnSideLeft(match, side)
     if self.Downed[side] then
         local king = side.King
         self.Downed[side] = nil
         self.Walls[king.Column * 100 + king.Row] = nil
-        match:SendAll("PieceDamaged", king.Id, 0)
     end
+
+    match:SendAll("KingLeft", side.King.Id)
 
     self:LeaveSupply(match, side)
     self.Ready[side] = nil
@@ -719,7 +721,8 @@ function SiegeRules:OnPieceKilled(match, piece, attacker)
     -- Kills by the barriers' spikes and blasts pay no Silver
     if attacker then
         local king = self:GetKing(attacker)
-        local silver = piece.Type == "King" and SiegeConfig.BOSS_SILVER or (Points[piece.Type] or 1) * SiegeConfig.SILVER_PER_POINT
+        local silver = piece.Type == "King" and SiegeConfig.BOSS_SILVER
+            or ((Points[piece.Type] or 1) + SiegeConfig.GetExtraPoints(self.Wave)) * SiegeConfig.SILVER_PER_POINT
 
         -- Most kills pay too little for 25% to be a whole Silver, so the rest is kept until it is
         if match:HasArtifact("SilverHorseshoe", attacker) then
@@ -1086,18 +1089,18 @@ function SiegeRules:Repair(match, side, pieceId)
 end
 
 -- The Gunsmith in the supply room: kind is "Damage" (+1 shotgun damage) or "Ammo" (room for one more shot, which the
--- next reload fills). Either one doubles the price of the next
+-- next reload fills). Each doubles only its own price
 function SiegeRules:UpgradeShotgun(match, side, kind)
     if kind ~= "Damage" and kind ~= "Ammo" then return end
     if not match:IsSideTurn(side) then return end
     if not SiegeConfig.IsDoor(side.King.Column, side.King.Row) then return end
 
     local state = self:GetKing(side)
-    local price = SiegeConfig.GetUpgradePrice(state.Upgrades)
+    local price = SiegeConfig.GetUpgradePrice(state.Upgrades[kind])
     if state.Silver < price then return end
 
     state.Silver -= price
-    state.Upgrades += 1
+    state.Upgrades[kind] += 1
 
     if kind == "Damage" then
         side.King.DamageBonus += SiegeConfig.Gunsmith.DAMAGE
@@ -1243,8 +1246,10 @@ function SiegeRules:GetState(match, side)
         Inventory = king.Inventory,
         Stock = self.Stock,
         Silver = king.Silver,
-        Upgrades = king.Upgrades,
-        UpgradePrice = SiegeConfig.GetUpgradePrice(king.Upgrades),
+        UpgradePrices = {
+            Damage = SiegeConfig.GetUpgradePrice(king.Upgrades.Damage),
+            Ammo = SiegeConfig.GetUpgradePrice(king.Upgrades.Ammo),
+        },
         -- What each Gunsmith upgrade has added so far
         GunDamage = side.King.DamageBonus,
         MaxAmmo = side.King:GetMaxAmmo(),

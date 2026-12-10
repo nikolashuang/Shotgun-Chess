@@ -5,17 +5,30 @@ local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
 local RegionalSpriteConfig = require(ReplicatedStorage.Shared.Sprites.RegionalSpriteConfig)
 local SiegeSpriteConfig = require(ReplicatedStorage.Shared.Sprites.SiegeSpriteConfig)
 local ClassKingConfig = require(ReplicatedStorage.Shared.Sprites.ClassKingConfig)
+local DisgracedEffectsConfig = require(ReplicatedStorage.Shared.Sprites.DisgracedEffectsConfig)
 local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local SpeedController = require(script.Parent.Parent.Controllers.SpeedController)
 
 local activeSprites = {}
 
+-- The Disgraced One's small black crown, floating in front of the King's face; in sprite pixels and seconds
+local CROWN_CLASS = "DisgracedOne"
+local CROWN_BOB = 0.5
+local CROWN_BOB_TIME = 2.4
+-- Where the crown's top middle goes on each frame, just under his gold cross
+local CROWN_SPOTS = {
+    Idle = {{16, 9}, {16, 9}, {16, 9}, {16, 9}},
+    Hop = {{16, 12}, {16, 6}, {16, 7}, {16, 9}, {16, 12}, {16, 9}},
+    Hit = {{18, 12}, {14, 7}, {16, 9}},
+    Recoil = {{16, 11}, {16, 10}, {16, 8}, {16, 9}},
+}
+
 local AnimatedSpriteClass = {}
 
 AnimatedSpriteClass.__index = AnimatedSpriteClass
 
--- Regional enemies and Siege's barriers have their own sheets once uploaded; nil means the piece atlas
-local EXTRA_SHEETS = {RegionalSpriteConfig, SiegeSpriteConfig}
+-- Regional enemies, Siege's barriers and the Altar of Carnage have their own sheets once uploaded; nil means the piece atlas
+local EXTRA_SHEETS = {RegionalSpriteConfig, SiegeSpriteConfig, DisgracedEffectsConfig}
 
 function AnimatedSpriteClass.GetSheet(pieceName)
     for _, sheet in ipairs(EXTRA_SHEETS) do
@@ -41,7 +54,10 @@ function AnimatedSpriteClass.new(pieceName, parent, team, outfit)
     self.Image = Instance.new("ImageLabel")
     self.Image.Name = pieceName .. "Sprite"
     self.Image.BackgroundTransparency = 1
-    self.Image.ImageRectSize = Vector2.new(SpriteConfig.CELL, SpriteConfig.CELL)
+    -- The Altar's sheet has bigger cells than the pieces'
+    self.Cell = self.Sheet and self.Sheet.CELL or SpriteConfig.CELL
+    self.Stride = self.Sheet and self.Sheet.STRIDE or SpriteConfig.STRIDE
+    self.Image.ImageRectSize = Vector2.new(self.Cell, self.Cell)
     self.Image.ResampleMode = Enum.ResamplerMode.Pixelated
     self.Image.Interactable = false
     self.Image.ImageColor3 = standIn and standIn.Tint or Color3.new(1, 1, 1)
@@ -52,6 +68,8 @@ function AnimatedSpriteClass.new(pieceName, parent, team, outfit)
     self.LastFrame = 0
     self.isPlaying = false
     self.OnFinished = nil
+
+    self.Crown = nil
 
     self:SetOutfit(outfit)
 
@@ -68,6 +86,7 @@ function AnimatedSpriteClass:SetOutfit(outfit)
     local classRows = isUploaded and self.PieceName == "King" and outfit and ClassKingConfig.Classes[outfit]
 
     self.Outfit = classRows and outfit or nil
+    self:SetCrown(self.PieceName == "King" and outfit == CROWN_CLASS)
 
     if classRows then
         self.Rows = classRows
@@ -89,6 +108,55 @@ function AnimatedSpriteClass:SetOutfit(outfit)
     end
 end
 
+-- cell is how many sprite pixels wide the parent is
+function AnimatedSpriteClass.NewCrown(parent, cell)
+    local rect = DisgracedEffectsConfig.Effects.FloatCrown.Rects[1]
+
+    local crown = Instance.new("ImageLabel")
+    crown.Name = "FloatCrown"
+    crown.BackgroundTransparency = 1
+    crown.Image = DisgracedEffectsConfig.ASSET_ID
+    crown.ImageRectOffset = Vector2.new(rect[1], rect[2])
+    crown.ImageRectSize = Vector2.new(rect[3], rect[4])
+    crown.ResampleMode = Enum.ResamplerMode.Pixelated
+    crown.AnchorPoint = Vector2.new(0.5, 0)
+    crown.Size = UDim2.fromScale(rect[3] / cell, rect[4] / cell)
+    crown.Interactable = false
+    crown.Parent = parent
+
+    return crown
+end
+
+function AnimatedSpriteClass:SetCrown(isShown)
+    if not isShown then
+        if self.Crown then
+            self.Crown:Destroy()
+            self.Crown = nil
+        end
+        return
+    end
+
+    if self.Crown then return end
+
+    self.Crown = AnimatedSpriteClass.NewCrown(self.Image, SpriteConfig.CELL)
+    self:StepCrown(time())
+end
+
+-- Follows his face, bobbing gently, and fades with him; it's gone once he falls
+function AnimatedSpriteClass:StepCrown(now)
+    if not self.Crown then return end
+
+    local spots = CROWN_SPOTS[self.Anim or "Idle"]
+    self.Crown.Visible = spots ~= nil
+    if not spots then return end
+
+    local spot = spots[self.Frame] or spots[1]
+    local bob = math.sin(now / CROWN_BOB_TIME * math.pi * 2) * CROWN_BOB
+    self.Crown.Position = UDim2.fromScale(spot[1] / SpriteConfig.CELL, (spot[2] + bob) / SpriteConfig.CELL)
+    self.Crown.ImageTransparency = self.Image.ImageTransparency
+    self.Crown.ZIndex = self.Image.ZIndex
+end
+
 -- Siege's barriers show cracks as they lose health: each damage stage is its own column on their sheet
 function AnimatedSpriteClass:SetHealthShare(share)
     local sheet = self.Sheet
@@ -108,7 +176,7 @@ end
 
 function AnimatedSpriteClass:SetFrame(frame)
     self.Frame = frame
-    self.Image.ImageRectOffset = Vector2.new(self.TeamOffset + (frame - 1) * SpriteConfig.STRIDE, self.Rows[self.Anim])
+    self.Image.ImageRectOffset = Vector2.new(self.TeamOffset + (frame - 1) * self.Stride, self.Rows[self.Anim])
 end
 
 function AnimatedSpriteClass:Play(anim, onFinished)
@@ -167,6 +235,7 @@ RunService.RenderStepped:Connect(function()
 
     for sprite in pairs(activeSprites) do
         sprite:Step(now)
+        sprite:StepCrown(now)
     end
 end)
 

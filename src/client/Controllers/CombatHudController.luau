@@ -10,6 +10,7 @@ local ArtifactTooltip = require(script.Parent.Parent.UI.ArtifactTooltip)
 local ShotgunController = require(script.Parent.ShotgunController)
 local SummonPanelController = require(script.Parent.SummonPanelController)
 local PieceController = require(script.Parent.PieceController)
+local DisgracedEffectsController = require(script.Parent.DisgracedEffectsController)
 local SoundController = require(script.Parent.SoundController)
 
 local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BoardRemote")
@@ -56,6 +57,9 @@ local PORTRAIT_SIZE = 12
 local PORTRAIT_INSET = 10
 
 local fireLabel = nil
+local ammoBar = nil
+-- The Disgraced One's hand and energy orbs, shown in place of the gun icon and shells; made the first time he plays
+local slashHand, orbRow = nil, nil
 local gunIcon = nil
 local slugFrame = nil
 -- The HUD's single-row layout, swapped for slugGrid when the slugs need more than one row
@@ -78,6 +82,7 @@ local energy, maxEnergy = 0, 1
 local previewCost = 0
 local dividerCount = 0
 local shotgunName = nil
+local className = nil
 local kingCard = nil
 local kingMaxHealth = 1
 local companionTemplate = nil
@@ -90,10 +95,12 @@ local companionOrder = {}
 local CombatHudController = {}
 
 local function UpdateFireLabel(mode)
-    local weapon = ShotgunRules.GetWeapon(shotgunName)
+    local weapon = ShotgunRules.GetWeapon(shotgunName, className)
     if not weapon then return end
 
-    if mode == "Alt" and weapon.AltMode then
+    if weapon.IsSlash then
+        fireLabel.Text = weapon.DisplayName
+    elseif mode == "Alt" and weapon.AltMode then
         fireLabel.Text = ALT_MODE_NAMES[weapon.AltMode]
     else
         fireLabel.Text = "Shoot"
@@ -112,6 +119,30 @@ local function ShowGunTooltip()
 
     local body = string.format("%s\n\nAmmo %d   Range %d   Damage %s", weapon.Description, weapon.MaxAmmo, weapon.MaxRange, damage)
     ArtifactTooltip.ShowText(weapon.DisplayName, body, gunIcon)
+end
+
+local function ShowSlashTooltip()
+    local weapon = ShotgunRules.GetWeapon(shotgunName, className)
+    local body = string.format("Cuts through everything in its spread. Each one spends an energy orb; Channel to bring them back.\n\nOrbs %d   Range %d   Damage %g", weapon.MaxAmmo, weapon.MaxRange, weapon.MaxDamage)
+    ArtifactTooltip.ShowText(weapon.DisplayName, body, slashHand)
+end
+
+local function ShowSlashHud(isSlash)
+    if isSlash and not slashHand then
+        slashHand, orbRow = DisgracedEffectsController.NewHud(ammoBar)
+        slashHand.MouseEnter:Connect(ShowSlashTooltip)
+        slashHand.MouseLeave:Connect(function()
+            ArtifactTooltip.Hide(slashHand)
+        end)
+    end
+
+    gunIcon.Visible = not isSlash
+    slugFrame.Visible = not isSlash
+
+    if slashHand then
+        slashHand.Visible = isSlash
+        orbRow.Visible = isSlash
+    end
 end
 
 local function DrawSlugs()
@@ -142,6 +173,9 @@ end
 
 -- Sent before the new turn state; shells load into the HUD one per pump instead of appearing all at once
 local function OnReloaded()
+    -- Channel has no shells to pump; the orbs light up with the new turn state
+    if slashHand and slashHand.Visible then return end
+
     local thisReload = {Loaded = ammo, Target = #slugs, Pending = 0}
     reload = thisReload
     ShotgunController.BeginReload()
@@ -314,8 +348,15 @@ local function Update(state)
         AtlasImage.SetRect(gunIcon, SpriteConfig.Guns[shotgunName].Rect)
     end
 
+    className = state.Class
+    ShowSlashHud(ShotgunRules.GetWeapon(shotgunName, className).IsSlash == true)
+
     UpdateFireLabel(ShotgunController.GetMode())
     UpdateAmmo(state.Ammo, state.MaxAmmo)
+
+    if slashHand and slashHand.Visible then
+        DisgracedEffectsController.SetHudOrbs(orbRow, state.Ammo, state.MaxAmmo)
+    end
     UpdateEnergy(state.Energy, state.MaxEnergy)
 
     chargeFill.Size = UDim2.fromScale(state.UltimateCharge / state.MaxUltimateCharge, 1)
@@ -462,7 +503,7 @@ function CombatHudController.Init()
     local root = hud:WaitForChild("Root")
     local actionPanel = root:WaitForChild("ActionPanel")
     local ultimateButton = root:WaitForChild("AbilityPanel"):WaitForChild("UltimateButton")
-    local ammoBar = root:WaitForChild("AmmoBar")
+    ammoBar = root:WaitForChild("AmmoBar")
     local energyPanel = root:WaitForChild("EnergyPanel")
 
     fireLabel = actionPanel:WaitForChild("FireButton"):WaitForChild("Label")
