@@ -95,11 +95,9 @@ function DisgracedRules.GetFlameArrow(kingColumn, kingRow, targetX, targetY, isE
     return flown
 end
 
--- Where the Altar of Carnage goes: the middle tile of the free 3x3 closest to right behind the King, or nil with no room
--- forward is the way the King's team faces (1 or -1); isFree(column, row) is true for tiles it can stand on
-function DisgracedRules.GetAltarTile(kingColumn, kingRow, forward, isFree)
+-- The middle tile of the free 3x3 closest to a tile, or nil with no room; isFree(column, row) is true for tiles it can stand on
+function DisgracedRules.GetNearestAltarTile(wantedColumn, wantedRow, isFree)
     local footprint = PieceConfig.FOOTPRINT.Altar
-    local wantedRow = kingRow - forward * (footprint + 1)
     local bestColumn, bestRow, bestDistance = nil, nil, math.huge
 
     local function HasRoom(column, row)
@@ -114,7 +112,7 @@ function DisgracedRules.GetAltarTile(kingColumn, kingRow, forward, isFree)
 
     for column = 1 + footprint, BoardConfig.SIZE - footprint do
         for row = 1 + footprint, BoardConfig.SIZE - footprint do
-            local distance = (column - kingColumn) ^ 2 + (row - wantedRow) ^ 2
+            local distance = (column - wantedColumn) ^ 2 + (row - wantedRow) ^ 2
 
             if distance < bestDistance and HasRoom(column, row) then
                 bestColumn, bestRow, bestDistance = column, row, distance
@@ -123,6 +121,12 @@ function DisgracedRules.GetAltarTile(kingColumn, kingRow, forward, isFree)
     end
 
     return bestColumn, bestRow
+end
+
+-- Where the Altar of Carnage goes: as close as it fits to right behind the King
+-- forward is the way the King's team faces (1 or -1)
+function DisgracedRules.GetAltarTile(kingColumn, kingRow, forward, isFree)
+    return DisgracedRules.GetNearestAltarTile(kingColumn, kingRow - forward * (PieceConfig.FOOTPRINT.Altar + 1), isFree)
 end
 
 return DisgracedRules

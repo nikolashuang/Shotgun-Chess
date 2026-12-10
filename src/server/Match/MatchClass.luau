@@ -3352,12 +3352,12 @@ function MatchClass:EnemyShoot(piece, aimX, aimY)
     local struck = {}
 
     for _, tile in pairs(hitTiles) do
-        local piece = self:GetPieceAt(tile.Column, tile.Row)
-        if piece and struck[piece] then continue end
+        local target = self:GetPieceAt(tile.Column, tile.Row)
+        if target and struck[target] then continue end
 
         if IsWhiteTile(tile.Column, tile.Row) and self:RollHit(tile.Column, tile.Row) then
-            if piece then
-                struck[piece] = true
+            if target then
+                struck[target] = true
             end
 
             local distance = BoardRules.GetDistance(piece.Column, piece.Row, tile.Column, tile.Row)

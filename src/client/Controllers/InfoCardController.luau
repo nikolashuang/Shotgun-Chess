@@ -193,7 +193,8 @@ end
 -- The head crop of whatever the board sprite shows, tint and class outfit included
 local function SetPortrait(rig)
     local sprite = rig.Sprite
-    local headRow = (sprite.Sheet or SpriteConfig).HeadRows[sprite.PieceName] or 0
+    local sheet = sprite.Sheet or SpriteConfig
+    local headRow = sheet.PortraitRows and sheet.PortraitRows[sprite.PieceName] or sheet.HeadRows[sprite.PieceName] or 0
 
     portrait.Image = sprite.Image.Image
     portrait.ImageColor3 = sprite.Image.ImageColor3

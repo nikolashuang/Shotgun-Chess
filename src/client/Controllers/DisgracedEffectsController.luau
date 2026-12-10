@@ -117,6 +117,8 @@ local function Play(image, effectName, isLooped, startFrame)
         while true do
             task.wait(effect.FrameTime)
             if not image.Parent then return end
+            -- A spent orb holds still until Channel lights it again
+            if image:GetAttribute("Lit") == false then continue end
 
             frame += 1
 

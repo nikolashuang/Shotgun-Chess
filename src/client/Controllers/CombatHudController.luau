@@ -123,7 +123,7 @@ end
 
 local function ShowSlashTooltip()
     local weapon = ShotgunRules.GetWeapon(shotgunName, className)
-    local body = string.format("Cuts through everything in its spread. Each one spends an energy orb; Channel to bring them back.\n\nOrbs %d   Range %d   Damage %g", weapon.MaxAmmo, weapon.MaxRange, weapon.MaxDamage)
+    local body = string.format("Cuts through everything in its spread. Each one spends 1 of your %d energy; Channel to bring it all back.\n\nEnergy %d   Range %d   Damage %g", weapon.MaxAmmo, weapon.MaxAmmo, weapon.MaxRange, weapon.MaxDamage)
     ArtifactTooltip.ShowText(weapon.DisplayName, body, slashHand)
 end
 

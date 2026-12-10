@@ -4,6 +4,8 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
 local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local BoardRules = require(ReplicatedStorage.Shared.Board.BoardRules)
+local PieceRules = require(ReplicatedStorage.Shared.Board.PieceRules)
+local DisgracedRules = require(ReplicatedStorage.Shared.Combat.DisgracedRules)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 local SiegeConfig = require(ReplicatedStorage.Shared.Siege.SiegeConfig)
 local SupplyRoomFloor = require(ReplicatedStorage.Shared.UI.SupplyRoomFloor)
@@ -385,6 +387,24 @@ end
 
 --INTERMISSION--
 
+-- The Altar of Carnage needs a free 3x3, so it goes to the nearest one, or comes down if there's none
+function SiegeRules:MoveAltar(match, altar)
+    local column, row = DisgracedRules.GetNearestAltarTile(altar.Column, altar.Row, function(tileColumn, tileRow)
+        if not self:CanSummonAt(match, tileColumn, tileRow) or match:IsWall(tileColumn, tileRow) then return false end
+
+        return match:GetPieceAt(tileColumn, tileRow) == altar or not match:IsOccupied(tileColumn, tileRow)
+    end)
+
+    if not column then
+        match.Pieces[altar.Id] = nil
+        match:SendAll("PieceDamaged", altar.Id, 0)
+        return
+    end
+
+    altar.Column, altar.Row = column, row
+    match:SendAll("PieceMoved", altar.Id, column, row)
+end
+
 -- The wagon tavern and the merchants take their tiles; anyone standing (or lying) there is moved out of the way
 function SiegeRules:PlaceCamp(match)
     self.Camp = SiegeConfig.GetCampTiles()
@@ -409,7 +429,9 @@ function SiegeRules:PlaceCamp(match)
 
         local piece = match:GetPieceAt(tile[1], tile[2])
 
-        if piece then
+        if piece and PieceRules.IsWide(piece.Type) then
+            self:MoveAltar(match, piece)
+        elseif piece then
             piece.Column, piece.Row = match:GetNearestFreeTile(tile[1], tile[2])
             match:SendAll("PieceMoved", piece.Id, piece.Column, piece.Row)
         end

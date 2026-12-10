@@ -110,7 +110,7 @@ local function ShowShotgun()
     local slash = ShotgunRules.GetWeapon(name, player:GetAttribute("Class"))
     if slash.IsSlash then
         AtlasImage.SetRect(gunImage, nil, {AssetId = DisgracedEffectsConfig.ASSET_ID, Rect = DisgracedEffectsConfig.Effects.SlashHand.Rects[1]})
-        gunBody.Text = string.format("Slash replaces your shotgun and cuts through everything in its spread.\n\nOrbs %d   Range %d   Damage %g", slash.MaxAmmo, slash.MaxRange, slash.MaxDamage)
+        gunBody.Text = string.format("Slash replaces your shotgun and cuts through everything in its spread.\n\nEnergy %d   Range %d   Damage %g", slash.MaxAmmo, slash.MaxRange, slash.MaxDamage)
         return
     end
 

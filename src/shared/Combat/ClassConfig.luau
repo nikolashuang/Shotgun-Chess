@@ -176,7 +176,7 @@ local ClassConfig = {
         DisgracedOne = {
             DisplayName = "Disgraced One",
             DevOnly = true,
-            Passive = "Intimidate and Slash: Enemies within 2 tiles can't move. Slash replaces your shotgun: 8 damage through everything in a 4 tile Pump spread. Each one spends an energy orb; Channel brings all 5 back.",
+            Passive = "Intimidate and Slash: Enemies within 2 tiles can't move. Slash replaces your shotgun: 8 damage through everything in a 4 tile Pump spread. Each one spends 1 of your 5 energy; Channel brings it all back.",
             Special = "Global Slash / Flame Arrow: Right Click swaps. Global Slash (4 energy) cuts everything in front of you, 10 tiles wide to the board's edge, for 1000 damage. Flame Arrow (2 energy) flies at the first enemy in a line and blows up in a 5x5 for 10 damage.",
             Ultimate = "Altar of Carnage: Raise a 3x3 Altar with 20 health behind your King. Every enemy takes 5 damage at the start of each of your turns until it's destroyed.",
 
