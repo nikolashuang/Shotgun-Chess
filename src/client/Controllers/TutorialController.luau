@@ -66,6 +66,9 @@ local getCommandPieceId = nil
 
 local isRunning = false
 local isIntroDone = false
+-- The session's opening (logo, curtains and, for first-time players, the tutorial's own opening) has finished
+local isOpeningDone = false
+local openingDoneListeners = {}
 -- The first profile snapshot has arrived, so it's known whether the tutorial is due
 local hasProfile = false
 -- Bumped whenever a new lesson starts, so an older one still talking stops
@@ -893,7 +896,22 @@ local function PlaySessionOpening()
         LandKing()
     end
 
+    isOpeningDone = true
+    for _, callback in ipairs(openingDoneListeners) do
+        task.spawn(callback)
+    end
+
     OfferMobileTutorial(isTutorial)
+end
+
+-- callback runs once the session's opening has finished (right away if it already has)
+function TutorialController.OnOpeningDone(callback)
+    if isOpeningDone then
+        task.spawn(callback)
+        return
+    end
+
+    table.insert(openingDoneListeners, callback)
 end
 
 local init = false

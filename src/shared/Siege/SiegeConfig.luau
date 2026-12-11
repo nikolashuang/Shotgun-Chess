@@ -194,6 +194,8 @@ local SiegeConfig = {
         MEDICAL_MAX = 5,
         Vial = {Price = 75, Chance = 0.15},
         Slugs = {Price = 40, Chance = 0.1, COUNT = 20},
+        -- Always stocked, as many as the team can pay for; each buy adds COUNT to the plank pile
+        Materials = {Price = 30, COUNT = 5, DisplayName = "Repair Materials", Description = "5 repair materials for the team's plank pile."},
     },
 
     -- Minsky offers each player his own STOCK artifacts, and sometimes one hand sewn doll. What they do is in
@@ -228,6 +230,9 @@ local SiegeConfig = {
     -- Repair materials: a team pool, and each King carries his own (starting with none), filled at the plank pile
     TEAM_MATERIALS = 30,
     MATERIALS_CARRIED = 8,
+    -- The pile gets MATERIALS_RESTOCK more at the start of every MATERIALS_RESTOCK_EVERY-th wave
+    MATERIALS_RESTOCK = 10,
+    MATERIALS_RESTOCK_EVERY = 10,
 
     -- Two layers, Heavy with Light Barriers filling their gaps: a straight outer wall across row 5, and the last line,
     -- an L-shaped wall on each side of the doors with its own gap on row 3
@@ -248,6 +253,7 @@ end
 -- The name and description of anything the Inventory or Markel lists: items, barriers and slugs
 function SiegeConfig.GetGoods(name)
     return SiegeConfig.Items[name] or SiegeConfig.Barriers[name] or SiegeConfig.Slugs[name]
+        or (name == "Materials" and SiegeConfig.Markel.Materials or nil)
 end
 
 function SiegeConfig.IsPassable(pieceType)

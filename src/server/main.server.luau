@@ -14,6 +14,7 @@ local CrateService = require(ServerScriptService.Player.CrateService)
 local MirrorRules = require(ServerScriptService.Match.MirrorRules)
 local TutorialService = require(ServerScriptService.Tutorial.TutorialService)
 local SiegeService = require(ServerScriptService.Siege.SiegeService)
+local ChatService = require(ServerScriptService.Chat.ChatService)
 
 local BoardRemote = ReplicatedStorage.Remotes.BoardRemote
 
@@ -45,6 +46,10 @@ ProfileService.Init()
 LoadoutService.Init()
 -- Both places take receipts, since Roblox retries an unfinished purchase wherever the player joins next
 PurchaseService.Init()
+-- Chat runs in both places; teams come from the match a player is in
+ChatService.Init(function(player)
+    return Matches[player]
+end)
 
 if isDuelPlace then
     DuelPlaceService.Init(StartMatch)

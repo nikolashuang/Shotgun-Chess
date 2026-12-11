@@ -69,7 +69,7 @@ function SiegeRules:GetKing(side)
     if not king then
         -- Each King starts with a full bag on top of the team's shells
         king = {Bag = SiegeConfig.BAG_SIZE, Silver = 0, EarlyGold = 0, Respawns = SiegeConfig.RESPAWNS, Materials = 0, Inventory = {}, isSkipping = false,
-            Upgrades = {Damage = 0, Ammo = 0}, isInRoom = false, RoomSpot = nil, LastRoomWalk = 0,
+            Upgrades = {Damage = 0, Ammo = 0}, isInRoom = false, hasSatOut = false, RoomSpot = nil, LastRoomWalk = 0,
             -- Bought barriers and slugs he carries (name -> count), the slug Reload loads (nil for the bag's shells), and
             -- the special slugs in the gun: shell number (1 is at the bottom, the last one fires first) -> slug name
             Barriers = {}, Slugs = {}, LoadSlug = nil, Chamber = {},
@@ -230,6 +230,10 @@ end
 function SiegeRules:SendWave(match)
     self.Wave += 1
     self.NextWaveAt = time() + SiegeConfig.GetWaveTime(self.Wave)
+
+    if self.Wave % SiegeConfig.MATERIALS_RESTOCK_EVERY == 0 then
+        self.Materials += SiegeConfig.MATERIALS_RESTOCK
+    end
     self.Ready = {}
 
     for _, enemy in ipairs(self:RollWave(self.Wave, match)) do
@@ -336,11 +340,16 @@ function SiegeRules:OnPlayerTurn(match)
 
     self:CheckClear(match)
 
-    -- A King who just respawned is still getting up: his turn ends straight away
+    -- Kings in the supply room sit the turn out, and a King who just respawned is still getting up: their turns end
+    -- straight away
     for _, side in ipairs(match:GetTeamSides("White")) do
         local king = self:GetKing(side)
 
-        if king.isSkipping then
+        if king.isInRoom then
+            task.defer(function()
+                self:SitOutTurn(match, side)
+            end)
+        elseif king.isSkipping then
             king.isSkipping = false
             side:Send("SiegeCall", "Getting back up - turn skipped")
             task.defer(function()
@@ -933,6 +942,34 @@ function SiegeRules:EnterSupply(match, side)
 
     side:Send("SupplyRoom", true, others)
     self:SendRoomKing(match, side, "Enter", side.ClassName, x, y)
+    self:SitOutTurn(match, side)
+end
+
+-- In co-op a King in the supply room ends his turn every turn until he leaves, so teammates on the board don't wait on
+-- him; it can't be taken back while he's inside. Solo, or with every King down there, turns run on the timer as before
+function SiegeRules:SitOutTurn(match, side)
+    if not match.isCoop or not match.isActive or match.Phase ~= "PlayerTurn" or self.isIntermission then return end
+    if not self:GetKing(side).isInRoom or not match:IsSideTurn(side) then return end
+
+    local isAnyoneOutside = false
+    for _, other in ipairs(match:GetTeamSides("White")) do
+        if other ~= side and not other.isOut and not self.Downed[other] and not self:GetKing(other).isInRoom then
+            isAnyoneOutside = true
+        end
+    end
+    if not isAnyoneOutside then return end
+
+    match:EndTurn(side)
+    side.canResume = false
+    self:GetKing(side).hasSatOut = true
+end
+
+-- A King inside can use the room's stations whether or not his turn has been ended for him
+function SiegeRules:CanUseRoom(match, side)
+    if side.isOut then return false end
+    if self:GetKing(side).isInRoom then return true end
+
+    return match:IsSideTurn(side)
 end
 
 -- Tells side's teammates what his King is doing in the supply room: "Enter" (class, x, y), "Walk" (x, y) or "Leave"
@@ -965,6 +1002,15 @@ function SiegeRules:LeaveSupply(match, side)
 
     king.isInRoom = false
     self:SendRoomKing(match, side, "Leave")
+
+    local hasSatOut = king.hasSatOut
+    king.hasSatOut = false
+
+    if hasSatOut and side.hasEndedTurn and not side.isOut and match.isActive and match.Phase == "PlayerTurn"
+        and match.ActiveTeam == side.Team then
+        side.hasEndedTurn = false
+        match:SendTurnState()
+    end
 end
 
 -- The gun loads the picked slugs first, then shells from the King's bag; returns how many it gets. With the Resource
@@ -1142,7 +1188,7 @@ end
 -- next reload fills). Each doubles only its own price
 function SiegeRules:UpgradeShotgun(match, side, kind)
     if kind ~= "Damage" and kind ~= "Ammo" then return end
-    if not match:IsSideTurn(side) then return end
+    if not self:CanUseRoom(match, side) then return end
     if not SiegeConfig.IsDoor(side.King.Column, side.King.Row) then return end
 
     local state = self:GetKing(side)
@@ -1162,10 +1208,9 @@ function SiegeRules:UpgradeShotgun(match, side, kind)
     match:SendTurnState()
 end
 
--- kind is "Ammo" (the Ammo Cabinet) or an item name (Doctor Rook hands one over); only from the supply room, during
--- the player's turn
+-- kind is "Ammo" (the Ammo Cabinet) or an item name (Doctor Rook hands one over); only from the supply room
 function SiegeRules:Supply(match, side, kind)
-    if not match:IsSideTurn(side) then return end
+    if not self:CanUseRoom(match, side) then return end
     if not SiegeConfig.IsDoor(side.King.Column, side.King.Row) then return end
 
     local state = self:GetKing(side)

@@ -8,6 +8,7 @@ local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local DisgracedRules = require(ReplicatedStorage.Shared.Combat.DisgracedRules)
 local DisgracedEffectsConfig = require(ReplicatedStorage.Shared.Sprites.DisgracedEffectsConfig)
 local PieceController = require(script.Parent.PieceController)
+local SoundController = require(script.Parent.SoundController)
 
 local Effects = DisgracedEffectsConfig.Effects
 local TILE_PIXELS = DisgracedEffectsConfig.TILE_PIXELS
@@ -21,7 +22,7 @@ local HUD_ORB_GAP = 0.02
 -- A spent orb burns down to a dark ember; Channel lights them again one after another
 local SPENT_COLOR = Color3.fromHex("4A5A66")
 local SPENT_TRANSPARENCY = 0.6
-local ORB_LIGHT_DELAY = 0.08
+local ORB_LIGHT_DELAY = 0.4
 local ORB_LIGHT_TIME = 0.25
 local ORB_POP_SCALE = 0.4
 
@@ -41,9 +42,16 @@ local SIGN_OUT = 0.4
 -- Share of the screen's height the hands fill
 local SIGN_HEIGHT = 0.62
 
+-- While an Altar stands, cuts flicker all over the board: one this often (seconds) on a normal board, more on bigger ones
+local ALTAR_CUTS = {"AltarCutFlat", "AltarCutDiagonal", "AltarCutSteep"}
+local ALTAR_CUT_GAP = 0.1
+local ALTAR_CHECK_TIME = 0.1
+
 local board = nil
 local getKing = nil
+local isMatchOver = nil
 local layer = nil
+local groundLayer = nil
 local scaredRigs = {}
 
 -- The Disgraced One's (dev class) effects: the hand and orbs on his HUD, the fear around him, and the server's DisgracedFx events
@@ -69,8 +77,30 @@ local function GetLayer()
     return layer
 end
 
+-- Under the pieces and their health bars, so the Altar's cuts never hide them
+local function GetGroundLayer()
+    if groundLayer and groundLayer.Parent then return groundLayer end
+
+    groundLayer = Instance.new("Frame")
+    groundLayer.Name = "DisgracedGround"
+    groundLayer.BackgroundTransparency = 1
+    groundLayer.Size = UDim2.fromScale(1, 1)
+    groundLayer.ZIndex = 2
+    groundLayer.ClipsDescendants = true
+    groundLayer.Interactable = false
+    groundLayer.Parent = board
+
+    return groundLayer
+end
+
 local function SetFrame(image, effectName, frame)
     local rect = Effects[effectName].Rects[frame]
+
+    if image:GetAttribute("Mirrored") then
+        image.ImageRectOffset = Vector2.new(rect[1] + rect[3], rect[2])
+        image.ImageRectSize = Vector2.new(-rect[3], rect[4])
+        return
+    end
 
     image.ImageRectOffset = Vector2.new(rect[1], rect[2])
     image.ImageRectSize = Vector2.new(rect[3], rect[4])
@@ -171,8 +201,22 @@ function DisgracedEffectsController.NewHud(ammoBar)
     return hand, row
 end
 
+local function LightOrb(orb)
+    orb:SetAttribute("Lit", true)
+    TweenService:Create(orb, TweenInfo.new(ORB_LIGHT_TIME), {ImageColor3 = Color3.new(1, 1, 1), ImageTransparency = 0}):Play()
+
+    orb.UIScale.Scale = ORB_POP_SCALE
+    TweenService:Create(orb.UIScale, TweenInfo.new(ORB_LIGHT_TIME, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = 1}):Play()
+end
+
+local function SpendOrb(orb)
+    orb:SetAttribute("Lit", false)
+    TweenService:Create(orb, TweenInfo.new(ORB_LIGHT_TIME), {ImageColor3 = SPENT_COLOR, ImageTransparency = SPENT_TRANSPARENCY}):Play()
+end
+
 -- One orb per Slash he has left, spent ones dark; returns them in order for the HUD to lay out
-function DisgracedEffectsController.SetHudOrbs(row, loaded, max)
+-- isChannel lights the spent ones one at a time, each with its own whoosh; a new match just shows them lit
+function DisgracedEffectsController.SetHudOrbs(row, loaded, max, isChannel)
     local height = HUD_ORB_HEIGHT / row.Size.Y.Scale
     local orbs = {}
     local lit = 0
@@ -185,6 +229,7 @@ function DisgracedEffectsController.SetHudOrbs(row, loaded, max)
             orb.Name = "Orb" .. i
             orb.LayoutOrder = i
             orb:SetAttribute("Lit", true)
+            orb:SetAttribute("Loaded", true)
             -- Fits the cell when the HUD puts the orbs in rows
             orb.UIAspectRatioConstraint.AspectType = Enum.AspectType.FitWithinMaxSize
             Instance.new("UIScale").Parent = orb
@@ -194,20 +239,26 @@ function DisgracedEffectsController.SetHudOrbs(row, loaded, max)
         orb.Size = UDim2.fromScale(1, height)
         table.insert(orbs, orb)
 
-        local isLit = i <= loaded
-        if orb:GetAttribute("Lit") == isLit then continue end
-        orb:SetAttribute("Lit", isLit)
+        -- Loaded is what the server says; Lit follows it once the orb's turn to light comes
+        local isLoaded = i <= loaded
+        if orb:GetAttribute("Loaded") == isLoaded then continue end
+        orb:SetAttribute("Loaded", isLoaded)
 
-        local delay = isLit and lit * ORB_LIGHT_DELAY or 0
-        TweenService:Create(orb, TweenInfo.new(ORB_LIGHT_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, delay), {
-            ImageColor3 = isLit and Color3.new(1, 1, 1) or SPENT_COLOR,
-            ImageTransparency = isLit and 0 or SPENT_TRANSPARENCY,
-        }):Play()
+        if not isLoaded then
+            if orb:GetAttribute("Lit") then
+                SpendOrb(orb)
+            end
+        elseif isChannel then
+            task.delay(lit * ORB_LIGHT_DELAY, function()
+                -- Slashing mid-Channel spends the last ones before they light
+                if not orb.Parent or not orb:GetAttribute("Loaded") or orb:GetAttribute("Lit") then return end
 
-        if isLit then
+                LightOrb(orb)
+                SoundController.Play("Channel")
+            end)
             lit += 1
-            orb.UIScale.Scale = ORB_POP_SCALE
-            TweenService:Create(orb.UIScale, TweenInfo.new(ORB_LIGHT_TIME, Enum.EasingStyle.Back, Enum.EasingDirection.Out, 0, false, delay), {Scale = 1}):Play()
+        elseif not orb:GetAttribute("Lit") then
+            LightOrb(orb)
         end
     end
 
@@ -272,6 +323,8 @@ end
 -- Slash, over the same cone the shotgun's blast would fill; hits is a list of the struck tiles
 -- pellets are the spread's end points on the board
 function DisgracedEffectsController.PlaySlash(column, row, pellets, hits)
+    SoundController.Play("Slash")
+
     local middle = pellets[math.ceil(#pellets / 2)]
     local angle = math.atan2(middle.Y - (row - 0.5), middle.X - (column - 0.5))
     local reach = Effects.SlashCone.Rects[1][3] / TILE_PIXELS / 2
@@ -292,6 +345,8 @@ local function PlayGlobalSlash(fx)
     local leanX, leanY = fx.Lean.Column - from.Column, fx.Lean.Row - from.Row
     local length = math.sqrt(directionX * directionX + directionY * directionY)
     directionX, directionY = directionX / length, directionY / length
+
+    SoundController.Play("GlobalSlash")
 
     -- Ten tiles across sit half a tile off the King's own line
     local startColumn = from.Column + leanX / length / 2
@@ -346,6 +401,8 @@ local function PlayFlameArrow(fx)
     local length = math.sqrt(deltaX * deltaX + deltaY * deltaY)
     if length == 0 then return end
 
+    SoundController.Play("FlameArrowFire")
+
     task.delay(FlameArrowConfig.Windup, function()
         if not board then return end
 
@@ -358,6 +415,7 @@ local function PlayFlameArrow(fx)
             if not arrow.Parent then return end
 
             arrow:Destroy()
+            SoundController.Play("FlameArrowImpact")
             Play(NewBoardSprite("FlameBlast", to.Column, to.Row, 9), "FlameBlast", false)
         end)
         flight:Play()
@@ -394,10 +452,33 @@ local function PlayAltar()
     gui:Destroy()
 end
 
+-- Sent every round the Altar stands, with no tiles when there's nobody to cut
 local function PlayAltarCuts(fx)
+    SoundController.Play("AltarSlash")
+
     for _, tile in ipairs(fx.Tiles) do
         PlaySlices(tile.Column, tile.Row)
     end
+end
+
+local function HasAltar()
+    for _, team in ipairs({"White", "Black"}) do
+        for _, piece in ipairs(PieceController.GetTeamPieces(team)) do
+            if piece.Type == "Altar" then return true end
+        end
+    end
+
+    return false
+end
+
+-- One cut somewhere on the board, leaning either way
+local function PlayAmbientCut()
+    local effectName = ALTAR_CUTS[math.random(#ALTAR_CUTS)]
+
+    local cut = NewSprite(effectName, GetGroundLayer(), BoardConfig.SIZE, 1)
+    cut.Position = UDim2.fromScale(math.random(), math.random())
+    cut:SetAttribute("Mirrored", math.random(2) == 1)
+    Play(cut, effectName, false)
 end
 
 --EVENTS--
@@ -423,21 +504,38 @@ function DisgracedEffectsController.Clear()
     if layer then
         layer:ClearAllChildren()
     end
+
+    if groundLayer then
+        groundLayer:ClearAllChildren()
+    end
 end
 
 local init = false
--- kingGetter returns the player's King's column, row and class
-function DisgracedEffectsController.Init(boardFrame, kingGetter)
+-- kingGetter returns the player's King's column, row and class; matchOverGetter whether the match has ended
+function DisgracedEffectsController.Init(boardFrame, kingGetter, matchOverGetter)
     if init then return end
     init = true
 
     board = boardFrame
     getKing = kingGetter
+    isMatchOver = matchOverGetter
 
     task.spawn(function()
         while true do
             UpdateScared()
             task.wait(TREMBLE_TIME)
+        end
+    end)
+
+    -- Goes by the Altar on the board rather than the cast, so a resumed fight shows it too
+    task.spawn(function()
+        while true do
+            if HasAltar() and not isMatchOver() then
+                PlayAmbientCut()
+                task.wait(ALTAR_CUT_GAP * (BoardConfig.DEFAULT_SIZE / BoardConfig.SIZE) ^ 2)
+            else
+                task.wait(ALTAR_CHECK_TIME)
+            end
         end
     end)
 end

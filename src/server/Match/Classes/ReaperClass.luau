@@ -57,6 +57,7 @@ function ReaperClass:Special(payload)
     self.AssimilatedType = soul.Type
 
     self:RemoveSouls({soul.Id})
+    self.Match:SendAll("AbilitySound", "Assimilate")
 
     return true
 end
@@ -92,6 +93,7 @@ function ReaperClass:Ultimate()
     side.NextShotBonus += high.DamagePerSoul * count
 
     self:RemoveSouls(absorbed, true)
+    self.Match:SendAll("AbilitySound", "ReapersHigh")
     side:Send("KingHealed", side.King.Health)
     self.Match:SendOthers(side, "PieceHealed", side.King.Id, side.King.Health)
 

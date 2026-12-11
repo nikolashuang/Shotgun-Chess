@@ -111,10 +111,13 @@ function SiegeShop:GetMarkelStock(side)
         table.insert(stock, {Name = self.Slug, Price = Markel.Slugs.Price, Left = self.Bought[side][self.Slug] and 0 or 1})
     end
 
+    table.insert(stock, {Name = "Materials", Price = Markel.Materials.Price, Left = 1, Stack = Markel.Materials.COUNT})
+
     return stock
 end
 
--- Barriers and slugs go to the buyer's Inventory and medical items to Doctor Rook; the Vial works straight away
+-- Barriers and slugs go to the buyer's Inventory, medical items to Doctor Rook and materials to the plank pile; the
+-- Vial works straight away
 function SiegeShop:BuyFromMarkel(rules, side, name)
     local state = rules:GetKing(side)
     local item = nil
@@ -131,11 +134,13 @@ function SiegeShop:BuyFromMarkel(rules, side, name)
 
     if self.Left[name] then
         self.Left[name] -= 1
-    else
+    elseif not item.Stack then
         self.Bought[side][name] = true
     end
 
-    if SiegeConfig.IsBarrier(name) then
+    if name == "Materials" then
+        rules.Materials += item.Stack
+    elseif SiegeConfig.IsBarrier(name) then
         state.Barriers[name] = (state.Barriers[name] or 0) + 1
     elseif SiegeConfig.Items[name] then
         rules.Stock[name] = (rules.Stock[name] or 0) + 1

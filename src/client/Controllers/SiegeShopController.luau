@@ -123,7 +123,8 @@ local function UpdateMarkel(siege)
         if item then
             card:SetAttribute("Goods", item.Name)
             card.ItemName.Text = SiegeUI.GetInfo(item.Name)
-            card.Left.Text = item.Left > 0 and string.format("%d left", item.Left) or "Sold out"
+            card.Left.Text = item.Stack and string.format("Stack of %d", item.Stack)
+                or item.Left > 0 and string.format("%d left", item.Left) or "Sold out"
             card.Price.Text = string.format("%d Silver", item.Price)
 
             -- Things without a picture yet have their name a little higher

@@ -62,6 +62,8 @@ local ammoBar = nil
 local slashHand, orbRow = nil, nil
 local orbList, orbGrid = nil, nil
 local orbs = {}
+-- Set by the Channel just made, until the turn state that refills the orbs
+local isChanneling = false
 local gunIcon = nil
 local slugFrame = nil
 -- The HUD's single-row layout, swapped for slugGrid when the slugs need more than one row
@@ -225,7 +227,10 @@ end
 -- Sent before the new turn state; shells load into the HUD one per pump instead of appearing all at once
 local function OnReloaded()
     -- Channel has no shells to pump; the orbs light up with the new turn state
-    if slashHand and slashHand.Visible then return end
+    if slashHand and slashHand.Visible then
+        isChanneling = true
+        return
+    end
 
     local thisReload = {Loaded = ammo, Target = #slugs, Pending = 0}
     reload = thisReload
@@ -370,9 +375,10 @@ local function Update(state)
     UpdateAmmo(state.Ammo, state.MaxAmmo)
 
     if slashHand and slashHand.Visible then
-        orbs = DisgracedEffectsController.SetHudOrbs(orbRow, state.Ammo, state.MaxAmmo)
+        orbs = DisgracedEffectsController.SetHudOrbs(orbRow, state.Ammo, state.MaxAmmo, isChanneling)
         LayoutOrbs()
     end
+    isChanneling = false
     UpdateEnergy(state.Energy, state.MaxEnergy)
 
     chargeFill.Size = UDim2.fromScale(state.UltimateCharge / state.MaxUltimateCharge, 1)

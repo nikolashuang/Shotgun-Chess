@@ -1314,6 +1314,8 @@ function BoardController.Init(actionPanelController)
     HonoredEffectsController.Init(board)
     DisgracedEffectsController.Init(board, function()
         return kingRig and kingColumn, kingRow, turnState and turnState.Class
+    end, function()
+        return turnState ~= nil and turnState.Phase == "Over"
     end)
     BoardGridController.Init(board, BindTile)
     BoardSkinController.Init(board)
@@ -1448,6 +1450,9 @@ function BoardController.Init(actionPanelController)
             end
         elseif action == "BossAbility" then
             OnBossAbility(...)
+        elseif action == "AbilitySound" then
+            -- A class ability's cast, heard by everyone in the match
+            SoundController.Play(...)
         elseif action == "KingStunned" then
             -- Duels only: the player's own King is stunned (stars, or wrapped in bolas)
             if kingRig then

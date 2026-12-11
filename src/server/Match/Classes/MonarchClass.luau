@@ -65,6 +65,7 @@ function MonarchClass:Special()
     for _, piece in ipairs(self:GetAllies()) do
         self:SetShield(piece, MonarchConfig.Morale.Shield)
     end
+    self.Match:SendAll("AbilitySound", "Morale")
 
     return true
 end
@@ -76,6 +77,7 @@ function MonarchClass:Ultimate()
     for _, piece in ipairs(self:GetAllies()) do
         self.Empowered[piece] = true
     end
+    self.Match:SendAll("AbilitySound", "Unyielding")
 
     return true
 end

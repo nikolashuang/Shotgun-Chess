@@ -8,6 +8,7 @@ local BoardController = require(script.Parent.Controllers.BoardController)
 local ExpeditionController = require(script.Parent.Controllers.ExpeditionController)
 local PatchNotesController = require(script.Parent.Controllers.PatchNotesController)
 local CombatHudController = require(script.Parent.Controllers.CombatHudController)
+local ChatController = require(script.Parent.Controllers.ChatController)
 local CrtController = require(script.Parent.Controllers.CrtController)
 local DevPanelController = require(script.Parent.Controllers.DevPanelController)
 local DuelPlaceController = require(script.Parent.Controllers.DuelPlaceController)
@@ -49,6 +50,7 @@ if game.PlaceId == DuelConfig.DUEL_PLACE_ID then
     GameMenuController.Init(BoardController.LeaveMatch, nil, SettingsController.Open, SettingsController.Close, DuelPlaceController.Surrender)
     ProfileController.Init()
     DuelPlaceController.Init()
+    ChatController.Init(true)
     return
 end
 
@@ -77,3 +79,5 @@ SiegeController.Init()
 -- Before the profile arrives, so a first-time player's tutorial starts from the first snapshot
 TutorialController.Init(BoardController.LeaveMatch, BoardController.GetCommandPieceId)
 ProfileController.Init()
+-- Last, since it waits on its screen and channels and nothing else should wait behind it
+ChatController.Init()

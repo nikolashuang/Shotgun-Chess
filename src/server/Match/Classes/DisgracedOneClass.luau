@@ -188,8 +188,7 @@ function DisgracedOneClass:OnPlayerTurnStart()
         end
     end
 
-    if #targets == 0 then return end
-
+    -- Sent with no one to cut too, since its slash is heard every round it stands
     match:SendAll("DisgracedFx", {Kind = "AltarCuts", Tiles = tiles})
 
     for _, piece in ipairs(targets) do

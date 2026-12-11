@@ -100,8 +100,10 @@ function Classes.Monarch.Use(boss, kind)
             boss.Shielded[piece.Id] = MonarchConfig.Morale.Turns
             match:SendShield(piece)
         end
+        match:SendAll("AbilitySound", "Morale")
     else
         boss.DamageBonus = MonarchConfig.Unyielding.Damage
+        match:SendAll("AbilitySound", "Unyielding")
     end
 
     return true
@@ -180,6 +182,7 @@ function Classes.Reaper.Use(boss, kind, payload)
 
         match:TakeSouls({soul.Id})
         match:SendAll("SoulsRemoved", {soul.Id})
+        match:SendAll("AbilitySound", "Assimilate")
 
         king.Column = payload.Column
         king.Row = payload.Row
@@ -207,6 +210,7 @@ function Classes.Reaper.Use(boss, kind, payload)
 
     -- The souls fly into the boss, then he heals
     match:SendAll("SoulsRemoved", absorbed, true, king.Column, king.Row)
+    match:SendAll("AbilitySound", "ReapersHigh")
     match:SendAll("PieceHealed", king.Id, king.Health)
 
     return true
