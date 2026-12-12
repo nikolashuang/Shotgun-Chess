@@ -47,6 +47,13 @@ local ALTAR_CUTS = {"AltarCutFlat", "AltarCutDiagonal", "AltarCutSteep"}
 local ALTAR_CUT_GAP = 0.1
 local ALTAR_CHECK_TIME = 0.1
 
+-- The HUD's hand and orbs: the Disgraced One's by default; the Honored One passes his own (NewHud's look)
+local DEFAULT_LOOK = {Config = DisgracedEffectsConfig, Hand = "SlashHand", Orb = "EnergyOrb", Sound = "Channel"}
+-- Images drawn from another sheet -> that sheet's Effects
+local imageEffects = setmetatable({}, {__mode = "k"})
+-- Orb row -> its look
+local rowLooks = setmetatable({}, {__mode = "k"})
+
 local board = nil
 local getKing = nil
 local isMatchOver = nil
@@ -94,7 +101,7 @@ local function GetGroundLayer()
 end
 
 local function SetFrame(image, effectName, frame)
-    local rect = Effects[effectName].Rects[frame]
+    local rect = (imageEffects[image] or Effects)[effectName].Rects[frame]
 
     if image:GetAttribute("Mirrored") then
         image.ImageRectOffset = Vector2.new(rect[1] + rect[3], rect[2])
@@ -107,20 +114,25 @@ local function SetFrame(image, effectName, frame)
 end
 
 -- parentTiles is the parent's width in tiles, so the sprite keeps the pieces' pixel scale
-local function NewSprite(effectName, parent, parentTiles, zIndex, scale)
-    local rect = Effects[effectName].Rects[1]
-    local pixel = (scale or 1) / TILE_PIXELS / parentTiles
+-- sheet (optional) is another effects config to draw from
+local function NewSprite(effectName, parent, parentTiles, zIndex, scale, sheet)
+    local config = sheet or DisgracedEffectsConfig
+    local rect = config.Effects[effectName].Rects[1]
+    local pixel = (scale or 1) / config.TILE_PIXELS / parentTiles
 
     local image = Instance.new("ImageLabel")
     image.Name = effectName
     image.BackgroundTransparency = 1
-    image.Image = DisgracedEffectsConfig.ASSET_ID
+    image.Image = config.ASSET_ID
     image.ResampleMode = Enum.ResamplerMode.Pixelated
     image.AnchorPoint = Vector2.new(0.5, 0.5)
     image.Position = UDim2.fromScale(0.5, 0.5)
     image.Size = UDim2.fromScale(rect[3] * pixel, rect[4] * pixel)
     image.ZIndex = zIndex
     image.Interactable = false
+    if sheet then
+        imageEffects[image] = sheet.Effects
+    end
     SetFrame(image, effectName, 1)
     image.Parent = parent
 
@@ -137,7 +149,7 @@ end
 -- Steps through the frames until the image is gone; one-shots destroy it after the last frame
 -- Effects keep real time rather than the game's Speed setting, so they stay in step with the server's reveals
 local function Play(image, effectName, isLooped, startFrame)
-    local effect = Effects[effectName]
+    local effect = (imageEffects[image] or Effects)[effectName]
     local frame = startFrame or 1
     SetFrame(image, effectName, frame)
 
@@ -165,9 +177,9 @@ end
 
 --HUD--
 
-local function NewHudSprite(effectName, parent, height)
-    local rect = Effects[effectName].Rects[1]
-    local image = NewSprite(effectName, parent, 1, 1)
+local function NewHudSprite(effectName, parent, height, sheet)
+    local rect = (sheet or DisgracedEffectsConfig).Effects[effectName].Rects[1]
+    local image = NewSprite(effectName, parent, 1, 1, nil, sheet)
     image.Size = UDim2.fromScale(1, height)
 
     local ratio = Instance.new("UIAspectRatioConstraint")
@@ -180,8 +192,14 @@ local function NewHudSprite(effectName, parent, height)
 end
 
 -- His hand where the HUD shows the shotgun, and a row for his orbs where it shows the shells; returns both to show or hide
-function DisgracedEffectsController.NewHud(ammoBar)
-    local hand = NewHudSprite("SlashHand", ammoBar, HUD_HAND_HEIGHT)
+-- look (optional) draws another class's hand and orbs: {Config, Hand, OrbConfig (defaults to Config), Orb, Sound}
+function DisgracedEffectsController.NewHud(ammoBar, look)
+    local hudLook = look or DEFAULT_LOOK
+    local hand = NewHudSprite(hudLook.Hand, ammoBar, HUD_HAND_HEIGHT, hudLook.Config)
+    -- The Honored One's Singularity swirls in his hand
+    if look then
+        Play(hand, hudLook.Hand, true)
+    end
     hand.LayoutOrder = 1
     hand.Interactable = true
 
@@ -197,6 +215,7 @@ function DisgracedEffectsController.NewHud(ammoBar)
     layout.Padding = UDim.new(HUD_ORB_GAP, 0)
     layout.Parent = row
     row.Parent = ammoBar
+    rowLooks[row] = hudLook
 
     return hand, row
 end
@@ -218,6 +237,9 @@ end
 -- isChannel lights the spent ones one at a time, each with its own whoosh; a new match just shows them lit
 function DisgracedEffectsController.SetHudOrbs(row, loaded, max, isChannel)
     local height = HUD_ORB_HEIGHT / row.Size.Y.Scale
+    local hudLook = rowLooks[row] or DEFAULT_LOOK
+    local orbSheet = hudLook.OrbConfig or hudLook.Config
+    local orbRects = orbSheet.Effects[hudLook.Orb].Rects
     local orbs = {}
     local lit = 0
 
@@ -225,7 +247,7 @@ function DisgracedEffectsController.SetHudOrbs(row, loaded, max, isChannel)
         local orb = row:FindFirstChild("Orb" .. i)
 
         if not orb then
-            orb = NewHudSprite("EnergyOrb", row, height)
+            orb = NewHudSprite(hudLook.Orb, row, height, orbSheet)
             orb.Name = "Orb" .. i
             orb.LayoutOrder = i
             orb:SetAttribute("Lit", true)
@@ -233,7 +255,7 @@ function DisgracedEffectsController.SetHudOrbs(row, loaded, max, isChannel)
             -- Fits the cell when the HUD puts the orbs in rows
             orb.UIAspectRatioConstraint.AspectType = Enum.AspectType.FitWithinMaxSize
             Instance.new("UIScale").Parent = orb
-            Play(orb, "EnergyOrb", true, (i - 1) % #Effects.EnergyOrb.Rects + 1)
+            Play(orb, hudLook.Orb, true, (i - 1) % #orbRects + 1)
         end
 
         orb.Size = UDim2.fromScale(1, height)
@@ -254,7 +276,9 @@ function DisgracedEffectsController.SetHudOrbs(row, loaded, max, isChannel)
                 if not orb.Parent or not orb:GetAttribute("Loaded") or orb:GetAttribute("Lit") then return end
 
                 LightOrb(orb)
-                SoundController.Play("Channel")
+                if hudLook.Sound then
+                    SoundController.Play(hudLook.Sound)
+                end
             end)
             lit += 1
         elseif not orb:GetAttribute("Lit") then

@@ -51,6 +51,29 @@ local function GetClassWeapon(shotgunName, className)
         return classWeapons.Slash
     end
 
+    -- The Honored One casts Singularity from his hand whatever shotgun is equipped
+    if weapon and className == "HonoredOne" then
+        classWeapons.Singularity = classWeapons.Singularity or (function()
+            local singularity = ClassConfig.Classes.HonoredOne.Singularity
+            local tuned = table.clone(ShotgunConfig.Shotguns[singularity.Weapon])
+
+            tuned.DisplayName = "Singularity"
+            tuned.IsSingularity = true
+            tuned.MaxAmmo = singularity.Charges
+            tuned.AmmoPerShot = 1
+            tuned.MaxRange += singularity.Range
+            tuned.MaxDamage = singularity.Damage
+            tuned.MinDamage = singularity.Damage
+            -- Hits everything in its spread: nothing body blocks it
+            tuned.Pierces = true
+            tuned.PierceDamageLoss = 0
+
+            return tuned
+        end)()
+
+        return classWeapons.Singularity
+    end
+
     if not weapon or className ~= "Gunslinger" then return weapon end
 
     classWeapons[shotgunName] = classWeapons[shotgunName] or (function()
@@ -352,8 +375,8 @@ function ShotgunRules.GetFireResult(kingColumn, kingRow, targetX, targetY, weapo
     local originX, originY = ShotgunRules.GetKingOrigin(kingColumn, kingRow)
 
     local pointBlankColumn, pointBlankRow = ShotgunRules.GetPointBlankTarget(kingColumn, kingRow, targetX, targetY, isBlocking)
-    -- Slash keeps its whole cone up close
-    if pointBlankColumn and not weapon.IsSlash then
+    -- Slash and Singularity keep their whole cone up close
+    if pointBlankColumn and not (weapon.IsSlash or weapon.IsSingularity) then
         local pellets, hitTiles = nil, nil
 
         -- Piercing blasts go through the adjacent enemy and on in a straight line to max range

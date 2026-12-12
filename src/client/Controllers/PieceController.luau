@@ -45,7 +45,8 @@ local function StaysDowned(piece)
     return PieceController.KeepFallenKings and piece.Type == "King" and piece.Team == "White"
 end
 
-function PieceController.ApplyDamage(id, health)
+-- death (optional) is how a kill goes: {Style, To} from the dev classes (see PieceDeaths)
+function PieceController.ApplyDamage(id, health, death)
     local piece = pieces[id]
     if not piece then return end
 
@@ -64,6 +65,9 @@ function PieceController.ApplyDamage(id, health)
         return
     end
 
+    if typeof(death) == "table" then
+        piece.Rig.Death = death
+    end
     PieceController.Remove(id)
 end
 

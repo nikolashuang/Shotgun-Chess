@@ -40,13 +40,16 @@ end
 
 -- Every tile in front of the King within the cut's width, out to the board's edge
 -- An even width can't be centered on a tile, so the extra column goes to the side with more board
+-- width defaults to the Global Slash's; the Honored One's Repulsion uses the same shape
 -- Returns the tiles (each with its Distance down the cut), the step it flies along and the side it leans to (1 or -1)
-function DisgracedRules.GetGlobalSlash(kingColumn, kingRow, targetX, targetY)
+function DisgracedRules.GetGlobalSlash(kingColumn, kingRow, targetX, targetY, width)
     local stepColumn, stepRow = GetStep(kingColumn, kingRow, targetX, targetY)
     local length = math.sqrt(stepColumn * stepColumn + stepRow * stepRow)
     local left = CountSteps(kingColumn, kingRow, -stepRow, stepColumn)
     local right = CountSteps(kingColumn, kingRow, stepRow, -stepColumn)
     local side = left >= right and 1 or -1
+    local cutWidth = width or DisgracedConfig.GlobalSlash.Width
+    local lean = cutWidth % 2 == 0 and side * 0.5 or 0
 
     local tiles = {}
 
@@ -56,7 +59,7 @@ function DisgracedRules.GetGlobalSlash(kingColumn, kingRow, targetX, targetY)
             local forward = (deltaColumn * stepColumn + deltaRow * stepRow) / length
             local across = (deltaRow * stepColumn - deltaColumn * stepRow) / length
 
-            if forward > 0.01 and math.abs(across - side * 0.5) < DisgracedConfig.GlobalSlash.Width / 2 then
+            if forward > 0.01 and math.abs(across - lean) < cutWidth / 2 then
                 table.insert(tiles, {Column = column, Row = row, Distance = forward})
             end
         end

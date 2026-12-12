@@ -8,6 +8,7 @@ local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
 local DisgracedEffectsConfig = require(ReplicatedStorage.Shared.Sprites.DisgracedEffectsConfig)
+local HonoredSingularityConfig = require(ReplicatedStorage.Shared.Sprites.HonoredSingularityConfig)
 local ArmoryArt = require(ReplicatedStorage.Shared.UI.ArmoryArt)
 local SkinConfig = require(ReplicatedStorage.Shared.Skins.SkinConfig)
 local AtlasImage = require(script.Parent.Parent.UI.AtlasImage)
@@ -104,13 +105,24 @@ local function ShowShotgun()
         damage ..= " x" .. weapon.Blasts
     end
 
-    shotgunBar.Label.Text = weapon.DisplayName
+    -- The dev classes fight with their own weapon whatever shotgun is equipped: it's named in red and can't be swapped
+    local classWeapon = ShotgunRules.GetWeapon(name, player:GetAttribute("Class"))
+    local isClassWeapon = classWeapon.IsSlash == true or classWeapon.IsSingularity == true
 
-    -- The Disgraced One fights with his hand whatever shotgun is equipped
-    local slash = ShotgunRules.GetWeapon(name, player:GetAttribute("Class"))
-    if slash.IsSlash then
+    shotgunBar.Label.Text = isClassWeapon and classWeapon.DisplayName or weapon.DisplayName
+    shotgunBar.Label.TextColor3 = isClassWeapon and DEV_COLOR or DEFAULT_COLOR
+    shotgunBar.Arrow.Visible = not isClassWeapon
+    dropdowns.Shotgun.isLocked = isClassWeapon
+
+    if classWeapon.IsSlash then
         AtlasImage.SetRect(gunImage, nil, {AssetId = DisgracedEffectsConfig.ASSET_ID, Rect = DisgracedEffectsConfig.Effects.SlashHand.Rects[1]})
-        gunBody.Text = string.format("Slash replaces your shotgun and cuts through everything in its spread.\n\nEnergy %d   Range %d   Damage %g", slash.MaxAmmo, slash.MaxRange, slash.MaxDamage)
+        gunBody.Text = string.format("The Disgraced One's weapon: his bare hand. Slash cuts through everything in its spread. Each one spends 1 of his %d cursed energy; Channel brings it all back.\n\nEnergy %d   Range %d   Damage %g", classWeapon.MaxAmmo, classWeapon.MaxAmmo, classWeapon.MaxRange, classWeapon.MaxDamage)
+        return
+    end
+
+    if classWeapon.IsSingularity then
+        AtlasImage.SetRect(gunImage, nil, {AssetId = HonoredSingularityConfig.ASSET_ID, Rect = HonoredSingularityConfig.Effects.SingularityHand.Rects[1]})
+        gunBody.Text = string.format("The Honored One's weapon: Blue. Singularity hits every enemy in its spread (nothing blocks it) and pulls them 1 tile closer. Each one spends 1 of his %d cursed energy; Channel brings it all back.\n\nEnergy %d   Range %d   Damage %g", classWeapon.MaxAmmo, classWeapon.MaxAmmo, classWeapon.MaxRange, classWeapon.MaxDamage)
         return
     end
 
@@ -165,6 +177,9 @@ local function BindDropdown(kind, box, barName, getOptions)
     }
 
     dropdown.Bar.Activated:Connect(function()
+        -- A dev class's own weapon can't be swapped (see ShowShotgun)
+        if dropdown.isLocked then return end
+
         local isOpen = dropdown.List.Visible
 
         CloseDropdowns()

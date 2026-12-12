@@ -129,42 +129,59 @@ local ClassConfig = {
         HonoredOne = {
             DisplayName = "Honored One",
             DevOnly = true,
+            -- His weapon, Singularity, is shown on the Armory's weapon side (ShotgunRules gives it to him)
             Passive = "Absolute Barrier: Your King takes no damage from anything.",
-            Special = "Repulsion / Singularity: Right Click swaps. Repulsion fires a line to the board's edge for 10 damage, pushing enemies aside. Singularity pulls enemies in a 4 tile Pump spread 1 tile closer for 8 damage; a kill leaves an orb for 3 turns. Fire Repulsion through the orb for Oblivion.",
+            Special = "Repulsion / Max Singularity: Right Click swaps. Repulsion (4 energy) fires a 5 tile wide blast to the board's edge for 30 damage, knocking enemies 2 tiles back. Max Singularity (2 energy) rolls a massive orb once around you through the 5x5 for 15 damage, pulling enemies 1 tile in; a kill leaves an orb where it ends. Fire Repulsion through that orb for Oblivion: every enemy on the board is wiped out.",
             Ultimate = "Cognitive Overload: Stun every enemy on the board for 3 turns.",
 
-            -- Right Click swaps the Special between these two; the button shows the one in use
-            SPECIAL_MODES = {"Repulsion", "Singularity"},
+            -- Right Click swaps the Special between these two; each has its own Cost
+            SPECIAL_MODES = {"Repulsion", "MaxSingularity"},
 
             Repulsion = {
-                Text = "Repulsion: Fire a line to the board's edge. 10 damage, and each enemy is pushed 1 tile left or right. Right Click swaps to Singularity.",
-                Damage = 10,
-                -- Tiles pushed sideways off the line, left or right at 50/50
-                Knockback = 1,
-                -- The ball's speed (tiles per second) and the impact frame before it launches (seconds); the server
-                -- uses them to time Oblivion when the ball runs into the orb
-                BallSpeed = 18,
-                ImpactHold = 0.12,
+                Text = "Repulsion: Fire a 5 tile wide blast to the board's edge for 30 damage, knocking enemies 2 tiles back. Fire it through a Max Singularity orb for Oblivion. Right Click swaps to Max Singularity.",
+                Cost = 4,
+                Damage = 30,
+                -- Tiles wide; odd, so it's centered on the King
+                Width = 5,
+                -- Tiles each enemy is pushed back, away from the King along the blast
+                Knockback = 2,
+                -- The red orb's speed (tiles per second), near instant; the server times Oblivion with it when it runs into
+                -- a Max orb
+                BallSpeed = 60,
             },
 
-            -- Aims and hits like this shotgun with Range more tiles of reach
+            -- Takes the shotgun's place (Fire): this shotgun's spread with Range more tiles of reach
             Singularity = {
-                Text = "Singularity: Pull enemies in a 4 tile Pump spread 1 tile closer for 8 damage. A kill leaves an orb for 3 turns; Repulsion through it sets off Oblivion. Right Click swaps to Repulsion.",
                 Weapon = "Pump",
                 Range = 1,
                 Damage = 8,
                 Pull = 1,
-                -- Enemy turns the orb stays on the board
+                -- His ammo, like the Disgraced One's Slash: one per Singularity, and Channel (his Reload) brings them all back
+                Charges = 5,
+            },
+
+            -- A massive Singularity rolls one lap around the King, starting and ending where he aims
+            MaxSingularity = {
+                Text = "Max Singularity: Roll a massive orb once around you through the 5x5 for 15 damage, pulling enemies 1 tile in. A kill leaves an orb where it ends. Right Click swaps to Repulsion.",
+                Cost = 2,
+                Damage = 15,
+                -- Tiles from the King, so 2 covers the 5x5 around him
+                Radius = 2,
+                Pull = 1,
+                -- Seconds for the lap on players' screens
+                RollTime = 0.9,
+                -- Enemy turns the orb a kill leaves stays on the board
                 OrbTurns = 3,
             },
 
+            -- Hits every enemy on the board; allies are spared
             Oblivion = {
-                -- Tiles from the orb, so 2 makes a 5x5 blast; it hits everyone in it
-                Radius = 2,
                 Damage = 1000,
-                -- Seconds before players see the pieces fall, so the blast plays first (merge, impact frame, explosion);
-                -- counted from when Repulsion's ball reaches the orb
-                RevealDelay = 0.75,
+                -- Seconds the slow impact frame holds before the board blows, for suspense
+                ImpactHold = 0.1,
+                -- Seconds before players see the pieces vaporize, so the blast plays first (merge, impact frame,
+                -- explosion); counted from when Repulsion's orb reaches the Max orb
+                RevealDelay = 0.7,
             },
 
             CognitiveOverload = {
@@ -176,7 +193,8 @@ local ClassConfig = {
         DisgracedOne = {
             DisplayName = "Disgraced One",
             DevOnly = true,
-            Passive = "Intimidate and Slash: Enemies within 2 tiles can't move. Slash replaces your shotgun: 8 damage through everything in a 4 tile Pump spread. Each one spends 1 of your 5 energy; Channel brings it all back.",
+            -- His weapon, Slash, is shown on the Armory's weapon side (ShotgunRules gives it to him)
+            Passive = "Intimidate: Enemies within 2 tiles can't move.",
             Special = "Global Slash / Flame Arrow: Right Click swaps. Global Slash (4 energy) cuts everything in front of you, 10 tiles wide to the board's edge, for 1000 damage. Flame Arrow (2 energy) flies at the first enemy in a line and blows up in a 5x5 for 10 damage.",
             Ultimate = "Altar of Carnage: Raise a 3x3 Altar with 20 health behind your King. Every enemy takes 5 damage at the start of each of your turns until it's destroyed.",
 

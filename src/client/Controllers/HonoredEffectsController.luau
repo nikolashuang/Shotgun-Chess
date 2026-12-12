@@ -6,6 +6,7 @@ local RunService = game:GetService("RunService")
 local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local HonoredEffectsConfig = require(ReplicatedStorage.Shared.Sprites.HonoredEffectsConfig)
+local HonoredSingularityConfig = require(ReplicatedStorage.Shared.Sprites.HonoredSingularityConfig)
 local SpeedController = require(script.Parent.SpeedController)
 
 local Effects = HonoredEffectsConfig.Effects
@@ -13,16 +14,14 @@ local TILE_PIXELS = HonoredEffectsConfig.TILE_PIXELS
 
 -- Tiles per second, matching the shotgun's pellets so hits land as the ball passes
 local BALL_SPEED = ClassConfig.Classes.HonoredOne.Repulsion.BallSpeed
--- Rocks thrown up with the dust on each tile: chunks per tile, how high (tiles), how far sideways and how long (seconds)
-local DEBRIS_PER_TILE = 3
-local DEBRIS_HEIGHT = 1.6
-local DEBRIS_SPREAD = 0.5
-local DEBRIS_TIME = 0.45
--- How far below the tile's center the dust stands (tiles), so it bursts out of the tile
-local PLUME_FOOT = 0.35
+-- Red's orb is small and crisp, at the pieces' pixel scale. Behind it, a wake is laid every TRAIL_STEP
+-- tiles (dust walls either side of its channel, sweeping back and then pushing outward), and a front where it stops
+-- (splitting down the middle and peeling back along both sides); each plays once, fading to nothing as it spreads
+local TRAIL_STEP = 1.5
 
--- Seconds; Oblivion's merge and impact frames play before the explosion (ClassConfig's RevealDelay matches them)
-local IMPACT_HOLD = ClassConfig.Classes.HonoredOne.Repulsion.ImpactHold
+-- Seconds; Oblivion's slow impact frame holds this long (ClassConfig's RevealDelay counts it) before the board blows
+local OBLIVION_HOLD = ClassConfig.Classes.HonoredOne.Oblivion.ImpactHold
+local IMPACT_HOLD = 0.12
 local HEART_SCALE = 1.6
 local EXPLOSION_FADE_FROM = 0.55
 
@@ -56,15 +55,44 @@ local HALO_HEIGHT = 0.9
 -- The two slashes the domain breaks into on the way out (degrees from horizontal)
 local EXIT_ANGLES = {32, -32}
 
+local MaxConfig = ClassConfig.Classes.HonoredOne.MaxSingularity
+
+-- Blue's debris, like the reference clip: chunks of ground torn up and whipped round into the blue
+local DEBRIS_KINDS = {"DebrisSlabA", "DebrisSlabB", "DebrisRockA", "DebrisRockB", "DebrisSplinter"}
+local DEBRIS_PER_TILE = 2
+-- Tiles a chunk lifts off the ground as it's torn up
+local DEBRIS_LIFT = 0.25
+-- Seconds to be pulled in (each chunk takes 80-125% of it) and the spread of start times
+local DEBRIS_PULL_TIME = 0.65
+local DEBRIS_STAGGER = 0.15
+-- How tightly the spiral winds (radians turned each time the distance halves is this times 0.69), the distance it
+-- counts down to, and how much a chunk tumbles as it goes round (1 = turns with its path)
+local DEBRIS_SWIRL = 0.9
+local DEBRIS_CORE = 0.08
+local DEBRIS_TUMBLE = 1.4
+-- Max Singularity's chunks spin up to this much (degrees) over the lap
+local DEBRIS_SPIN = 720
+-- Max Singularity: chunks dragged along behind the orb trail it by DEBRIS_LAG_MIN to DEBRIS_LAG_MAX (radians) and
+-- swirl up to DEBRIS_ORBIT_SPREAD tiles either side of its path, so they read as a vortex around it, not under it;
+-- they get swallowed where the lap ends over DEBRIS_SWALLOW_TIME seconds
+local DEBRIS_LAG_MIN = 0.35
+local DEBRIS_LAG_MAX = 1.3
+local DEBRIS_ORBIT_SPREAD = 0.6
+local DEBRIS_SWALLOW_TIME = 0.2
+
 local board = nil
 local layer = nil
 -- The orb sits on its tile under the pieces, like souls and traps
 local groundLayer = nil
+-- Red's dust trail: on the ground under the pieces (so the pieces it blows away stay visible), clipped to the board
+local trailLayer = nil
 local orb = nil
 -- The Repulsion orb held in the King's hand while it's aimed: {Image, Stop}
 local handOrb = nil
 -- A Repulsion ball on its way into the orb: Oblivion waits for it to arrive. {Done, Waiters}
 local flight = nil
+-- A Max Singularity lap still rolling: the orb it leaves waits until it's done. {Done, Waiters}
+local lap = nil
 -- The hand orb is drawn small next to the King, like a marble in his palm
 local HAND_ORB_SCALE = 0.6
 
@@ -89,6 +117,21 @@ local function GetLayer()
     return layer
 end
 
+local function GetTrailLayer()
+    if trailLayer and trailLayer.Parent then return trailLayer end
+
+    trailLayer = Instance.new("Frame")
+    trailLayer.Name = "HonoredTrail"
+    trailLayer.BackgroundTransparency = 1
+    trailLayer.Size = UDim2.fromScale(1, 1)
+    trailLayer.ZIndex = 2
+    trailLayer.ClipsDescendants = true
+    trailLayer.Interactable = false
+    trailLayer.Parent = board
+
+    return trailLayer
+end
+
 local function GetGroundLayer()
     if groundLayer and groundLayer.Parent then return groundLayer end
 
@@ -103,8 +146,20 @@ local function GetGroundLayer()
     return groundLayer
 end
 
+-- Max Singularity's orb lives on a sheet of its own
+local function GetSheet(effectName)
+    return HonoredSingularityConfig.Effects[effectName] and HonoredSingularityConfig or HonoredEffectsConfig
+end
+
 local function SetFrame(image, effectName, frame)
-    local rect = Effects[effectName].Rects[frame]
+    local rect = GetSheet(effectName).Effects[effectName].Rects[frame]
+
+    -- Mirrored sprites read their rect right to left
+    if image:GetAttribute("Mirrored") then
+        image.ImageRectOffset = Vector2.new(rect[1] + rect[3], rect[2])
+        image.ImageRectSize = Vector2.new(-rect[3], rect[4])
+        return
+    end
 
     image.ImageRectOffset = Vector2.new(rect[1], rect[2])
     image.ImageRectSize = Vector2.new(rect[3], rect[4])
@@ -114,7 +169,7 @@ local function NewSprite(effectName, parent, zIndex)
     local image = Instance.new("ImageLabel")
     image.Name = effectName
     image.BackgroundTransparency = 1
-    image.Image = HonoredEffectsConfig.ASSET_ID
+    image.Image = GetSheet(effectName).ASSET_ID
     image.ResampleMode = Enum.ResamplerMode.Pixelated
     image.AnchorPoint = Vector2.new(0.5, 0.5)
     image.ZIndex = zIndex or 8
@@ -128,7 +183,7 @@ end
 -- A sprite on the board, centered on a tile, at the pieces' pixel scale
 local function NewBoardSprite(effectName, column, row)
     local image = NewSprite(effectName, GetLayer())
-    local rect = Effects[effectName].Rects[1]
+    local rect = GetSheet(effectName).Effects[effectName].Rects[1]
 
     image.Size = UDim2.fromScale(rect[3] / TILE_PIXELS / BoardConfig.SIZE, rect[4] / TILE_PIXELS / BoardConfig.SIZE)
     image.Position = ToBoardPosition(column, row)
@@ -138,14 +193,17 @@ end
 
 -- Steps through the frames; one-shots follow the game speed and call onDone after the last frame
 -- Returns a function that stops a looped sprite
-local function Play(image, effectName, isLooped, onDone)
-    local effect = Effects[effectName]
-    local frame = 1
+-- startFrame (optional) starts partway through, so copies of one effect don't move in step
+-- isRealTime keeps a one-shot off the Game Speed setting, so it stays in step with a reveal the server times
+local function Play(image, effectName, isLooped, onDone, startFrame, isRealTime)
+    local effect = GetSheet(effectName).Effects[effectName]
+    local frame = startFrame or 1
+    SetFrame(image, effectName, frame)
     local isStopped = false
 
     task.spawn(function()
         while not isStopped and image.Parent do
-            task.wait(isLooped and effect.FrameTime or SpeedController.Scale(effect.FrameTime))
+            task.wait((isLooped or isRealTime) and effect.FrameTime or SpeedController.Scale(effect.FrameTime))
             if isStopped or not image.Parent then break end
 
             if frame < #effect.Rects then
@@ -179,11 +237,185 @@ end
 
 --SINGULARITY--
 
+--DEBRIS--
+
+-- A chunk torn out of the ground, in the air above the pieces, at a random tilt
+local function NewDebris(column, row)
+    local kind = DEBRIS_KINDS[math.random(1, #DEBRIS_KINDS)]
+    local chunk = NewBoardSprite(kind, column, row)
+    chunk.ZIndex = 9
+    chunk.Rotation = math.random(0, 359)
+
+    return chunk
+end
+
+local function PuffDust(column, row)
+    local puff = NewBoardSprite("DebrisDust", column, row)
+    puff.ZIndex = 8
+    Play(puff, "DebrisDust", false, function()
+        puff:Destroy()
+    end)
+end
+
+-- Pulls a chunk off its tile and down a smooth spiral into the point. Every chunk turns the same way, so together
+-- they read as one vortex; like water down a drain, it starts slow and whips round faster the closer it gets (a log
+-- spiral), lifting off the ground as it's torn up and dropping into the point, shrinking and fading at the end
+local function SpiralIn(chunk, fromX, fromY, toX, toY, delay)
+    local deltaX, deltaY = fromX - toX, fromY - toY
+    local startRadius = math.max(math.sqrt(deltaX * deltaX + deltaY * deltaY), 0.1)
+    local startAngle = math.atan2(deltaY, deltaX)
+    local startRotation = chunk.Rotation
+    local startSize = chunk.Size
+    local duration = SpeedController.Scale(DEBRIS_PULL_TIME * (0.8 + math.random() * 0.45))
+
+    task.delay(SpeedController.Scale(delay), function()
+        if not chunk.Parent then return end
+
+        local startTime = time()
+        local connection = nil
+
+        connection = RunService.RenderStepped:Connect(function()
+            local progress = math.min((time() - startTime) / duration, 1)
+            -- Slow to come loose, then sucked in harder and harder
+            local pulled = progress * progress * (3 - 2 * progress) * 0.35 + progress ^ 2.4 * 0.65
+            local radius = startRadius * (1 - pulled)
+            local turned = DEBRIS_SWIRL * math.log(startRadius / math.max(radius, DEBRIS_CORE))
+            local angle = startAngle + turned
+            -- Up off the ground as it tears loose, settling into the point as it arrives
+            local lift = DEBRIS_LIFT * math.sin(math.min(progress * 2.2, 1) * math.pi / 2) * (1 - pulled)
+
+            chunk.Position = ToBoardPosition(toX + math.cos(angle) * radius, toY + math.sin(angle) * radius + lift)
+            chunk.Rotation = startRotation + math.deg(turned) * DEBRIS_TUMBLE
+            local shrink = 1 - math.clamp((progress - 0.65) / 0.35, 0, 1) * 0.7
+            chunk.Size = UDim2.fromScale(startSize.X.Scale * shrink, startSize.Y.Scale * shrink)
+            chunk.ImageTransparency = math.clamp((progress - 0.85) / 0.15, 0, 1)
+
+            if progress < 1 then return end
+
+            connection:Disconnect()
+            chunk:Destroy()
+        end)
+    end)
+end
+
+-- Blue tears the spread's tiles up and pulls the chunks round and into the blue at its middle
 local function PlaySingularity(fx)
     local ring = NewBoardSprite("SingularityRing", fx.Center.Column, fx.Center.Row)
 
     Play(ring, "SingularityRing", false, function()
         ring:Destroy()
+    end)
+
+    for _, tile in ipairs(fx.Tiles or {}) do
+        PuffDust(tile.Column, tile.Row)
+
+        for _ = 1, DEBRIS_PER_TILE do
+            local x = tile.Column + (math.random() - 0.5) * 0.7
+            local y = tile.Row + (math.random() - 0.5) * 0.7
+            SpiralIn(NewDebris(x, y), x, y, fx.Center.Column, fx.Center.Row, math.random() * DEBRIS_STAGGER)
+        end
+    end
+end
+
+-- A massive orb rolls one lap around the King, from fx.Start back to it, then the ring closes where it ends
+local function PlayMaxSingularity(fx)
+    local center, start = fx.Center, fx.Start
+    local startAngle = math.atan2(start.Row - center.Row, start.Column - center.Column)
+    local radius = MaxConfig.Radius
+    local duration = SpeedController.Scale(MaxConfig.RollTime)
+
+    local myLap = {Done = false, Waiters = {}}
+    lap = myLap
+
+    local ball = NewBoardSprite("MaxSingularityOrb", start.Column, start.Row)
+    ball.ZIndex = 10
+    local stopBall = Play(ball, "MaxSingularityOrb", true)
+
+    -- Debris from every tile of the 5x5: each chunk waits on the ground until the orb comes round to it, is torn up,
+    -- then dragged round behind the orb at the orb's distance
+    local chunks = {}
+    for column = center.Column - radius, center.Column + radius do
+        for row = center.Row - radius, center.Row + radius do
+            if column == center.Column and row == center.Row then continue end
+            if column < 1 or row < 1 or column > BoardConfig.SIZE or row > BoardConfig.SIZE then continue end
+
+            for _ = 1, DEBRIS_PER_TILE do
+                local x = column + (math.random() - 0.5) * 0.7
+                local y = row + (math.random() - 0.5) * 0.7
+                local angle = math.atan2(y - center.Row, x - center.Column)
+                local image = NewDebris(x, y)
+                image.Visible = false
+
+                table.insert(chunks, {
+                    Image = image,
+                    Radius = math.sqrt((x - center.Column) ^ 2 + (y - center.Row) ^ 2),
+                    Orbit = radius + (math.random() - 0.5) * 2 * DEBRIS_ORBIT_SPREAD,
+                    -- Share of the lap at which the orb reaches it
+                    LiftAt = ((angle - startAngle) % (math.pi * 2)) / (math.pi * 2),
+                    Lag = DEBRIS_LAG_MIN + math.random() * (DEBRIS_LAG_MAX - DEBRIS_LAG_MIN),
+                    Spin = math.random(-DEBRIS_SPIN, DEBRIS_SPIN),
+                    Rotation = image.Rotation,
+                    X = x,
+                    Y = y,
+                })
+            end
+        end
+    end
+
+    local startTime = time()
+    local connection = nil
+
+    connection = RunService.RenderStepped:Connect(function()
+        local progress = math.min((time() - startTime) / duration, 1)
+        local angle = startAngle + progress * math.pi * 2
+        ball.Position = ToBoardPosition(center.Column + math.cos(angle) * radius, center.Row + math.sin(angle) * radius)
+
+        for _, chunk in ipairs(chunks) do
+            if progress < chunk.LiftAt then continue end
+
+            if not chunk.Image.Visible then
+                chunk.Image.Visible = true
+                PuffDust(chunk.X, chunk.Y)
+            end
+
+            -- Swept up into the orb's path over a short stretch of the lap, then kept just behind it
+            local caught = math.clamp((progress - chunk.LiftAt) / 0.15, 0, 1)
+            local chunkAngle = angle - chunk.Lag * caught
+            local chunkRadius = chunk.Radius + (chunk.Orbit - chunk.Radius) * caught
+            local orbitX = center.Column + math.cos(chunkAngle) * chunkRadius
+            local orbitY = center.Row + math.sin(chunkAngle) * chunkRadius
+
+            chunk.Image.Position = ToBoardPosition(chunk.X + (orbitX - chunk.X) * caught, chunk.Y + (orbitY - chunk.Y) * caught + DEBRIS_LIFT * caught)
+            chunk.Image.Rotation = chunk.Rotation + chunk.Spin * (progress - chunk.LiftAt)
+        end
+
+        if progress < 1 then return end
+
+        connection:Disconnect()
+        stopBall()
+        FadeAndDestroy(ball, 0.2)
+        PlaySingularity({Center = start})
+
+        -- Only now does the orb it left appear
+        myLap.Done = true
+        if lap == myLap then
+            lap = nil
+        end
+        for _, waiter in ipairs(myLap.Waiters) do
+            task.spawn(waiter)
+        end
+
+        -- Everything it dragged round is swallowed where the lap ends
+        for _, chunk in ipairs(chunks) do
+            local swallow = TweenService:Create(chunk.Image, TweenInfo.new(SpeedController.Scale(DEBRIS_SWALLOW_TIME), Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+                Position = ToBoardPosition(start.Column, start.Row),
+                ImageTransparency = 1,
+            })
+            swallow.Completed:Connect(function()
+                chunk.Image:Destroy()
+            end)
+            swallow:Play()
+        end
     end)
 end
 
@@ -228,34 +460,29 @@ function HonoredEffectsController.SetHandOrb(pivot, effectName)
     handOrb = {Image = image, Effect = effectName, Stop = Play(image, effectName, true)}
 end
 
--- Dust bursts up out of the tile with a few rocks thrown up in it
-local function EruptDust(column, row)
-    local plume = NewBoardSprite("RepulsionPlume", column, row)
-    plume.AnchorPoint = Vector2.new(0.5, 1)
-    plume.Position = ToBoardPosition(column, row - PLUME_FOOT)
-    Play(plume, "RepulsionPlume", false, function()
-        plume:Destroy()
+-- A piece of Red's dust trail (RepulsionWake or RepulsionFront) on the orb's path, facing the way it flies
+local function DropDust(effectName, column, row, rotation)
+    local effect = GetSheet(effectName).Effects[effectName]
+    local dust = NewBoardSprite(effectName, column, row)
+    dust.Parent = GetTrailLayer()
+    -- The path point sits at the effect's Anchor (the wake's channel, the front's starting wall)
+    dust.AnchorPoint = Vector2.new(effect.Anchor[1], effect.Anchor[2])
+    dust.ZIndex = 2
+    -- Lined up exactly with the orb's path, so the trail stays symmetrical
+    dust.Rotation = rotation
+
+    Play(dust, effectName, false, function()
+        dust:Destroy()
     end)
 
-    for i = 1, DEBRIS_PER_TILE do
-        local chunk = NewBoardSprite("Debris", column, row)
-        SetFrame(chunk, "Debris", math.random(1, #Effects.Debris.Rects))
-
-        local height = DEBRIS_HEIGHT * (0.5 + math.random() * 0.5) * (0.6 + 0.4 * i / DEBRIS_PER_TILE)
-        local target = ToBoardPosition(column + (math.random() - 0.5) * 2 * DEBRIS_SPREAD, row + height)
-        local info = TweenInfo.new(SpeedController.Scale(DEBRIS_TIME), Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-
-        TweenService:Create(chunk, info, {Position = target, Rotation = math.random(-200, 200), ImageTransparency = 1}):Play()
-        task.delay(SpeedController.Scale(DEBRIS_TIME), function()
-            chunk:Destroy()
-        end)
-    end
+    -- Fades as it spreads, holding at first so the push reads
+    TweenService:Create(dust, TweenInfo.new(SpeedController.Scale(#effect.Rects * effect.FrameTime), Enum.EasingStyle.Quad, Enum.EasingDirection.In), {ImageTransparency = 1}):Play()
 end
 
 -- The impact frame: the board drops to black and white for a beat with a burst centered on a tile. It's drawn at
 -- twice the board's size and clipped to the board, so it covers the board wherever the tile is. heartEffect
--- (optional) is drawn over the burst's middle. Yields for IMPACT_HOLD
-local function PlayImpact(column, row, heartEffect)
+-- (optional) is drawn over the burst's middle. Yields for hold (seconds, IMPACT_HOLD by default)
+local function PlayImpact(column, row, heartEffect, hold, isRealTime)
     local clip = Instance.new("Frame")
     clip.Name = "ImpactClip"
     clip.BackgroundTransparency = 1
@@ -277,14 +504,16 @@ local function PlayImpact(column, row, heartEffect)
         heart.Position = ToBoardPosition(column, row)
     end
 
-    task.wait(SpeedController.Scale(IMPACT_HOLD / 2))
+    local holdTime = hold or IMPACT_HOLD
+    local half = isRealTime and holdTime / 2 or SpeedController.Scale(holdTime / 2)
+    task.wait(half)
     SetFrame(impact, "OblivionImpact", 2)
-    task.wait(SpeedController.Scale(IMPACT_HOLD / 2))
+    task.wait(half)
     clip:Destroy()
 end
 
--- An impact frame on the King, then the ball flies to the board's edge and dust bursts up off every tile it passes
--- fx.IntoOrb: the line ends on the orb, which swallows the ball; Oblivion waits for it to get there
+-- Red's orb flies from the King to the board's edge, laying a dust trail behind it that slowly dissipates
+-- fx.IntoOrb: it ends on a Max orb, which swallows it; Oblivion waits for it to get there
 local function PlayRepulsion(fx)
     local from, to = fx.From, fx.To
     local deltaX, deltaY = to.Column - from.Column, to.Row - from.Row
@@ -292,6 +521,8 @@ local function PlayRepulsion(fx)
     if length == 0 then return end
 
     local directionX, directionY = deltaX / length, deltaY / length
+    -- Screen rotation for sprites drawn flying up (rows count up the board, Rotation turns clockwise)
+    local rotation = math.deg(math.atan2(directionX, directionY))
     local myFlight = nil
 
     if fx.IntoOrb then
@@ -312,48 +543,44 @@ local function PlayRepulsion(fx)
         end
     end
 
-    task.spawn(function()
-        PlayImpact(from.Column, from.Row, "RepulsionCharge")
+    local ball = NewBoardSprite("RedOrb", from.Column, from.Row)
+    ball.ZIndex = 9
 
-        local ball = NewBoardSprite("RepulsionBall", from.Column, from.Row)
-        ball.ZIndex = 9
-        local stopBall = Play(ball, "RepulsionBall", true)
+    local dropped = 0
+    local startTime = time()
+    local connection = nil
 
-        local reached = 0
-        local startTime = time()
-        local connection = nil
+    connection = RunService.RenderStepped:Connect(function()
+        -- Real time, not Game Speed: the server times Oblivion off the orb's flight
+        local travelled = math.min((time() - startTime) * BALL_SPEED, length)
+        ball.Position = ToBoardPosition(from.Column + directionX * travelled, from.Row + directionY * travelled)
 
-        connection = RunService.RenderStepped:Connect(function()
-            local travelled = math.min((time() - startTime) * BALL_SPEED * SpeedController.Speed, length)
-            ball.Position = ToBoardPosition(from.Column + directionX * travelled, from.Row + directionY * travelled)
+        -- Dust is laid all the way from the King to where the orb stops
+        while dropped * TRAIL_STEP <= travelled do
+            local distance = dropped * TRAIL_STEP
+            DropDust("RepulsionWake", from.Column + directionX * distance, from.Row + directionY * distance, rotation)
+            dropped += 1
+        end
 
-            while reached < math.floor(travelled) do
-                reached += 1
-                -- The orb's own tile doesn't kick up dust; the ball goes into the orb there
-                if not (fx.IntoOrb and reached >= length - 0.5) then
-                    EruptDust(from.Column + directionX * reached, from.Row + directionY * reached)
-                end
-            end
+        if travelled < length then return end
 
-            if travelled < length then return end
+        connection:Disconnect()
 
-            connection:Disconnect()
-            stopBall()
-
-            if fx.IntoOrb then
-                ball:Destroy()
-                Arrive()
-            else
-                FadeAndDestroy(ball, 0.15)
-            end
-        end)
+        if fx.IntoOrb then
+            ball:Destroy()
+            Arrive()
+        else
+            -- Where it stops, the dust splits and peels back along both sides
+            DropDust("RepulsionFront", to.Column, to.Row, rotation)
+            FadeAndDestroy(ball, 0.15)
+        end
     end)
 end
 
 --OBLIVION--
 
--- Red meets blue on the orb: they spiral together into purple, the board drops to black and white for an
--- impact frame, then the blast fills the area
+-- Red meets blue on the orb: they spiral together into purple, the board drops to black and white for a long,
+-- slow impact frame, then the blast fills the whole board
 local function PlayOblivion(fx)
     -- Red has to reach blue first: the orb stays until the Repulsion ball is swallowed by it
     if flight and not flight.Done then
@@ -371,22 +598,35 @@ local function PlayOblivion(fx)
     Play(merge, "OblivionMerge", false, function()
         merge:Destroy()
 
-        PlayImpact(center.Column, center.Row)
+        -- A long beat of black and white for suspense, then the whole board goes up
+        PlayImpact(center.Column, center.Row, nil, OBLIVION_HOLD, true)
 
-        local explosion = NewBoardSprite("OblivionExplosion", center.Column, center.Row)
+        local clip = Instance.new("Frame")
+        clip.Name = "OblivionClip"
+        clip.BackgroundTransparency = 1
+        clip.Size = UDim2.fromScale(1, 1)
+        clip.ClipsDescendants = true
+        clip.ZIndex = 9
+        clip.Interactable = false
+        clip.Parent = GetLayer()
+
+        local explosion = NewSprite("OblivionExplosion", clip, 9)
+        -- Drawn twice the board's size around the orb so it covers the board wherever the orb is
+        explosion.Size = UDim2.fromScale(2.2, 2.2)
+        explosion.Position = ToBoardPosition(center.Column, center.Row)
         local frames = #Effects.OblivionExplosion.Rects
         local fadeAt = math.floor(frames * EXPLOSION_FADE_FROM)
 
-        task.delay(SpeedController.Scale(Effects.OblivionExplosion.FrameTime * fadeAt), function()
+        task.delay(Effects.OblivionExplosion.FrameTime * fadeAt, function()
             if explosion.Parent then
-                TweenService:Create(explosion, TweenInfo.new(SpeedController.Scale(Effects.OblivionExplosion.FrameTime * (frames - fadeAt))), {ImageTransparency = 1}):Play()
+                TweenService:Create(explosion, TweenInfo.new(Effects.OblivionExplosion.FrameTime * (frames - fadeAt)), {ImageTransparency = 1}):Play()
             end
         end)
 
         Play(explosion, "OblivionExplosion", false, function()
-            explosion:Destroy()
-        end)
-    end)
+            clip:Destroy()
+        end, nil, true)
+    end, nil, true)
 end
 
 --COGNITIVE OVERLOAD--
@@ -635,10 +875,19 @@ end
 
 local PLAYERS = {
     Singularity = PlaySingularity,
+    MaxSingularity = PlayMaxSingularity,
     Repulsion = PlayRepulsion,
     Oblivion = PlayOblivion,
     Overload = PlayOverload,
     Orb = function(fx)
+        -- A Max Singularity still rolling drops its orb when the lap ends, not before
+        if fx.Tile and lap and not lap.Done then
+            table.insert(lap.Waiters, function()
+                SetOrb(fx.Tile)
+            end)
+            return
+        end
+
         SetOrb(fx.Tile)
     end,
 }
@@ -654,7 +903,12 @@ end
 -- A new or finished match takes the orb away
 function HonoredEffectsController.Clear()
     flight = nil
+    lap = nil
     SetOrb(nil)
+
+    if trailLayer then
+        trailLayer:ClearAllChildren()
+    end
     HonoredEffectsController.SetHandOrb(nil)
 
     if layer then

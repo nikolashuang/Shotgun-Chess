@@ -5,6 +5,7 @@ local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
 local BoardRules = require(ReplicatedStorage.Shared.Board.BoardRules)
 local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local DisgracedRules = require(ReplicatedStorage.Shared.Combat.DisgracedRules)
+local HonoredRules = require(ReplicatedStorage.Shared.Combat.HonoredRules)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local CombatConfig = require(ReplicatedStorage.Shared.Combat.CombatConfig)
 local PieceController = require(script.Parent.PieceController)
@@ -20,10 +21,6 @@ local PICKED_COLOR = Color3.fromHex("E6C47C")
 local AREA_COLOR = Color3.fromHex("E9E3D6")
 local ENEMY_COLOR = Color3.fromHex("C8644F")
 local OUTLINE_COLOR = Color3.fromHex("332A35")
-
-local HonoredConfig = Classes.HonoredOne
--- Long enough to reach the edge of any board; the line stops there
-local REPULSION_RANGE = 99
 
 local board = nil
 
@@ -224,16 +221,27 @@ local function IsHonoredOne()
     return state ~= nil and state.Class == "HonoredOne"
 end
 
--- Repulsion aims a line, Singularity a longer Pump spread; nil when the Special isn't being aimed
+-- Tile aim for the shotgun preview: Repulsion's band, and the way the King's hand points
+local function AimRepulsion(column, row, targetX, targetY)
+    local tiles, stepColumn, stepRow = HonoredRules.GetRepulsion(column, row, targetX, targetY)
+    return tiles, math.atan2(stepRow, stepColumn)
+end
+
+local function AimMaxSingularity(column, row, targetX, targetY)
+    local tiles, _, angle = HonoredRules.GetMaxSingularity(column, row, targetX, targetY)
+    return tiles, angle
+end
+
+-- The Special's tile aim and the orb his hand holds for it (red Repulsion, blue Max Singularity); nil when the
+-- Special isn't being aimed (Singularity is his Fire)
 function AbilityController.GetHonoredAim()
     if not IsHonoredOne() or not board.IsSelected("Special") or not CanSpecial() then return nil end
 
-    if GetSpecialMode() == "Repulsion" then
-        return {LineRange = REPULSION_RANGE}
+    if GetSpecialMode() == "MaxSingularity" then
+        return AimMaxSingularity, "SingularityCharge"
     end
 
-    local singularity = HonoredConfig.Singularity
-    return {Weapon = singularity.Weapon, Tuning = {Range = singularity.Range, Width = 0}}
+    return AimRepulsion, "RepulsionCharge"
 end
 
 --DISGRACED ONE--
@@ -363,9 +371,11 @@ local function ClickSpecial(className, column, row)
         local targetX, targetY = board.GetAimPosition()
         local kingColumn, kingRow = board.GetKingTile()
 
-        if GetSpecialMode() == "Repulsion" and not ShotgunRules.GetPreciseShot(kingColumn, kingRow, targetX, targetY, REPULSION_RANGE) then return end
+        local mode = GetSpecialMode()
+        local tiles = mode == "MaxSingularity" and HonoredRules.GetMaxSingularity(kingColumn, kingRow, targetX, targetY) or HonoredRules.GetRepulsion(kingColumn, kingRow, targetX, targetY)
+        if #tiles == 0 then return end
 
-        Send("Special", {X = targetX, Y = targetY, Mode = GetSpecialMode()})
+        Send("Special", {X = targetX, Y = targetY, Mode = mode})
     elseif className == "DisgracedOne" then
         local targetX, targetY = board.GetAimPosition()
         local kingColumn, kingRow = board.GetKingTile()

@@ -680,22 +680,24 @@ local function DrawPreview()
 
     local isFanning = selectedAction == "Special" and turnState ~= nil and turnState.Class == "Gunslinger" and CanAct(ClassConfig.GetSpecialCost(turnState.Class), "Special")
     local isThrowing = AbilityController.IsThrowingBolas()
-    -- Honored One: Repulsion aims a line, Singularity a longer Pump spread
-    local honoredAim = AbilityController.GetHonoredAim()
+    -- Honored One: Repulsion and Max Singularity preview the tiles they hit (Singularity is his Fire, previewed like a shotgun)
+    local honoredAim, honoredCharge = AbilityController.GetHonoredAim()
     -- Disgraced One: Global Slash and Flame Arrow preview the tiles they hit
     local disgracedAim = AbilityController.GetDisgracedAim()
+    local isFiring = selectedAction == "Fire" and CanAct(ActionCost.Fire, "Fire")
 
-    ShotgunController.SetLineAim(isFanning and FanConfig.Range or honoredAim and honoredAim.LineRange or nil)
-    ShotgunController.SetTileAim(disgracedAim)
+    ShotgunController.SetLineAim(isFanning and FanConfig.Range or nil)
+    ShotgunController.SetTileAim(disgracedAim or honoredAim)
     ShotgunController.SetRevolverAimed(isFanning)
-    ShotgunController.SetAimWeapon(isThrowing and HuntingStrikeConfig.Weapon or honoredAim and honoredAim.Weapon or nil, honoredAim and honoredAim.Tuning)
-    ShotgunController.SetActive(isFanning or isThrowing or honoredAim ~= nil or disgracedAim ~= nil or (selectedAction == "Fire" and CanAct(ActionCost.Fire, "Fire")))
+    ShotgunController.SetAimWeapon(isThrowing and HuntingStrikeConfig.Weapon or nil)
+    ShotgunController.SetActive(isFanning or isThrowing or honoredAim ~= nil or disgracedAim ~= nil or isFiring)
 
-    -- Aiming Repulsion or Singularity, the King holds its orb in his hand instead of the shotgun (red or blue)
-    local isCharging = honoredAim ~= nil
+    -- The Honored One never holds a shotgun: aiming, his hand holds Singularity's blue orb or Repulsion's red one
+    local isHonored = turnState ~= nil and turnState.Class == "HonoredOne"
+    local handOrb = honoredCharge or (isHonored and isFiring and "SingularityCharge") or nil
     -- The Disgraced One holds nothing: his hand is on the HUD, where the gun was
-    ShotgunController.SetGunHidden(isCharging or turnState ~= nil and turnState.Class == "DisgracedOne")
-    HonoredEffectsController.SetHandOrb(isCharging and ShotgunController.GetGunPivot() or nil, isCharging and (honoredAim.LineRange and "RepulsionCharge" or "SingularityCharge") or nil)
+    ShotgunController.SetGunHidden(isHonored or turnState ~= nil and turnState.Class == "DisgracedOne")
+    HonoredEffectsController.SetHandOrb(handOrb and ShotgunController.GetGunPivot() or nil, handOrb)
 
     if not kingColumn then return end
 
@@ -812,7 +814,7 @@ local function OnTileClicked(column, row)
         local targetX, targetY = ShotgunController.GetMouseBoardPosition()
 
         if turnState.Ammo < ShotgunRules.GetAmmoCost(weapon, mode) then
-            ShowWarning(weapon.IsSlash and "No energy left" or "No Ammo")
+            ShowWarning((weapon.IsSlash or weapon.IsSingularity) and "No energy left" or "No Ammo")
             return
         end
 
@@ -1053,6 +1055,9 @@ local function SyncKing(state)
     SetKingHidden(state.KingHidden)
 end
 
+-- The Disgraced One's Slash cuts what it kills into a grid
+local SLASH_DEATH = {Style = "Grid"}
+
 -- Multi-blast shotguns replay the shot once per blast, each blast dealing an equal share of the damage
 local function OnShotFired(pellets, hitTiles, damaged, shotType)
     local weapon = ShotgunController.GetWeapon()
@@ -1076,6 +1081,10 @@ local function OnShotFired(pellets, hitTiles, damaged, shotType)
                 Health = result.Health,
                 KnockColumn = result.KnockColumn,
                 KnockRow = result.KnockRow,
+                -- How a kill goes: the dev classes' (the Disgraced One's Slash cuts it into a grid)
+                Death = result.Death or (shotType == "Slash" and SLASH_DEATH or nil),
+                -- Seconds until the hit lands, for abilities that travel (the Honored One's Repulsion)
+                Delay = result.Delay,
             }
         end
     end
@@ -1098,13 +1107,21 @@ local function OnShotFired(pellets, hitTiles, damaged, shotType)
                 local result = damageByTile[BoardRules.GetTileName(column, row)]
                 if not result then return end
 
-                local health = result.StartHealth - (result.StartHealth - result.Health) * blast / blasts
-                PieceController.ApplyDamage(result.Id, blast == blasts and result.Health or health)
+                local function Land()
+                    local health = result.StartHealth - (result.StartHealth - result.Health) * blast / blasts
+                    PieceController.ApplyDamage(result.Id, blast == blasts and result.Health or health, result.Death)
 
-                -- Knocked back pieces hop away once the last blast lands
-                if blast == blasts and result.KnockColumn then
-                    PieceController.Move(result.Id, result.KnockColumn, result.KnockRow)
-                    BoardController.RefreshPreview()
+                    -- Knocked back pieces hop away once the last blast lands
+                    if blast == blasts and result.KnockColumn then
+                        PieceController.Move(result.Id, result.KnockColumn, result.KnockRow)
+                        BoardController.RefreshPreview()
+                    end
+                end
+
+                if result.Delay then
+                    task.delay(result.Delay, Land)
+                else
+                    Land()
                 end
             end, nil, nil, nil, shotType == "Knife" or shotType == "Slash")
         end)
@@ -1217,8 +1234,8 @@ local function OnPieceAdded(id, pieceType, team, column, row, _health, _maxHealt
     if pieceType ~= "King" then return end
     if team ~= "Black" and not shotgunName then return end
 
-    -- The Disgraced One fights empty-handed
-    if className == "DisgracedOne" then return end
+    -- The dev classes fight empty-handed
+    if className == "DisgracedOne" or className == "HonoredOne" then return end
 
     ShotgunController.AttachEnemyGun(PieceController.Get(id).Rig.Rig, column, row, shotgunName)
 end
@@ -1245,10 +1262,18 @@ local function OnEnemyShotFired(shooterId, pellets, hitTiles, damaged, shotType)
         local result = damageByTile[BoardRules.GetTileName(column, row)]
         if not result then return end
 
-        if result.Id then
-            PieceController.ApplyDamage(result.Id, result.Health)
+        local function Land()
+            if result.Id then
+                PieceController.ApplyDamage(result.Id, result.Health, result.Death or (shotType == "Slash" and SLASH_DEATH or nil))
+            else
+                DamageKing(result.Health)
+            end
+        end
+
+        if result.Delay then
+            task.delay(result.Delay, Land)
         else
-            DamageKing(result.Health)
+            Land()
         end
     end, shooter.Rig.Column, shooter.Rig.Row, shooter.Rig.Rig, shotType == "Knife")
 end
@@ -1555,7 +1580,7 @@ function BoardController.Init(actionPanelController)
             actionPanel.SetClass(turnState.Class)
             AbilityController.ShowSpecialMode()
             actionPanel.SetSpecialCost(AbilityController.GetSpecialCost())
-            actionPanel.SetActionLabel("Reload", turnState.Class == "DisgracedOne" and "Channel" or "Reload")
+            actionPanel.SetActionLabel("Reload", (turnState.Class == "DisgracedOne" or turnState.Class == "HonoredOne") and "Channel" or "Reload")
             actionPanel.SetUsedActions(turnState.UsedActions)
 
             if not IsMyTurn() then

@@ -54,6 +54,9 @@ end
 local function Equip(player, kind, name)
     if not LoadoutService.IsUnlocked(player, kind, name) then return end
 
+    -- The dev classes fight with their own weapon (Slash, Singularity), so there's no shotgun to swap while one is on
+    if kind == "Shotgun" and ClassConfig.IsDevOnly(ProfileService.Get(player).Data.Equipped.Class) then return end
+
     ProfileService.Get(player).Data.Equipped[kind] = name
     ProfileService.Sync(player)
 end

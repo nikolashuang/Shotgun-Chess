@@ -11,6 +11,8 @@ local ShotgunController = require(script.Parent.ShotgunController)
 local SummonPanelController = require(script.Parent.SummonPanelController)
 local PieceController = require(script.Parent.PieceController)
 local DisgracedEffectsController = require(script.Parent.DisgracedEffectsController)
+local DisgracedEffectsConfig = require(ReplicatedStorage.Shared.Sprites.DisgracedEffectsConfig)
+local HonoredSingularityConfig = require(ReplicatedStorage.Shared.Sprites.HonoredSingularityConfig)
 local SoundController = require(script.Parent.SoundController)
 
 local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BoardRemote")
@@ -61,6 +63,13 @@ local ammoBar = nil
 -- The Disgraced One's hand and energy orbs, shown in place of the gun icon and shells; made the first time he plays
 local slashHand, orbRow = nil, nil
 local orbList, orbGrid = nil, nil
+-- Whose hand the HUD shows: "Slash" (Disgraced One), "Singularity" (Honored One) or nil for the gun
+local handLook = nil
+-- The Honored One's open hand with Singularity swirling over it; his ammo is the same cursed energy as the Disgraced
+-- One's, whose hand is NewHud's default
+local HAND_LOOKS = {
+    Singularity = {Config = HonoredSingularityConfig, Hand = "SingularityHand", OrbConfig = DisgracedEffectsConfig, Orb = "EnergyOrb", Sound = "Channel"},
+}
 local orbs = {}
 -- Set by the Channel just made, until the turn state that refills the orbs
 local isChanneling = false
@@ -102,7 +111,7 @@ local function UpdateFireLabel(mode)
     local weapon = ShotgunRules.GetWeapon(shotgunName, className)
     if not weapon then return end
 
-    if weapon.IsSlash then
+    if weapon.IsSlash or weapon.IsSingularity then
         fireLabel.Text = weapon.DisplayName
     elseif mode == "Alt" and weapon.AltMode then
         fireLabel.Text = ALT_MODE_NAMES[weapon.AltMode]
@@ -127,7 +136,8 @@ end
 
 local function ShowSlashTooltip()
     local weapon = ShotgunRules.GetWeapon(shotgunName, className)
-    local body = string.format("Cuts through everything in its spread. Each one spends 1 of your %d energy; Channel to bring it all back.\n\nEnergy %d   Range %d   Damage %g", weapon.MaxAmmo, weapon.MaxAmmo, weapon.MaxRange, weapon.MaxDamage)
+    local effect = weapon.IsSingularity and "Pulls the enemies in its spread 1 tile closer. A kill leaves an orb; Repulsion through it sets off Oblivion." or "Cuts through everything in its spread."
+    local body = string.format("%s Each one spends 1 of your %d energy; Channel to bring it all back.\n\nEnergy %d   Range %d   Damage %g", effect, weapon.MaxAmmo, weapon.MaxAmmo, weapon.MaxRange, weapon.MaxDamage)
     ArtifactTooltip.ShowText(weapon.DisplayName, body, slashHand)
 end
 
@@ -176,9 +186,21 @@ local function LayoutOrbs()
     end
 end
 
-local function ShowSlashHud(isSlash)
+-- The dev classes' hand and energy take the gun icon's and shells' place; a different class's look is built afresh
+local function ShowSlashHud(weapon)
+    local look = weapon.IsSlash and "Slash" or weapon.IsSingularity and "Singularity" or nil
+    local isSlash = look ~= nil
+
+    if slashHand and handLook ~= look then
+        ArtifactTooltip.Hide(slashHand)
+        slashHand:Destroy()
+        orbRow:Destroy()
+        slashHand, orbRow = nil, nil
+    end
+    handLook = look
+
     if isSlash and not slashHand then
-        slashHand, orbRow = DisgracedEffectsController.NewHud(ammoBar)
+        slashHand, orbRow = DisgracedEffectsController.NewHud(ammoBar, HAND_LOOKS[look])
         orbList = orbRow.UIListLayout
         orbGrid = slugGrid:Clone()
         -- The row only knows its place once the hand beside it is laid out
@@ -369,7 +391,7 @@ local function Update(state)
     end
 
     className = state.Class
-    ShowSlashHud(ShotgunRules.GetWeapon(shotgunName, className).IsSlash == true)
+    ShowSlashHud(ShotgunRules.GetWeapon(shotgunName, className))
 
     UpdateFireLabel(ShotgunController.GetMode())
     UpdateAmmo(state.Ammo, state.MaxAmmo)

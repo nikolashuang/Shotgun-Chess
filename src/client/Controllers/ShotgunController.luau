@@ -312,7 +312,7 @@ local function DrawArc()
 
     local pointBlankColumn, pointBlankRow = ShotgunRules.GetPointBlankTarget(column, row, targetX, targetY, isBlockingTile)
 
-    if pointBlankColumn and not weapon.IsSlash then
+    if pointBlankColumn and not (weapon.IsSlash or weapon.IsSingularity) then
         local pointBlankAngle = math.atan2(pointBlankRow - 0.5 - originY, pointBlankColumn - 0.5 - originX)
 
         UpdatePreviewTiles("PointBlank" .. BoardRules.GetTileName(pointBlankColumn, pointBlankRow), function()

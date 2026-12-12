@@ -7,6 +7,7 @@ local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
 local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local AnimatedSpriteClass = require(script.Parent.AnimatedSpriteClass)
 local EffectSpriteClass = require(script.Parent.EffectSpriteClass)
+local PieceDeaths = require(script.Parent.PieceDeaths)
 local SpeedController = require(script.Parent.Parent.Controllers.SpeedController)
 local SoundController = require(script.Parent.Parent.Controllers.SoundController)
 
@@ -796,6 +797,9 @@ function PieceRigClass:Die()
 
     self.HideToken += 1
     self:FadeBar(false, BAR_HIDE_TIME)
+
+    -- Killed by a dev class: cut into a grid, warped into the blue, blown away or vaporized (PieceDeaths)
+    if self.Death and PieceDeaths.Play(self, self.Death) then return end
 
     self.Sprite:Play("Death", function()
         self:FadeOut()

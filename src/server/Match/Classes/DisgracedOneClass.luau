@@ -10,6 +10,9 @@ local GlobalSlashConfig = DisgracedConfig.GlobalSlash
 local FlameArrowConfig = DisgracedConfig.FlameArrow
 local AltarConfig = DisgracedConfig.AltarOfCarnage
 
+-- His cuts (Global Slash, the Altar's toll) slice the pieces they kill into a grid; Slash's do too (client, shot type)
+local GRID_DEATH = {Style = "Grid"}
+
 -- Developer-only class. Intimidate freezes enemies near the King, Slash takes the shotgun's place (ShotgunRules),
 -- Global Slash and Flame Arrow are the Special's two modes, and the Altar of Carnage cuts every enemy each turn
 local DisgracedOneClass = {}
@@ -38,14 +41,15 @@ function DisgracedOneClass:BlocksMove(piece)
 end
 
 -- Hurts an enemy now and shows it once the effect reaches it on players' screens
-function DisgracedOneClass:Hurt(piece, damage, delay, buildsCharge)
+-- death (optional) is how a kill goes: his cuts slice pieces into a grid
+function DisgracedOneClass:Hurt(piece, damage, delay, buildsCharge, death)
     local match = self.Match
     if piece.isImmune then return end
 
     match:DamagePiece(piece, damage, self.Side, buildsCharge)
 
     task.delay(delay, function()
-        match:ShowDamage(piece)
+        match:ShowDamage(piece, nil, death)
     end)
 end
 
@@ -84,7 +88,7 @@ function DisgracedOneClass:GlobalSlash(targetX, targetY)
     })
 
     for _, target in ipairs(targets) do
-        self:Hurt(target.Piece, GlobalSlashConfig.Damage, GlobalSlashConfig.Windup + target.Distance / GlobalSlashConfig.Speed, true)
+        self:Hurt(target.Piece, GlobalSlashConfig.Damage, GlobalSlashConfig.Windup + target.Distance / GlobalSlashConfig.Speed, true, GRID_DEATH)
     end
 
     return true
@@ -192,7 +196,7 @@ function DisgracedOneClass:OnPlayerTurnStart()
     match:SendAll("DisgracedFx", {Kind = "AltarCuts", Tiles = tiles})
 
     for _, piece in ipairs(targets) do
-        self:Hurt(piece, AltarConfig.Damage, AltarConfig.RevealDelay, false)
+        self:Hurt(piece, AltarConfig.Damage, AltarConfig.RevealDelay, false, GRID_DEATH)
     end
 end
 

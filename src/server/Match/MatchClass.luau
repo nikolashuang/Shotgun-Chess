@@ -392,14 +392,15 @@ function MatchClass:SendKingMoved(side, ownAction)
 end
 
 -- Health updates for everyone except exceptSide, who already saw the hit through their own event
-function MatchClass:ShowDamage(unit, exceptSide)
+-- death (optional) is how a killed piece goes on players' screens: {Style, To} (the dev classes' kills)
+function MatchClass:ShowDamage(unit, exceptSide, death)
     for _, side in pairs(self.Sides) do
         if side == exceptSide then continue end
 
         if unit == side.King then
             side:Send("KingAttacked", 0, unit.Health)
         else
-            self:SendTo(side, "PieceDamaged", unit.Id, unit.Health)
+            self:SendTo(side, "PieceDamaged", unit.Id, unit.Health, death)
         end
     end
 end
@@ -1922,6 +1923,17 @@ function MatchClass:Fire(side, targetX, targetY, mode)
 
     local king = side.King
     if not king:CanFire(mode) then return end
+
+    -- The Honored One casts Singularity from his hand instead of firing a shotgun
+    if king.Shotgun.IsSingularity then
+        if not self:CallAbility(side, "Singularity", targetX, targetY) then return end
+
+        king:SpendAmmo(mode)
+        self:SpendEnergy(side, ActionCost.Fire, "Fire")
+        self:CallAbility(side, "OnAllyAttacked", king)
+        self:FinishEvent()
+        return
+    end
 
     local function IsEnemyTile(column, row)
         local piece = self:GetPieceAt(column, row)
