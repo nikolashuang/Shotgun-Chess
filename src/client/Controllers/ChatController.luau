@@ -26,9 +26,9 @@ local NAME_SCALE = 0.85
 local BUBBLE_WIDTH = 0.78
 local SELECTED_COLOR = Color3.fromRGB(212, 154, 119)
 
--- Unread badges run down the outside of the Chat tab's left edge: how far out (a fraction of the tab's width), where
--- the first sits and the gap between them (fractions of its height)
-local BADGE_OFFSET = -0.55
+-- Unread badges run down the Chat tab's left edge, centered on it so they sit half on the tab whether it's tucked in
+-- or out: where the first sits and the gap between them (fractions of its height)
+local BADGE_OFFSET = 0
 local BADGE_START = 0.15
 local BADGE_SPACING = 0.27
 -- Gap between the Chat tab and the chat box beside it

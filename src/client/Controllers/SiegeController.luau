@@ -257,7 +257,12 @@ local function OnBallistaClick(column, row)
         return true
     end
 
-    if not state.FreePlay and state.Energy < SiegeConfig.Barriers.BallistaBarrier.COST then
+    if state.FreePlay then
+        BoardController.ShowCall("Locked between waves", LOW_TIME_COLOR)
+        return true
+    end
+
+    if state.Energy < SiegeConfig.Barriers.BallistaBarrier.COST then
         BoardController.ShowCall("Not Enough Energy", LOW_TIME_COLOR)
         return true
     end
@@ -315,6 +320,11 @@ local function OnReviveClick(column, row)
         return true
     end
 
+    if state and not state.FreePlay and state.Energy < SiegeConfig.REVIVE_COST then
+        BoardController.ShowCall("Not Enough Energy", LOW_TIME_COLOR)
+        return true
+    end
+
     BoardRemote:FireServer("Revive", piece.Id)
     return true
 end
@@ -365,16 +375,19 @@ local function OnPlace(name)
     end
 end
 
--- The intermission's clicks: placing a barrier, visiting a merchant, or walking to a tile (while no action is picked)
+-- Placing a barrier on a clear board, then the intermission's clicks: visiting a merchant, or walking to a tile
+-- (while no action is picked)
 local function OnCampClick(column, row)
-    if not state or not state.Siege.isIntermission then return false end
+    if not state then return false end
 
-    if placingName then
+    if placingName and state.Siege.canPlace then
         if CanPlaceAt(column, row) then
             BoardRemote:FireServer("PlaceBarrier", placingName, column, row)
         end
         return true
     end
+
+    if not state.Siege.isIntermission then return false end
 
     local merchant = SiegeCampController.GetMerchantAt(column, row)
     if merchant then
@@ -567,7 +580,7 @@ local function OnTurnState(turnState)
     SiegeShopController.Update(turnState)
     SummonPanelController.SetAllowed(siege.Summonable)
 
-    if placingName and (not siege.isIntermission or (siege.Barriers[placingName] or 0) <= 0) then
+    if placingName and (not siege.canPlace or (siege.Barriers[placingName] or 0) <= 0) then
         SiegeHudController.StopPlacing()
     end
     DrawPlaceMarks()

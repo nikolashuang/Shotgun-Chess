@@ -34,7 +34,7 @@ Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `
   - Costs 1 energy and 1 repair material for +25% health.
   - With the Hard Hat: +50% for 2 materials.
   - With Minsky's Repair Doll: a full repair for 4 materials and 3 energy (2 with the Hard Hat), once per turn.
-- **Rebuilding:** destroyed barriers stay gone. Bought barriers are placed from the Inventory on **any free tile**, **only during the intermission**. Once placed, they stay.
+- **Rebuilding:** destroyed barriers stay gone. Bought barriers are placed from the Inventory on **any free tile**, **only while the board is clear** (between waves or during the intermission; Dec 11). Once placed, they stay.
 
 ## Repair materials
 - A team pool that starts at **30**.
@@ -52,7 +52,8 @@ Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `
 - **Solo respawns:** 3. The King comes back on E2 at **75%** health and **skips his next turn**: it ends at once and the enemies move again.
 - **Co-op revive (Phase 3):**
   - A fallen King stays standing on his tile, see-through, with his gun dropped. He can't be hit, can't act, and enemies ignore him.
-  - Another King next to him uses **Revive** for **6 energy**, and he gets back up at **75%** health.
+  - Hovering him shows **Revive** over his body during a wave, so players know he can be revived (Dec 11).
+  - Another King next to him uses **Revive** for **1 energy** (was 6 until Dec 11; hovering him blinks the 1 on the energy bar), and he gets back up at **75%** health.
   - Co-op Kings get no free respawns.
 - **Classes:** Kings keep their Armory class (passive, special, ultimate).
 - **No summoning:** Summon and Command are **hidden** until the King owns Minsky's **Infantry Badge** (Pawns, Knights, Bishops) or **Royal Infantry Pendant** (Rooks, Queens). Standard summon costs apply. Summons' kills pay their King Silver.
@@ -64,7 +65,7 @@ Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `
   - **Bonus:** up to 100 Gold and 150 Silver each, shrinking evenly with the wave timer to nothing at 0:00 (set by Nikolas so players can snowball; `EARLY_BONUS`). Silver is paid at once; the Gold is added to the run's rewards.
   - **Co-op:** starts once more than half the Kings still in the run have pressed it, the same vote as the intermission's Ready. A new wave clears the votes.
   - Not offered while a boss or Elite wave is up, or during the intermission.
-- **Board clear:** with no enemies left, every action is free and can be used again (no once-per-turn), the turn timer stops, and each King's energy is frozen where it was (ending a turn gains nothing) until the next wave arrives. Materials, shells, items and the Ballista's cooldown still count.
+- **Board clear:** with no enemies left (the intermission included), only moving, reloading, repairing, Revive and the Inventory (items, placing barriers) work, also after clearing a wave early; Shoot, Special, Ultimate, Summon, Command and the Ballista are locked until the next wave. Downed co-op Kings must be revived by hand after an early clear, and get back up by themselves at 75% health when the intermission starts (Dec 11, `SiegeConfig.FREE_PLAY_ACTIONS`). What's allowed is free and can be used again (no once-per-turn), the turn timer stops, and each King's energy is frozen where it was (ending a turn gains nothing) until the next wave arrives. Materials, shells, items and the Ballista's cooldown still count.
 - **Budget:** wave 1 has 5 points, and each wave adds 2.
 - **Boss waves: 10, 30, 50…**
   - The first three follow Expedition's Acts, with either region's boss King:

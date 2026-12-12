@@ -26,11 +26,14 @@ local SiegeConfig = {
     COOP_KING_COLUMNS = {5, 6, 4, 7},
     -- Co-op: a King who falls lies on his tile, out of the fight, until a teammate within REVIVE_RANGE revives him
     -- for REVIVE_COST energy; he gets up with REVIVE_HEALTH of his health
-    REVIVE_COST = 6,
+    REVIVE_COST = 1,
     REVIVE_HEALTH = 0.75,
     REVIVE_RANGE = 1,
     -- Co-op Ready, at the intermission or to start a wave early: more than this share of the Kings still in the run
     READY_SHARE = 0.5,
+    -- After an early clear and during the intermission only moving, reloading, repairing, reviving and the Inventory's
+    -- items can be used
+    FREE_PLAY_ACTIONS = {Move = true, Reload = true, Repair = true, Revive = true},
 
     -- The intermission's camp on the 10x10 board, solid while it's up: the wagon tavern on D8-F9 (WAGON_TILE is the
     -- middle of its front) with the merchants standing in front of it
@@ -432,6 +435,10 @@ function SiegeConfig.Grow(health, steps, share, cap)
     end
 
     return health
+end
+
+function SiegeConfig.IsFreePlayAction(action)
+    return SiegeConfig.FREE_PLAY_ACTIONS[action] == true or SiegeConfig.Items[action] ~= nil
 end
 
 return SiegeConfig

@@ -24,6 +24,8 @@ local LUNGE_PAUSE = 0.2
 local TOPPLE_TIME = 0.16
 -- Siege co-op: a downed King stands see-through on his tile until he's revived
 local DOWNED_TRANSPARENCY = 0.6
+local REVIVE_COLOR = Color3.fromHex("8EE04A")
+local REVIVE_FONT = Font.new("rbxasset://fonts/families/Fondamento.json", Enum.FontWeight.Bold)
 
 -- Health bar sizes in tiles, times in seconds
 local PIXEL = SpriteConfig.CELL_TILES / SpriteConfig.CELL
@@ -705,10 +707,43 @@ function PieceRigClass:SetDowned(isDowned)
     self.HideToken += 1
     self:FadeBar(false, BAR_HIDE_TIME)
     self.Sprite:Play("Idle")
+
+    if not isDowned then
+        self:ShowRevivePrompt(false)
+    end
+end
+
+-- Siege co-op: hovering a downed King writes "Revive" over his body, so players know a teammate can get him up
+function PieceRigClass:ShowRevivePrompt(isShown)
+    if isShown and not self.RevivePrompt then
+        local prompt = Instance.new("TextLabel")
+        prompt.Name = "RevivePrompt"
+        prompt.BackgroundTransparency = 1
+        prompt.AnchorPoint = Vector2.new(0.5, 0.5)
+        prompt.Position = UDim2.fromScale(0.5, 0.5)
+        prompt.Size = UDim2.fromScale(1.2, 0.35)
+        prompt.Text = "Revive"
+        prompt.TextScaled = true
+        prompt.FontFace = REVIVE_FONT
+        prompt.TextColor3 = REVIVE_COLOR
+        prompt.TextStrokeColor3 = OUTLINE_COLOR
+        prompt.TextStrokeTransparency = 0
+        prompt.ZIndex = 50
+        prompt.Interactable = false
+        prompt.Parent = self.Rig
+        self.RevivePrompt = prompt
+    elseif not isShown and self.RevivePrompt then
+        self.RevivePrompt:Destroy()
+        self.RevivePrompt = nil
+    end
 end
 
 function PieceRigClass:SetHovered(hovered)
-    if self.isStealthed or self.isDowned then return end
+    if self.isDowned then
+        self:ShowRevivePrompt(hovered)
+        return
+    end
+    if self.isStealthed then return end
 
     self.isHovered = hovered
 

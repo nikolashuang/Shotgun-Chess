@@ -22,6 +22,7 @@ local AIConfig = require(ServerScriptService.AI.AIConfig)
 local ProfileService = require(ServerScriptService.Player.ProfileService)
 local IndexConfig = require(ReplicatedStorage.Shared.UI.IndexConfig)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
+local SiegeConfig = require(ReplicatedStorage.Shared.Siege.SiegeConfig)
 
 -- Each class's passive, special and ultimate live in its own component
 local ClassComponents = {
@@ -1220,6 +1221,7 @@ function MatchClass:CanAct(side, cost, action)
     if not self:IsSideTurn(side) then return false end
     if side.isSkipping then return false end
     if side.UsedActions[action] then return false end
+    if self.isFreePlay and not SiegeConfig.IsFreePlayAction(action) then return false end
     if side.Energy < cost and not self.isFreePlay then return false end
 
     return true

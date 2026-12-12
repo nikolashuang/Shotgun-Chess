@@ -180,8 +180,8 @@ end
 
 local function CanAct(cost, action)
     if not IsMyTurn() then return false end
-    -- Siege with the board clear: everything is free and repeatable
-    if turnState.FreePlay then return true end
+    -- Siege with the board clear: moving, repairing and items are free and repeatable, everything else is locked
+    if turnState.FreePlay then return SiegeConfig.IsFreePlayAction(action) end
     if turnState.UsedActions[action] then return false end
 
     return turnState.Energy >= cost
@@ -263,7 +263,9 @@ end
 local function TryAct(cost, action)
     if CanAct(cost, action) then return true end
 
-    if IsMyTurn() and not turnState.UsedActions[action] then
+    if IsMyTurn() and turnState.FreePlay then
+        ShowWarning("Locked between waves")
+    elseif IsMyTurn() and not turnState.UsedActions[action] then
         ShowWarning("Not Enough Energy")
     end
 
@@ -620,6 +622,12 @@ local function UpdateEnergyPreview()
 
     if action and not CanAct(cost, action) then
         cost = 0
+    end
+
+    -- Siege co-op: hovering a downed teammate during a wave shows the energy reviving him takes
+    local hoveredPiece = not action and hoveredTile and PieceController.GetAt(hoveredTile:GetAttribute("Column"), hoveredTile:GetAttribute("Row"))
+    if hoveredPiece and hoveredPiece.Rig.isDowned and not turnState.IsOut and CanAct(SiegeConfig.REVIVE_COST, "Revive") and not turnState.FreePlay then
+        cost = SiegeConfig.REVIVE_COST
     end
 
     CombatHudController.SetEnergyPreview(cost)

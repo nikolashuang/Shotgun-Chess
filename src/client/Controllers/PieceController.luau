@@ -77,11 +77,11 @@ function PieceController.Remove(id)
 end
 
 -- Healing raises the bar without the hit flash and plays the green burst
-function PieceController.Heal(id, health)
+function PieceController.Heal(id, health, maxHealth)
     local piece = pieces[id]
     if not piece then return end
 
-    piece.Rig:SetHealth(health)
+    piece.Rig:SetHealth(health, maxHealth)
     piece.Rig:ShowHealth()
     piece.Rig:HideHealth()
     piece.Rig:PlayHeal()

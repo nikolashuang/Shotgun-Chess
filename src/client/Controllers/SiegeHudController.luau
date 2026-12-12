@@ -341,8 +341,8 @@ local function UseSelected()
     if SiegeConfig.IsBarrier(name) then
         if placingName == name then
             SetPlacing(nil)
-        elseif not siege.isIntermission then
-            BoardController.ShowCall("Barriers go up during the intermission", LOW_TIME_COLOR)
+        elseif not siege.canPlace then
+            BoardController.ShowCall("Barriers go up between waves", LOW_TIME_COLOR)
         else
             SetPlacing(name)
         end

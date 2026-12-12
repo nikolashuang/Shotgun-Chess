@@ -480,6 +480,11 @@ function SiegeRules:StartIntermission(match)
         end
     end
 
+    -- The intermission gets every downed King back up; after an early clear they still need a teammate
+    for downed in pairs(self.Downed) do
+        self:RaiseKing(match, downed)
+    end
+
     match:SendAll("SiegeCall", "Intermission")
     match:SendTurnState()
 
@@ -615,7 +620,7 @@ function SiegeRules:Buy(match, side, merchant, name)
     local isBought = nil
 
     if merchant == "Markel" then
-        isBought = self.Shop:BuyFromMarkel(self, side, name)
+        isBought = self.Shop:BuyFromMarkel(self, match, side, name)
     else
         isBought = self.Shop:BuyFromMinsky(self, match, side, name)
     end
@@ -625,9 +630,9 @@ function SiegeRules:Buy(match, side, merchant, name)
     end
 end
 
--- Bought barriers go up on any free tile, only while the camp is here. The doors stay clear
+-- Bought barriers go up on any free tile, only while the board is clear (the intermission included). The doors stay clear
 function SiegeRules:PlaceBarrier(match, side, name, column, row)
-    if not self.isIntermission or side.isOut then return end
+    if not (self.isIntermission or match.isFreePlay) or side.isOut then return end
 
     local state = self:GetKing(side)
     if not SiegeConfig.IsBarrier(name) or (state.Barriers[name] or 0) <= 0 then return end
@@ -676,19 +681,29 @@ function SiegeRules:Revive(match, side, kingId)
 
     match:SpendEnergy(side, SiegeConfig.REVIVE_COST, "Revive")
 
+    -- During a wave he's back for the next turn; this one is over for him
+    if not match.isFreePlay then
+        target.hasEndedTurn = true
+    end
+
+    self:RaiseKing(match, target)
+    match:SendTurnState()
+end
+
+-- Gets a downed King back up with REVIVE_HEALTH of his health
+function SiegeRules:RaiseKing(match, target)
+    local downedKing = target.King
+
     self.Downed[target] = nil
-    self.Walls[king.Column * 100 + king.Row] = nil
+    self.Walls[downedKing.Column * 100 + downedKing.Row] = nil
     target.isOut = false
     target.isDowned = false
-    -- He's back for the next turn; this one is over for him
-    target.hasEndedTurn = true
-    king.Health = math.ceil(king.MaxHealth * SiegeConfig.REVIVE_HEALTH)
-    match.Pieces[king.Id] = king
+    downedKing.Health = math.ceil(downedKing.MaxHealth * SiegeConfig.REVIVE_HEALTH)
+    match.Pieces[downedKing.Id] = downedKing
 
-    match:SendAll("KingRevived", king.Id, king.Health)
-    target:Send("KingHealed", king.Health)
+    match:SendAll("KingRevived", downedKing.Id, downedKing.Health)
+    target:Send("KingHealed", downedKing.Health)
     match:SendAll("SiegeCall", string.format("%s is back up!", target.Player and target.Player.DisplayName or "A King"))
-    match:SendTurnState()
 end
 
 -- A co-op player left the run: his King is cleared away (downed or not), he leaves the supply room, and the Ready
@@ -746,6 +761,7 @@ function SiegeRules:Respawn(match, side)
 
     match:SendKingMoved(side, "KingMoved")
     side:Send("KingHealed", side.King.Health)
+    match:SendOthers(side, "PieceHealed", side.King.Id, side.King.Health)
     side:Send("SiegeCall", king.Respawns == 1 and "Respawned! 1 respawn left" or string.format("Respawned! %d respawns left", king.Respawns))
     match:SendTurnState()
 
@@ -1259,6 +1275,7 @@ function SiegeRules:UseItem(match, side, name)
         local heal = item.HEAL and math.ceil(king.MaxHealth * item.HEAL) or king.MaxHealth
         king.Health = math.min(king.Health + heal, cap)
         side:Send("KingHealed", king.Health)
+        match:SendOthers(side, "PieceHealed", king.Id, king.Health)
     end
 
     state.Inventory[name] -= 1
@@ -1281,6 +1298,7 @@ function SiegeRules:TickItems(match)
         if #active.VigorPotion > 0 and king.Health < cap then
             king.Health = math.min(king.Health + math.ceil(king.MaxHealth * vigor.REGEN) * #active.VigorPotion, cap)
             side:Send("KingHealed", king.Health)
+            match:SendOthers(side, "PieceHealed", king.Id, king.Health)
         end
 
         side:AddEnergy(stim.ENERGY * #active.StimShot)
@@ -1330,6 +1348,7 @@ function SiegeRules:GetState(match, side)
         WaveIn = not (self.isHolding or self.isIntermission) and math.max(math.ceil(self.NextWaveAt - time()), 0) or nil,
         isHolding = self.isHolding,
         isIntermission = self.isIntermission,
+        canPlace = self.isIntermission or match.isFreePlay,
         isReady = self.Ready[side] == true,
         TurnLeft = match.Phase == "PlayerTurn" and not match.isFreePlay and math.max(math.ceil(self.TurnEndsAt - time()), 0) or nil,
         Bag = king.Bag,

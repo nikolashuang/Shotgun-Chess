@@ -118,7 +118,7 @@ end
 
 -- Barriers and slugs go to the buyer's Inventory, medical items to Doctor Rook and materials to the plank pile; the
 -- Vial works straight away
-function SiegeShop:BuyFromMarkel(rules, side, name)
+function SiegeShop:BuyFromMarkel(rules, match, side, name)
     local state = rules:GetKing(side)
     local item = nil
 
@@ -151,6 +151,7 @@ function SiegeShop:BuyFromMarkel(rules, side, name)
         side.King.MaxHealth += health
         side.King.Health += health
         side:Send("KingHealed", side.King.Health)
+        match:SendOthers(side, "PieceHealed", side.King.Id, side.King.Health, side.King.MaxHealth)
     end
 
     return true
