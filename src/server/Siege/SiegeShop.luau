@@ -111,6 +111,7 @@ function SiegeShop:GetMarkelStock(side)
         table.insert(stock, {Name = self.Slug, Price = Markel.Slugs.Price, Left = self.Bought[side][self.Slug] and 0 or 1})
     end
 
+    table.insert(stock, {Name = "Shells", Price = Markel.Shells.Price, Left = 1, Stack = Markel.Shells.COUNT})
     table.insert(stock, {Name = "Materials", Price = Markel.Materials.Price, Left = 1, Stack = Markel.Materials.COUNT})
 
     return stock
@@ -140,6 +141,8 @@ function SiegeShop:BuyFromMarkel(rules, match, side, name)
 
     if name == "Materials" then
         rules.Materials += item.Stack
+    elseif name == "Shells" then
+        rules.Shells += item.Stack
     elseif SiegeConfig.IsBarrier(name) then
         state.Barriers[name] = (state.Barriers[name] or 0) + 1
     elseif SiegeConfig.Items[name] then
@@ -170,13 +173,24 @@ function SiegeShop:GetMinskyStock(side)
     return stock
 end
 
+-- name "ArtifactSlot" is his bag upgrade: room for one more artifact
 function SiegeShop:BuyFromMinsky(rules, match, side, name)
     local state = rules:GetKing(side)
     local owned = side.ArtifactList or {}
 
+    if name == "ArtifactSlot" then
+        local price = SiegeConfig.GetSlotPrice(state.Upgrades.Slots)
+        if not price or state.Silver < price then return false end
+
+        state.Silver -= price
+        state.Upgrades.Slots += 1
+
+        return true
+    end
+
     for _, item in ipairs(self.Minsky[side] or {}) do
         if item.Name == name then
-            if item.Sold or side.Artifacts[name] or #owned >= ArtifactConfig.MAX or state.Silver < item.Price then return false end
+            if item.Sold or side.Artifacts[name] or #owned >= SiegeConfig.GetArtifactSlots(state.Upgrades.Slots) or state.Silver < item.Price then return false end
 
             state.Silver -= item.Price
             item.Sold = true
@@ -218,6 +232,47 @@ function SiegeShop.GiveArtifact(match, side, name)
         king.DamageBonus -= ArtifactPool.LiegeDoll.DAMAGE
     elseif name == "GuardianToken" then
         side.ArtifactLog.GuardianReady = true
+    end
+end
+
+-- Minsky buys an artifact back for part of his price, freeing its slot
+function SiegeShop:SellToMinsky(rules, match, side, name)
+    if not side.Artifacts[name] then return false end
+    if not Minsky.Artifacts[name] and not Minsky.Dolls[name] then return false end
+
+    SiegeShop.TakeArtifact(match, side, name)
+    rules:GetKing(side).Silver += SiegeConfig.GetSellPrice(name)
+
+    return true
+end
+
+-- Takes the artifact off the King, undoing what GiveArtifact changed on him
+function SiegeShop.TakeArtifact(match, side, name)
+    local king = side.King
+
+    SiegeShop.RemoveArtifact(side, name)
+
+    if name == "HandcraftedScope" or name == "SluggishDoll" then
+        local scope = match:HasArtifact("HandcraftedScope", side) and ArtifactPool.HandcraftedScope
+        local range = (scope and scope.RANGE or 0) + (match:HasArtifact("SluggishDoll", side) and ArtifactPool.SluggishDoll.RANGE or 0)
+        king:SetTuning({Range = range, Width = scope and scope.WIDTH or 0})
+    elseif name == "DoubleEdgedDoll" then
+        local dealt = ArtifactPool.DoubleEdgedDoll.DEALT
+        king.DamageBonus -= dealt
+
+        if side.SummonBonus then
+            side.SummonBonus.Damage -= dealt
+        end
+
+        for _, piece in pairs(match.Pieces) do
+            if piece.Owner == side then
+                piece.DamageBonus -= dealt
+            end
+        end
+    elseif name == "LiegeDoll" then
+        king.DamageBonus += ArtifactPool.LiegeDoll.DAMAGE
+    elseif name == "GuardianToken" then
+        side.ArtifactLog.GuardianReady = false
     end
 end
 

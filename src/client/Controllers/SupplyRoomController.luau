@@ -4,12 +4,12 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local GuiService = game:GetService("GuiService")
+local ContentProvider = game:GetService("ContentProvider")
 
 local SiegeArt = require(ReplicatedStorage.Shared.UI.SiegeArt)
 local SupplyRoomFloor = require(ReplicatedStorage.Shared.UI.SupplyRoomFloor)
 local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
 local RoomKingClass = require(script.Parent.Parent.UI.RoomKingClass)
-local ArtifactTooltip = require(script.Parent.Parent.UI.ArtifactTooltip)
 local SupplyRoomPath = require(script.Parent.Parent.UI.SupplyRoomPath)
 
 -- The board lifts off the top of the screen as the supply room slides up from below, and the reverse on the way out
@@ -24,12 +24,19 @@ local STATUS_COLOR = Color3.fromHex("F1D4AC")
 -- The player's own things in a row along the bottom of the room: its height as a share of the room's, and each
 -- entry's text width as a share of the row's. The team's shells and materials show when their piles are hovered
 local STATUS_HEIGHT = 0.055
-local STATUS_WIDTH = 0.36
+local STATUS_WIDTH = 0.46
 local STATUS_ENTRIES = {
-    {Name = "Shells", TextWidth = 0.16},
-    {Name = "Materials", TextWidth = 0.11},
-    {Name = "Hourglass", TextWidth = 0.24},
+    {Name = "Shells", TextWidth = 0.125},
+    {Name = "Materials", TextWidth = 0.086},
+    {Name = "Silver", TextWidth = 0.13},
+    {Name = "Hourglass", TextWidth = 0.188},
 }
+-- Hovering the team's piles: a card over the pile, its text height as a share of the room's, and the count's
+-- size against the rest
+local PILE_TEXT = 0.034
+local PILE_COUNT_SCALE = 1.7
+local PILE_COUNT_COLOR = "#FFD27A"
+local PILE_BACK_COLOR = Color3.fromHex("332A35")
 
 -- The Siege supply room: a free-movement screen where the King walks to the ammo, Doctor Rook, the plank pile, the
 -- Gunsmith and the door back out. Clicking or tapping the floor walks him there; clicking a thing walks him over to
@@ -56,6 +63,7 @@ local boardHome = nil
 local statusTexts = {}
 local status = nil
 local hoveredSpot = nil
+local pileCard = nil
 local isOpen = false
 local isSliding = false
 local tweens = {}
@@ -74,22 +82,77 @@ local function CellBox(box)
     return UDim2.fromScale(left / cells.X, top / cells.Y), UDim2.fromScale(width / cells.X, height / cells.Y)
 end
 
--- What hovering the team's piles says, from the latest status; nil for things without one
+-- What hovering the team's piles says, from the latest status: the count, and what comes after it
 local SPOT_TOOLTIPS = {
     AmmoCabinet = function()
-        return "Ammo crates", string.format("%d shells left for the whole team. Click to fill your bag.", status.TeamShells)
+        return status.TeamShells, "Shells Left, Click to fill your bag"
     end,
     PlankPile = function()
-        return "Plank pile", string.format("%d materials left for the whole team. Click to carry up to %d.", status.Pile,
-            status.MaterialsMax)
+        return status.Pile, "Material Left, Click to carry"
     end,
 }
 
+-- The pile's count in bold and bigger than the rest, on a card over the pile
 local function ShowSpotTooltip(hotspot, stand)
     if not status or not SPOT_TOOLTIPS[stand] then return end
     hoveredSpot = {Hotspot = hotspot, Stand = stand}
-    local title, body = SPOT_TOOLTIPS[stand]()
-    ArtifactTooltip.ShowText(title, body, hotspot)
+
+    local count, rest = SPOT_TOOLTIPS[stand]()
+    local textSize = math.max(math.floor(room.Art.AbsoluteSize.Y * PILE_TEXT), 12)
+    pileCard.Text.TextSize = textSize
+    pileCard.Text.Text = string.format('<b>There are:</b>\n<b><font size="%d" color="%s">%d</font></b> <b>%s</b>',
+        math.floor(textSize * PILE_COUNT_SCALE), PILE_COUNT_COLOR, count, rest)
+    -- Grows away from the nearer edge of the room, so a pile by the wall doesn't push it off screen
+    local left, width = hotspot.Position.X.Scale, hotspot.Size.X.Scale
+    local isLeftSide = left + width / 2 < 0.5
+    pileCard.AnchorPoint = Vector2.new(isLeftSide and 0 or 1, 1)
+    pileCard.Position = UDim2.fromScale(isLeftSide and left or left + width, hotspot.Position.Y.Scale)
+    pileCard.Visible = true
+end
+
+local function HideSpotTooltip(hotspot)
+    if hoveredSpot and hoveredSpot.Hotspot ~= hotspot then return end
+    hoveredSpot = nil
+    pileCard.Visible = false
+end
+
+local function BuildPileCard(art)
+    pileCard = Instance.new("Frame")
+    pileCard.Name = "PileCard"
+    pileCard.AnchorPoint = Vector2.new(0.5, 1)
+    pileCard.AutomaticSize = Enum.AutomaticSize.XY
+    pileCard.Size = UDim2.fromScale(0, 0)
+    pileCard.BackgroundColor3 = PILE_BACK_COLOR
+    pileCard.BackgroundTransparency = 0.1
+    pileCard.Visible = false
+    pileCard.ZIndex = 25
+    pileCard.Parent = art
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 6)
+    corner.Parent = pileCard
+    local padding = Instance.new("UIPadding")
+    for _, side in ipairs({"PaddingTop", "PaddingBottom", "PaddingLeft", "PaddingRight"}) do
+        padding[side] = UDim.new(0, 10)
+    end
+    padding.Parent = pileCard
+    local border = Instance.new("UIStroke")
+    border.Color = Color3.fromHex("9C574B")
+    border.Thickness = 2
+    border.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    border.Parent = pileCard
+
+    local text = Instance.new("TextLabel")
+    text.Name = "Text"
+    text.AutomaticSize = Enum.AutomaticSize.XY
+    text.Size = UDim2.fromScale(0, 0)
+    text.BackgroundTransparency = 1
+    text.RichText = true
+    text.FontFace = STATUS_FONT
+    text.TextColor3 = STATUS_COLOR
+    text.TextXAlignment = Enum.TextXAlignment.Left
+    text.ZIndex = 26
+    text.Parent = pileCard
 end
 
 local function NewLayer(parent, name, image)
@@ -164,9 +227,27 @@ local function StepAnimations()
     end
 end
 
+-- The outlined version of a layer, drawn over it and hidden until hovered. It's on screen (just see-through) from the
+-- start so it's loaded before the first hover, and swapping is instant
+local function NewHoverTwin(layer, hoverImage)
+    local twin = layer:Clone()
+    twin.Name = layer.Name .. "Hover"
+    twin.Image = hoverImage
+    twin.ImageTransparency = 1
+    twin.ZIndex = layer.ZIndex
+    twin.Parent = layer.Parent
+
+    if table.find(animated, layer) then
+        table.insert(animated, twin)
+    end
+
+    return twin
+end
+
 -- An invisible button over part of the art; hovering swaps its layer to the outlined version, and clicking walks the
 -- King to its stand (SupplyRoomFloor.STANDS) before using it
 local function NewHotspot(art, name, box, layer, image, hoverImage, stand, onClick)
+    local twin = layer and NewHoverTwin(layer, hoverImage)
     local position, size = CellBox(box)
     local hotspot = Instance.new("TextButton")
     hotspot.Name = name
@@ -178,13 +259,18 @@ local function NewHotspot(art, name, box, layer, image, hoverImage, stand, onCli
     hotspot.Parent = art
 
     hotspot.MouseEnter:Connect(function()
-        if layer then layer.Image = hoverImage end
+        if layer then
+            twin.ImageTransparency = 0
+            layer.ImageTransparency = 1
+        end
         ShowSpotTooltip(hotspot, stand)
     end)
     hotspot.MouseLeave:Connect(function()
-        if layer then layer.Image = image end
-        if hoveredSpot and hoveredSpot.Hotspot == hotspot then hoveredSpot = nil end
-        ArtifactTooltip.Hide(hotspot)
+        if layer then
+            twin.ImageTransparency = 1
+            layer.ImageTransparency = 0
+        end
+        HideSpotTooltip(hotspot)
     end)
 
     hotspot.Activated:Connect(function()
@@ -279,9 +365,19 @@ local function BuildRoom()
         local size = SiegeArt.SUPPLY_ICON_SIZE
         local icon = Instance.new("ImageLabel")
         icon.Name = "Icon"
-        icon.Image = SiegeArt.SUPPLY_ICONS
-        icon.ImageRectSize = Vector2.new(size, size)
-        icon.ImageRectOffset = Vector2.new(SiegeArt.SUPPLY_ICON_ORDER[info.Name] * size, 0)
+
+        if info.Name == "Silver" then
+            -- Expedition's Silver coin, as on the board
+            local template = Players.LocalPlayer.PlayerGui:WaitForChild("ExpeditionScreen"):WaitForChild("Root"):WaitForChild("MapView")
+                :WaitForChild("RunPanel"):WaitForChild("Silver"):WaitForChild("Icon")
+            icon.Image = template.Image
+            icon.ImageRectSize = template.ImageRectSize
+            icon.ImageRectOffset = template.ImageRectOffset
+        else
+            icon.Image = SiegeArt.SUPPLY_ICONS
+            icon.ImageRectSize = Vector2.new(size, size)
+            icon.ImageRectOffset = Vector2.new(SiegeArt.SUPPLY_ICON_ORDER[info.Name] * size, 0)
+        end
         icon.ResampleMode = Enum.ResamplerMode.Pixelated
         icon.BackgroundTransparency = 1
         icon.Size = UDim2.fromScale(iconWidth / (iconWidth + info.TextWidth), 1)
@@ -314,6 +410,17 @@ local function BuildRoom()
     NewHotspot(art, "ExitDoorButton", SiegeArt.EXIT_DOOR_BOX, nil, nil, nil, "ExitDoor", function()
         SupplyRoomController.Close()
     end)
+
+    BuildPileCard(art)
+
+    -- Every picture the room swaps to, loaded up front
+    local images = {}
+    for _, image in ipairs({SiegeArt.AMMO_CABINET_HOVER, SiegeArt.DOCTOR_ROOK_SHEET_HOVER, SiegeArt.PLANK_PILE_HOVER, SiegeArt.GUNSMITH_SHEET_HOVER}) do
+        table.insert(images, image)
+    end
+    task.spawn(function()
+        ContentProvider:PreloadAsync(images)
+    end)
 end
 
 local function Slide(toRoom, done)
@@ -345,8 +452,8 @@ function SupplyRoomController.GetArt()
     return room:FindFirstChild("Art")
 end
 
--- newStatus: {Bag, BagSize, Materials, MaterialsMax, Pile, TeamShells, TurnLeft} (TurnLeft as text, nil on the enemy's
--- turn)
+-- newStatus: {Bag, BagSize, Materials, MaterialsMax, Pile, TeamShells, Silver, TurnLeft} (TurnLeft as text, nil on the
+-- enemy's turn)
 function SupplyRoomController.SetStatus(newStatus)
     status = newStatus
     if not statusTexts.Shells then return end
@@ -354,6 +461,7 @@ function SupplyRoomController.SetStatus(newStatus)
     statusTexts.Shells.Text = string.format("%d/%d", status.Bag, status.BagSize)
     statusTexts.Materials.Text = string.format("%d/%d", status.Materials, status.MaterialsMax)
     statusTexts.Hourglass.Text = status.TurnLeft or "Enemy turn"
+    statusTexts.Silver.Text = tostring(status.Silver or 0)
     if hoveredSpot then
         ShowSpotTooltip(hoveredSpot.Hotspot, hoveredSpot.Stand)
     end

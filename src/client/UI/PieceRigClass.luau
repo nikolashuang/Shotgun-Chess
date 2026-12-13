@@ -20,6 +20,11 @@ local DEATH_FADE_TIME = 0.3
 -- Attacks stop this many tiles short of the target's center
 local LUNGE_STOP = 0.45
 local LUNGE_PAUSE = 0.2
+-- Siege barriers dropping into place: how high they start (tiles), the fall, and the little bounce on landing
+local DROP_HEIGHT = 1.6
+local DROP_TIME = 0.22
+local DROP_BOUNCE = 0.12
+local DROP_BOUNCE_TIME = 0.12
 
 -- Seconds for a killed piece to fall over before it crumbles
 local TOPPLE_TIME = 0.16
@@ -566,11 +571,22 @@ function PieceRigClass:SetTile(column, row)
     end
 end
 
+-- A hop or tilt cut short still finishes what it was for (a lunge's hit, a knocked over piece's death), or a killed
+-- piece can be left standing on the board
+local function FlushPending(callback)
+    if callback then
+        task.defer(callback)
+    end
+end
+
 -- Animates a hop between two board positions without changing the rig's tile
 function PieceRigClass:Hop(fromColumn, fromRow, toColumn, toRow, onLanded)
     if self.HopConnection then
         self.HopConnection:Disconnect()
+        self.HopConnection = nil
+        FlushPending(self.HopLanded)
     end
+    self.HopLanded = onLanded
 
     local hopAnim = SpriteConfig.Anims.Hop
     local duration = SpeedController.Scale(hopAnim.Frames * hopAnim.FrameTime)
@@ -589,10 +605,55 @@ function PieceRigClass:Hop(fromColumn, fromRow, toColumn, toRow, onLanded)
 
         self.HopConnection:Disconnect()
         self.HopConnection = nil
+        self.HopLanded = nil
 
         if onLanded then
             onLanded()
         end
+    end)
+end
+
+-- Siege: a barrier falls onto its tile from above and settles with a small bounce
+function PieceRigClass:Drop()
+    if not self.Column then return end
+
+    if self.HopConnection then
+        self.HopConnection:Disconnect()
+        self.HopConnection = nil
+        FlushPending(self.HopLanded)
+        self.HopLanded = nil
+    end
+
+    local fallTime = SpeedController.Scale(DROP_TIME)
+    local bounceTime = SpeedController.Scale(DROP_BOUNCE_TIME)
+    local startTime = time()
+
+    PlaceRig(self.Rig, self.Column, self.Row, DROP_HEIGHT)
+
+    self.HopConnection = RunService.RenderStepped:Connect(function()
+        local elapsed = time() - startTime
+        local lift = 0
+
+        if elapsed < fallTime then
+            local fall = elapsed / fallTime
+            lift = DROP_HEIGHT * (1 - fall * fall)
+        elseif elapsed < fallTime + bounceTime then
+            lift = math.sin((elapsed - fallTime) / bounceTime * math.pi) * DROP_BOUNCE
+        end
+
+        PlaceRig(self.Rig, self.Column, self.Row, lift)
+
+        if elapsed < fallTime + bounceTime then return end
+
+        self.HopConnection:Disconnect()
+        self.HopConnection = nil
+    end)
+
+    task.delay(fallTime, function()
+        if self.Destroyed then return end
+
+        self.Sprite:Play("Hit")
+        SoundController.Play("PieceMove")
     end)
 end
 
@@ -654,7 +715,10 @@ end
 function PieceRigClass:Tilt(fromDegrees, toDegrees, duration, easingStyle, easingDirection, onFinished)
     if self.TiltConnection then
         self.TiltConnection:Disconnect()
+        self.TiltConnection = nil
+        FlushPending(self.TiltFinished)
     end
+    self.TiltFinished = onFinished
 
     local startTime = time()
 
@@ -668,6 +732,7 @@ function PieceRigClass:Tilt(fromDegrees, toDegrees, duration, easingStyle, easin
 
         self.TiltConnection:Disconnect()
         self.TiltConnection = nil
+        self.TiltFinished = nil
 
         if onFinished then
             onFinished()
@@ -833,6 +898,7 @@ function PieceRigClass:Destroy()
 
     if self.HopConnection then
         self.HopConnection:Disconnect()
+        FlushPending(self.HopLanded)
     end
 
     if self.TiltConnection then

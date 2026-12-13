@@ -2,6 +2,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
 
 local BoardRules = require(ReplicatedStorage.Shared.Board.BoardRules)
 local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
@@ -32,6 +34,11 @@ local TITLE_COLOR = Color3.fromHex("F1D4AC")
 local FONT = Font.new("rbxasset://fonts/families/Fondamento.json")
 local DOOR_COLOR = Color3.fromHex("D4A85A")
 local BALLISTA_COLOR = Color3.fromHex("FF9A3C")
+local MOVE_COLOR = Color3.fromHex("6FB7E8")
+-- Build Mode tints every tile dark blue and outlines it
+local BUILD_TINT = Color3.fromHex("0D2266")
+local BUILD_TINT_TRANSPARENCY = 0.45
+local BUILD_LINE = Color3.fromHex("2E5BA8")
 local BOLT_FLIGHT_TIME = 0.25
 -- Turn timers turn red with this many seconds left
 local LOW_TIME = 10
@@ -64,6 +71,17 @@ local ballistaMarks = {}
 -- The bought barrier being placed, and the marks on the tiles it can go on
 local placingName = nil
 local placeMarks = {}
+-- Dragging the mouse while placing puts one on every free tile it crosses: the tiles done this drag and how many the
+-- King had when it started
+local isDragging = false
+local dragTiles = {}
+local dragCount = 0
+-- A barrier on the board picked up to move on a clear board, and the outline on its tile
+local movingId = nil
+local movingMark = nil
+-- Build Mode's tool ("Place", "Move", "Destroy"; nil when it's off) and the tint over every tile
+local buildTool = nil
+local buildTints = {}
 local resultOverlay = nil
 
 -- The last Siege turn state and when it arrived, for counting the timers down between updates
@@ -347,10 +365,33 @@ local function CanPlaceAt(column, row)
     return PieceController.GetAt(column, row) == nil
 end
 
--- Outlines every tile the picked barrier can go on
+local function SetMoving(pieceId)
+    movingId = pieceId
+
+    if movingMark then
+        movingMark:Destroy()
+        movingMark = nil
+    end
+
+    local piece = pieceId and PieceController.Get(pieceId)
+    local tile = piece and board:FindFirstChild(BoardRules.GetTileName(piece.Rig.Column, piece.Rig.Row))
+
+    if tile then
+        movingMark = Instance.new("UIStroke")
+        movingMark.Name = "MovingMark"
+        movingMark.Color = MOVE_COLOR
+        movingMark.Thickness = 4
+        movingMark.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        movingMark.Parent = tile
+    elseif pieceId then
+        movingId = nil
+    end
+end
+
+-- Outlines every tile the picked barrier can go on, or be moved to
 local function DrawPlaceMarks()
     ClearPlaceMarks()
-    if not placingName then return end
+    if not placingName and not movingId then return end
 
     local tiles = {}
 
@@ -362,17 +403,182 @@ local function DrawPlaceMarks()
         end
     end
 
-    placeMarks = MarkTiles(tiles, REPAIR_COLOR, 2)
+    placeMarks = MarkTiles(tiles, movingId and MOVE_COLOR or REPAIR_COLOR, 2)
 end
 
 local function OnPlace(name)
     placingName = name
+    SetMoving(nil)
     DrawPlaceMarks()
 
     if name then
         SiegeShopController.Close()
-        BoardController.ShowCall("Click a tile to place it")
+        BoardController.ShowCall("Click or drag across tiles to place")
     end
+end
+
+--BUILD MODE--
+
+local function ClearBuildTints()
+    for _, tint in ipairs(buildTints) do
+        tint:Destroy()
+    end
+
+    buildTints = {}
+end
+
+local function DrawBuildTints()
+    ClearBuildTints()
+
+    for column = 1, BoardConfig.SIZE do
+        for row = 1, BoardConfig.SIZE do
+            local tile = board:FindFirstChild(BoardRules.GetTileName(column, row))
+
+            if tile then
+                local tint = Instance.new("Frame")
+                tint.Name = "BuildTint"
+                tint.BackgroundColor3 = BUILD_TINT
+                tint.BackgroundTransparency = BUILD_TINT_TRANSPARENCY
+                tint.BorderSizePixel = 0
+                tint.Size = UDim2.fromScale(1, 1)
+                tint.Interactable = false
+                tint.Parent = tile
+
+                local line = Instance.new("UIStroke")
+                line.Color = BUILD_LINE
+                line.Thickness = 1
+                line.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+                line.Parent = tint
+
+                table.insert(buildTints, tint)
+            end
+        end
+    end
+end
+
+local function OnBuildTool(tool)
+    local wasOn = buildTool ~= nil
+    buildTool = tool
+
+    SetMoving(nil)
+    if tool and not wasOn then
+        SiegeShopController.Close()
+        DrawBuildTints()
+    elseif not tool then
+        ClearBuildTints()
+    end
+    DrawPlaceMarks()
+end
+
+-- The tile under the mouse, or nil off the board
+local function GetMouseTile()
+    -- The mouse is measured from the top of the window, the board from below the top bar
+    local mouse = UserInputService:GetMouseLocation() - GuiService:GetGuiInset()
+    local relative = (mouse - board.AbsolutePosition) / board.AbsoluteSize
+    if relative.X < 0 or relative.X >= 1 or relative.Y < 0 or relative.Y >= 1 then return nil end
+
+    local size = BoardConfig.SIZE
+    return math.floor(relative.X * size) + 1, size - math.floor(relative.Y * size)
+end
+
+-- Build Mode's Destroy: takes the barrier under the mouse down into the Inventory, once per tile a drag crosses
+local function DestroyUnderMouse()
+    local column, row = GetMouseTile()
+    if not column or not state or not state.Siege.canPlace then return end
+
+    local key = column * 100 + row
+    local piece = PieceController.GetAt(column, row)
+    if dragTiles[key] or not piece or piece.Team ~= "White" or not SiegeConfig.IsBarrier(piece.Type) then return end
+
+    dragTiles[key] = true
+    BoardRemote:FireServer("RemoveBarrier", piece.Id)
+end
+
+-- Places the picked barrier on the tile under the mouse, once per tile a drag crosses
+local function PlaceUnderMouse()
+    if buildTool == "Destroy" then
+        DestroyUnderMouse()
+        return
+    end
+
+    local column, row = GetMouseTile()
+    if not column or not placingName or not state or not state.Siege.canPlace then return end
+
+    local key = column * 100 + row
+    if dragTiles[key] or not CanPlaceAt(column, row) then return end
+
+    local placed = 0
+    for _ in pairs(dragTiles) do
+        placed += 1
+    end
+    if placed >= dragCount then return end
+
+    dragTiles[key] = true
+    BoardRemote:FireServer("PlaceBarrier", placingName, column, row)
+end
+
+local function StartDrag()
+    if not state or not state.Siege.canPlace then return end
+    if not placingName and buildTool ~= "Destroy" then return end
+
+    isDragging = true
+    dragTiles = {}
+    dragCount = state.Siege.Barriers[placingName] or 0
+    PlaceUnderMouse()
+end
+
+-- Build Mode's Move: clicking a barrier picks it up and clicking a free tile puts it down there. Returns true when the
+-- click was for this
+local function OnMoveClick(column, row)
+    if buildTool ~= "Move" or not state or not state.Siege.canPlace then
+        if movingId then
+            SetMoving(nil)
+            DrawPlaceMarks()
+        end
+        return false
+    end
+
+    local piece = PieceController.GetAt(column, row)
+    local isBarrier = piece ~= nil and piece.Team == "White" and SiegeConfig.IsBarrier(piece.Type)
+
+    if movingId then
+        local moving = movingId
+        SetMoving(nil)
+
+        if isBarrier and piece.Id ~= moving then
+            SetMoving(piece.Id)
+        elseif not piece and CanPlaceAt(column, row) then
+            BoardRemote:FireServer("MoveBarrier", moving, column, row)
+        end
+
+        DrawPlaceMarks()
+        return true
+    end
+
+    if not isBarrier then return false end
+
+    SiegeShopController.Close()
+    SetMoving(piece.Id)
+    DrawPlaceMarks()
+    BoardController.ShowCall("Click a tile to move it")
+
+    return true
+end
+
+-- In Build Mode, right-clicking a barrier takes it down whatever the tool
+local function OnRightClick()
+    if not buildTool or not state or not state.Siege.canPlace then return end
+
+    local column, row = GetMouseTile()
+    local piece = column and PieceController.GetAt(column, row)
+    if not piece or piece.Team ~= "White" or not SiegeConfig.IsBarrier(piece.Type) then return end
+
+    if movingId == piece.Id then
+        SetMoving(nil)
+        DrawPlaceMarks()
+    end
+
+    BoardRemote:FireServer("RemoveBarrier", piece.Id)
 end
 
 -- Placing a barrier on a clear board, then the intermission's clicks: visiting a merchant, or walking to a tile
@@ -380,10 +586,13 @@ end
 local function OnCampClick(column, row)
     if not state then return false end
 
+    -- Placing is done on mouse down and while dragging (StartDrag), so the click itself has nothing left to do
     if placingName and state.Siege.canPlace then
-        if CanPlaceAt(column, row) then
-            BoardRemote:FireServer("PlaceBarrier", placingName, column, row)
-        end
+        return true
+    end
+
+    -- Build Mode's clicks are its tools' alone: no walking or shopping until it's off
+    if buildTool then
         return true
     end
 
@@ -410,6 +619,7 @@ end
 local function OnTileClick(column, row)
     if not isRepairing then
         if OnReviveClick(column, row) then return true end
+        if OnMoveClick(column, row) then return true end
         if OnBallistaClick(column, row) then return true end
         return OnCampClick(column, row)
     end
@@ -526,7 +736,7 @@ local function UpdateText()
     respawnLabel.Text = string.format("Respawns %d", siege.Respawns)
 
     SupplyRoomController.SetStatus({
-        Bag = siege.Bag, BagSize = SiegeConfig.BAG_SIZE,
+        Bag = siege.Bag, BagSize = siege.BagSize, Silver = siege.Silver,
         Materials = siege.Materials, MaterialsMax = SiegeConfig.MATERIALS_CARRIED, Pile = siege.TeamMaterials,
         TeamShells = siege.Shells,
         TurnLeft = turnLeft and FormatTime(turnLeft) or nil,
@@ -580,8 +790,14 @@ local function OnTurnState(turnState)
     SiegeShopController.Update(turnState)
     SummonPanelController.SetAllowed(siege.Summonable)
 
-    if placingName and (not siege.canPlace or (siege.Barriers[placingName] or 0) <= 0) then
+    if placingName and (not siege.canPlace or (siege.Barriers[placingName] or 0) <= 0) and not isDragging then
         SiegeHudController.StopPlacing()
+    end
+    if movingId and (not siege.canPlace or not PieceController.Get(movingId)) then
+        SetMoving(nil)
+    elseif movingId then
+        -- Redrawn in case it was moved
+        SetMoving(movingId)
     end
     DrawPlaceMarks()
 
@@ -706,6 +922,7 @@ function SiegeController.Init()
     SupplyPanelController.Init()
     SiegeShopController.Init()
     SiegeHudController.OnPlace = OnPlace
+    SiegeHudController.OnBuildTool = OnBuildTool
 
     BoardController.OnTileClick = OnTileClick
 
@@ -749,6 +966,11 @@ function SiegeController.Init()
             PieceController.Heal(...)
         elseif action == "BallistaFired" then
             OnBallistaFired(...)
+        elseif action == "BarrierDropped" then
+            local piece = PieceController.Get((...))
+            if piece then
+                piece.Rig:Drop()
+            end
         elseif action == "SiegeCoopStarted" then
             OnCoopStarted()
         elseif action == "SupplyRoom" then
@@ -765,6 +987,29 @@ function SiegeController.Init()
             end
         elseif action == "SiegeResult" then
             ShowResult(...)
+        end
+    end)
+
+    UserInputService.InputBegan:Connect(function(input)
+        if not state or not hud.Enabled or SupplyRoomController.IsOpen() then return end
+
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            StartDrag()
+        elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
+            OnRightClick()
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if isDragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+            PlaceUnderMouse()
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType ~= Enum.UserInputType.MouseButton1 or not isDragging then return end
+
+        isDragging = false
+        if placingName and state and (state.Siege.Barriers[placingName] or 0) <= 0 then
+            SiegeHudController.StopPlacing()
         end
     end)
 

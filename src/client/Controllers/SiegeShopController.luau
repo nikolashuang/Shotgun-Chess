@@ -1,7 +1,6 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 
-local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 local ExpeditionArt = require(ReplicatedStorage.Shared.Expedition.ExpeditionArt)
 local SiegeUI = require(script.Parent.Parent.UI.SiegeUI)
 local ArtifactTooltip = require(script.Parent.Parent.UI.ArtifactTooltip)
@@ -10,9 +9,12 @@ local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Boar
 
 local PANEL_Z = 15
 -- Markel's grid, and Minsky's rows
-local MARKEL_COLUMNS = 4
+local MARKEL_COLUMNS = 5
 local MARKEL_ROWS = 3
-local MINSKY_ROWS = 4
+-- Minsky's stock (3 artifacts and maybe a doll) and his bag upgrade below them, beside the King's own artifacts
+local MINSKY_ROWS = 5
+local MINSKY_WIDTH = 0.62
+local OWNED_ROWS = 10
 -- Tallest a description's text gets, as a share of its row
 local BODY_TEXT_SIZE = 0.23
 local TITLES = {Markel = "Markel's Hardware", Minsky = "Minsky's Artifacts"}
@@ -24,7 +26,9 @@ local SiegeShopController = {}
 local panel = nil
 local markelGrid = nil
 local minskyList = nil
-local cards = {Markel = {}, Minsky = {}}
+local ownedList = nil
+local slotCard = nil
+local cards = {Markel = {}, Minsky = {}, Owned = {}}
 -- The merchant whose shop is open, and the latest turn state
 local openMerchant = nil
 local state = nil
@@ -89,8 +93,14 @@ local function BuildMinsky()
     minskyList.Size = UDim2.fromScale(0.94, 0.82)
     minskyList.Parent = panel
 
-    for i = 1, MINSKY_ROWS do
-        local card = SiegeUI.NewButton(minskyList, "Row" .. i, UDim2.fromScale(0.01, (i - 1) / MINSKY_ROWS + 0.01), UDim2.fromScale(0.98, 1 / MINSKY_ROWS - 0.025))
+    local stock = Instance.new("Frame")
+    stock.Name = "Stock"
+    stock.BackgroundTransparency = 1
+    stock.Size = UDim2.fromScale(MINSKY_WIDTH, 1)
+    stock.Parent = minskyList
+
+    for i = 1, MINSKY_ROWS - 1 do
+        local card = SiegeUI.NewButton(stock, "Row" .. i, UDim2.fromScale(0.01, (i - 1) / MINSKY_ROWS + 0.01), UDim2.fromScale(0.98, 1 / MINSKY_ROWS - 0.025))
 
         local slot = Instance.new("Frame")
         slot.Name = "IconSlot"
@@ -112,6 +122,54 @@ local function BuildMinsky()
             Buy("Minsky", card)
         end)
         cards.Minsky[i] = card
+    end
+
+    -- His bag upgrade: room for one more artifact
+    slotCard = SiegeUI.NewButton(stock, "BagUpgrade", UDim2.fromScale(0.01, (MINSKY_ROWS - 1) / MINSKY_ROWS + 0.01), UDim2.fromScale(0.98, 1 / MINSKY_ROWS - 0.025))
+    SiegeUI.NewText(slotCard, "ItemName", "Artifact Bag", UDim2.fromScale(0.04, 0.1), UDim2.fromScale(0.7, 0.34), SiegeUI.TITLE_COLOR, Enum.TextXAlignment.Left)
+    SiegeUI.NewText(slotCard, "Body", "", UDim2.fromScale(0.04, 0.5), UDim2.fromScale(0.7, 0.36), nil, Enum.TextXAlignment.Left)
+    SiegeUI.NewText(slotCard, "Price", "", UDim2.fromScale(0.76, 0.28), UDim2.fromScale(0.22, 0.44), SiegeUI.SILVER_COLOR)
+    slotCard:SetAttribute("Goods", "ArtifactSlot")
+    slotCard.Activated:Connect(function()
+        Buy("Minsky", slotCard)
+    end)
+
+    -- The King's own artifacts, each sold back with a click
+    ownedList = Instance.new("Frame")
+    ownedList.Name = "Owned"
+    ownedList.BackgroundTransparency = 1
+    ownedList.Position = UDim2.fromScale(MINSKY_WIDTH + 0.02, 0)
+    ownedList.Size = UDim2.fromScale(1 - MINSKY_WIDTH - 0.02, 1)
+    ownedList.Parent = minskyList
+
+    SiegeUI.NewText(ownedList, "Header", "", UDim2.fromScale(0.02, 0), UDim2.fromScale(0.96, 0.07), SiegeUI.TITLE_COLOR, Enum.TextXAlignment.Left)
+
+    local rowHeight = 0.93 / OWNED_ROWS
+    for i = 1, OWNED_ROWS do
+        local card = SiegeUI.NewButton(ownedList, "Owned" .. i, UDim2.fromScale(0.01, 0.07 + (i - 1) * rowHeight), UDim2.fromScale(0.98, rowHeight - 0.008))
+
+        local slot = Instance.new("Frame")
+        slot.Name = "IconSlot"
+        slot.BackgroundTransparency = 1
+        slot.Position = UDim2.fromScale(0.02, 0.08)
+        slot.Size = UDim2.fromScale(0.14, 0.84)
+        slot.Parent = card
+
+        SiegeUI.NewText(card, "ItemName", "", UDim2.fromScale(0.18, 0.15), UDim2.fromScale(0.5, 0.7), nil, Enum.TextXAlignment.Left)
+        SiegeUI.NewText(card, "Price", "", UDim2.fromScale(0.68, 0.15), UDim2.fromScale(0.3, 0.7), SiegeUI.SILVER_COLOR, Enum.TextXAlignment.Right)
+
+        card.Activated:Connect(function()
+            if not card:GetAttribute("Enabled") then return end
+
+            BoardRemote:FireServer("Sell", card:GetAttribute("Goods"))
+        end)
+        card.MouseEnter:Connect(function()
+            ArtifactTooltip.Show(card:GetAttribute("Goods"), card)
+        end)
+        card.MouseLeave:Connect(function()
+            ArtifactTooltip.Hide(card)
+        end)
+        cards.Owned[i] = card
     end
 end
 
@@ -142,7 +200,8 @@ local function UpdateMarkel(siege)
 end
 
 local function UpdateMinsky(siege)
-    local isFull = #(state.Artifacts or {}) >= ExpeditionConfig.Artifacts.MAX
+    local owned = state.Artifacts or {}
+    local isFull = #owned >= siege.ArtifactSlots
 
     for i, card in ipairs(cards.Minsky) do
         local item = siege.Minsky and siege.Minsky[i]
@@ -156,9 +215,30 @@ local function UpdateMinsky(siege)
             card.ItemName.Text = title
             card.Body.Text = body
             card.Body.Limit.MaxTextSize = math.max(math.floor(card.AbsoluteSize.Y * BODY_TEXT_SIZE), 1)
-            card.Price.Text = item.Sold and "Sold" or item.Owned and "Owned" or isFull and "Artifacts full" or string.format("%d Silver", item.Price)
+            card.Price.Text = item.Sold and "Sold" or item.Owned and "Owned" or isFull and "Full: sell one" or string.format("%d Silver", item.Price)
             ExpeditionArt.SetArtifactIcon(card.IconSlot, item.Name, 1)
             SiegeUI.SetEnabled(card, not isTaken and not isFull and siege.Silver >= item.Price)
+        end
+    end
+
+    slotCard.Body.Text = siege.SlotPrice and string.format("Room for one more artifact (%d now)", siege.ArtifactSlots)
+        or string.format("Holds the most it can (%d)", siege.ArtifactSlots)
+    slotCard.Price.Text = siege.SlotPrice and string.format("%d Silver", siege.SlotPrice) or "Max"
+    SiegeUI.SetEnabled(slotCard, siege.SlotPrice ~= nil and siege.Silver >= siege.SlotPrice)
+
+    ownedList.Header.Text = string.format("Your artifacts %d/%d", #owned, siege.ArtifactSlots)
+
+    for i, card in ipairs(cards.Owned) do
+        local name = owned[i]
+        local price = name and siege.SellPrices and siege.SellPrices[name]
+        card.Visible = name ~= nil
+
+        if name then
+            card:SetAttribute("Goods", name)
+            card.ItemName.Text = (SiegeUI.GetInfo(name))
+            card.Price.Text = price and string.format("Sell %d", price) or "Can't sell"
+            ExpeditionArt.SetArtifactIcon(card.IconSlot, name, 1)
+            SiegeUI.SetEnabled(card, price ~= nil)
         end
     end
 end

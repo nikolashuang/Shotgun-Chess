@@ -12,6 +12,8 @@ local SiegeConfig = {
     BASE_ROW = 1,
     -- The supply room's doors: a King standing on one can go down into the room
     DOOR_TILES = {{5, 1}, {6, 1}},
+    -- A King anywhere inside the L walls can go down too: {first column, top row, last column}
+    ROOM_AREA = {4, 2, 7},
     KING_TILE = {5, 2},
 
     -- Solo Kings come back this many times before the run ends; in co-op the others revive him instead
@@ -44,6 +46,10 @@ local SiegeConfig = {
     -- Shells the whole team shares, and the most one King carries in his bag on top of what's in the gun
     TEAM_SHELLS = 200,
     BAG_SIZE = 20,
+    -- The Gunsmith's bag upgrade: BAG_STEP more room each time, up to MAX_BAG, the price doubling from BAG_PRICE
+    BAG_STEP = 5,
+    MAX_BAG = 40,
+    BAG_PRICE = 400,
     -- Past the outer barrier row is the base zone: enemies there (or stepping in) move and attack only 1 tile, so
     -- Rooks, Bishops and Queens can't snipe the base from across the board. Jumpers step like a King inside it
     BASE_ZONE_TOP = 4,
@@ -53,10 +59,10 @@ local SiegeConfig = {
     Items = {
         Bandage = {
             DisplayName = "Bandage",
-            Description = "Heals 15% of your health, but not past 65%. Free.",
+            Description = "Heals 15% of your health, but not past 85%. Free.",
             Cost = 0,
             HEAL = 0.15,
-            CAP = 0.65,
+            CAP = 0.85,
             MAX_CARRIED = 5,
         },
         MedicalKit = {
@@ -150,25 +156,31 @@ local SiegeConfig = {
         -- Players shoot through every barrier but the Ballista; enemies can't move through any of them
         HeavyBarrier = {DisplayName = "Heavy Barrier", Description = "Blocks enemies. You can shoot through it but not walk through it."},
         LightBarrier = {DisplayName = "Light Barrier", Description = "Blocks enemies. You can shoot and walk through it.", Passable = true},
-        -- An enemy takes THORNS damage every time it attacks it
-        SpikedBarrier = {DisplayName = "Spiked Barrier", Description = "Blocks enemies. Enemies take 2 damage every time they hit it.", THORNS = 2},
-        -- Destroyed by an enemy, it blows up for BLAST_DAMAGE on every enemy within BLAST tiles
-        DetonateBarrier = {DisplayName = "Detonate Barrier", Description = "Blocks enemies. When an enemy destroys it, it explodes for 5 damage in a 3x3.", BLAST = 1, BLAST_DAMAGE = 5},
-        -- A King next to it fires a bolt RANGE tiles straight up the board, DAMAGE to every enemy on the way, then it
-        -- reloads for COOLDOWN of his turns. Players can't shoot through it
-        BallistaBarrier = {DisplayName = "Ballista", Description = "Blocks enemies and your shots. Stand next to it and click it to fire 6 tiles up the board for 8 damage to every enemy in line. 1 energy, then 3 turns to reload.",
-            BlocksShots = true, RANGE = 6, DAMAGE = 8, COST = 1, COOLDOWN = 3},
+        -- Barrier damage is a flat part plus a share of the enemy's max health, rounded up (SiegeConfig.GetPercentDamage)
+        -- An enemy takes THORNS of its max health every time it attacks it
+        SpikedBarrier = {DisplayName = "Spiked Barrier", Description = "Blocks enemies. Enemies take 15% of their max health every time they hit it.", THORNS = 0.15},
+        -- Destroyed by an enemy, it blows up on every enemy within BLAST tiles for BLAST_DAMAGE + BLAST_SHARE of its max health
+        DetonateBarrier = {DisplayName = "Detonate Barrier", Description = "Blocks enemies. When an enemy destroys it, it explodes in a 3x3 for 5 damage + 85% of each enemy's max health.",
+            BLAST = 1, BLAST_DAMAGE = 5, BLAST_SHARE = 0.85},
+        -- A King next to it fires a bolt RANGE tiles straight up the board, DAMAGE + SHARE of each enemy's max health to
+        -- every enemy on the way, then it reloads for COOLDOWN of his turns. Players can't shoot through it
+        BallistaBarrier = {DisplayName = "Ballista", Description = "Blocks enemies and your shots. Stand next to it and click it to fire 6 tiles up the board for 10 damage + 75% of each enemy's max health. 1 energy, then 3 turns to reload.",
+            BlocksShots = true, RANGE = 6, DAMAGE = 10, SHARE = 0.75, COST = 1, COOLDOWN = 3},
     },
     -- The Gunsmith in the supply room: each upgrade is +DAMAGE shotgun damage or room for AMMO more shots for that King.
-    -- Each has its own price, which doubles every time that one is bought (50, 100, 200, 400...) with no cap
-    Gunsmith = {PRICE = 50, DAMAGE = 1, AMMO = 1},
+    -- Each has its own price, which doubles every time that one is bought (50, 100, 200, 400...) up to MAX_PRICE
+    Gunsmith = {PRICE = 50, MAX_PRICE = 2000, DAMAGE = 1, AMMO = 1},
 
     -- Special shells sold by Markel, carried in the Inventory apart from the bag. A picked slug is what Reload loads
     Slugs = {
-        -- Poison is a burn: a new hit restarts it
-        Venomous = {DisplayName = "Venomous Slugs", Description = "Poisons what it hits: 1 damage a turn for 3 turns. A new hit restarts it.", POISON = 1, TURNS = 3},
-        Explosive = {DisplayName = "Explosive Slugs", Description = "Every piece hit sets off a 2 damage blast in a 3x3, enemies only.", BLAST = 1, BLAST_DAMAGE = 2},
-        Heavy = {DisplayName = "Heavy Slugs", Description = "+2 damage.", DAMAGE = 2},
+        -- Poison is a burn of POISON of the piece's max health a turn: a new hit restarts it
+        Venomous = {DisplayName = "Venomous Slugs", Description = "Poisons what it hits: 20% of its max health a turn for 3 turns. A new hit restarts it.", POISON = 0.2, TURNS = 3},
+        -- Every piece hit blows up: itself for HIT_DAMAGE + HIT_SHARE of its max health, the enemies around it for
+        -- BLAST_DAMAGE + BLAST_SHARE of theirs plus the shot's damage on the piece hit
+        Explosive = {DisplayName = "Explosive Slugs", Description = "Every piece hit explodes: it takes 10 + 75% of its max health on top of the shot, and enemies around it take 5 + 50% of their max health + the shot's damage.",
+            BLAST = 1, HIT_DAMAGE = 10, HIT_SHARE = 0.75, BLAST_DAMAGE = 5, BLAST_SHARE = 0.5},
+        -- SHARE more of the shot's damage, for the share of the shot's shells that are Heavy
+        Heavy = {DisplayName = "Heavy Slugs", Description = "+50% shotgun damage.", SHARE = 0.5},
     },
     SLUG_ORDER = {"Venomous", "Explosive", "Heavy"},
 
@@ -197,6 +209,8 @@ local SiegeConfig = {
         MEDICAL_MAX = 5,
         Vial = {Price = 75, Chance = 0.15},
         Slugs = {Price = 40, Chance = 0.1, COUNT = 20},
+        -- Always stocked, as many as the team can pay for; each buy adds COUNT to the team's shells
+        Shells = {Price = 30, COUNT = 20, DisplayName = "Shells", Description = "20 shells for the team's Ammo Cabinet."},
         -- Always stocked, as many as the team can pay for; each buy adds COUNT to the plank pile
         Materials = {Price = 30, COUNT = 5, DisplayName = "Repair Materials", Description = "5 repair materials for the team's plank pile."},
     },
@@ -205,6 +219,13 @@ local SiegeConfig = {
     -- ExpeditionConfig.Artifacts.Pool; a King holds at most its MAX, dolls included
     Minsky = {
         STOCK = 3,
+        -- Selling an artifact back pays SELL_SHARE of what he sells it for
+        SELL_SHARE = 0.5,
+        -- A King starts with room for ExpeditionConfig.Artifacts.MAX artifacts; each bag upgrade adds one, up to
+        -- MAX_SLOTS, the price doubling from SLOT_PRICE up to SLOT_MAX_PRICE
+        MAX_SLOTS = 10,
+        SLOT_PRICE = 150,
+        SLOT_MAX_PRICE = 2000,
         DOLL_CHANCE = 0.25,
         Artifacts = {
             StealthCloth = 90, WingedBoots = 105, GuardianTotem = 120, GuardianToken = 120, HandcraftedScope = 90,
@@ -257,6 +278,7 @@ end
 function SiegeConfig.GetGoods(name)
     return SiegeConfig.Items[name] or SiegeConfig.Barriers[name] or SiegeConfig.Slugs[name]
         or (name == "Materials" and SiegeConfig.Markel.Materials or nil)
+        or (name == "Shells" and SiegeConfig.Markel.Shells or nil)
 end
 
 function SiegeConfig.IsPassable(pieceType)
@@ -285,6 +307,15 @@ function SiegeConfig.IsDoor(column, row)
     end
 
     return false
+end
+
+-- Inside the last line: between the L walls, below their row 3, a King can go down into the supply room, so the whole
+-- team fits in at once rather than two on the doors
+function SiegeConfig.IsRoomTile(column, row)
+    local left, top = BoardConfig.Shift(SiegeConfig.ROOM_AREA[1], SiegeConfig.ROOM_AREA[2])
+    local right = BoardConfig.Shift(SiegeConfig.ROOM_AREA[3], SiegeConfig.ROOM_AREA[2])
+
+    return column >= left and column <= right and row >= 1 and row <= top
 end
 
 -- Where a solo King starts and gets back up, on the board in play
@@ -396,9 +427,44 @@ function SiegeConfig.GetWavePoints(wave, players)
     return math.floor(points * multiplier + 0.5)
 end
 
--- Silver for a King's next Gunsmith upgrade of a kind, after the ones of that kind he already has
-function SiegeConfig.GetUpgradePrice(upgrades)
-    return SiegeConfig.Gunsmith.PRICE * 2 ^ upgrades
+-- Silver for a King's next Gunsmith upgrade of a kind, after the ones of that kind he already has. The bag has its own
+-- prices and a last size (nil once it's full)
+function SiegeConfig.GetUpgradePrice(upgrades, kind)
+    if kind == "Bag" then
+        if SiegeConfig.GetBagSize(upgrades) >= SiegeConfig.MAX_BAG then return nil end
+
+        return SiegeConfig.BAG_PRICE * 2 ^ upgrades
+    end
+
+    return math.min(SiegeConfig.Gunsmith.PRICE * 2 ^ upgrades, SiegeConfig.Gunsmith.MAX_PRICE)
+end
+
+function SiegeConfig.GetBagSize(upgrades)
+    return math.min(SiegeConfig.BAG_SIZE + SiegeConfig.BAG_STEP * upgrades, SiegeConfig.MAX_BAG)
+end
+
+-- How many artifacts a King can hold after this many of Minsky's bag upgrades
+function SiegeConfig.GetArtifactSlots(upgrades)
+    return math.min(ExpeditionConfig.Artifacts.MAX + upgrades, SiegeConfig.Minsky.MAX_SLOTS)
+end
+
+-- Silver for Minsky's next bag upgrade, nil once it's full
+function SiegeConfig.GetSlotPrice(upgrades)
+    if SiegeConfig.GetArtifactSlots(upgrades) >= SiegeConfig.Minsky.MAX_SLOTS then return nil end
+
+    return math.min(SiegeConfig.Minsky.SLOT_PRICE * 2 ^ upgrades, SiegeConfig.Minsky.SLOT_MAX_PRICE)
+end
+
+-- What Minsky pays back for an artifact he sells for price
+function SiegeConfig.GetSellPrice(name)
+    local price = SiegeConfig.Minsky.Artifacts[name] or SiegeConfig.Minsky.Dolls[name] or 0
+
+    return math.floor(price * SiegeConfig.Minsky.SELL_SHARE)
+end
+
+-- Barrier and slug damage: flat + share of the piece's max health, rounded up
+function SiegeConfig.GetPercentDamage(piece, flat, share)
+    return (flat or 0) + math.ceil(piece.MaxHealth * (share or 0))
 end
 
 -- Seconds until the next wave once this wave is on the board

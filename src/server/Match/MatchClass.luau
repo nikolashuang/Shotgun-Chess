@@ -969,6 +969,11 @@ function MatchClass:AddPiece(pieceType, team, column, row, health, owner, classN
         piece.DamageBonus += owner.SummonBonus.Damage
     end
 
+    -- Siege: summons grow with the waves' scaling
+    if owner and self.Rules and self.Rules.ScaleSummon then
+        self.Rules:ScaleSummon(piece)
+    end
+
     piece.Health = health or piece.MaxHealth
     piece.Owner = owner
     piece.ClassName = className
@@ -1975,8 +1980,9 @@ function MatchClass:Fire(side, targetX, targetY, mode)
     local weapon = king.Shotgun
     -- Siege: special slugs loaded for this shot ({type = count}), nil for plain shells
     local slugs = nil
+    local shotShells = ShotgunRules.GetAmmoCost(weapon, mode)
     if shotType ~= "Knife" and self.Rules and self.Rules.SpendSlugs then
-        slugs = self.Rules:SpendSlugs(side, ShotgunRules.GetAmmoCost(weapon, mode))
+        slugs = self.Rules:SpendSlugs(side, shotShells)
     end
     local damaged = {}
     -- What the other player sees: hits keyed by the tile each target stood on
@@ -1999,10 +2005,6 @@ function MatchClass:Fire(side, targetX, targetY, mode)
         -- Gun Maintenance adds to each blast, so a Double Barrel gets it twice
         bonuses[piece] += king.DamageBonus * (shotType == "Knife" and 1 or weapon.Blasts)
 
-        if slugs then
-            bonuses[piece] += self.Rules:GetSlugDamage(slugs)
-        end
-
         -- Piercing blasts (Deadly Rounds) lose damage for every enemy they pass through on the way
         if weapon.Pierces and shotType ~= "Knife" then
             bonuses[piece] -= ShotgunRules.CountBlockers(originX, originY, piece.Column, piece.Row, IsEnemyTile) * weapon.PierceDamageLoss
@@ -2014,7 +2016,14 @@ function MatchClass:Fire(side, targetX, targetY, mode)
     for _, piece in ipairs(targets) do
         local column, row = piece.Column, piece.Row
         local distance = BoardRules.GetDistance(king.Column, king.Row, column, row)
-        self:DamagePiece(piece, math.max(ShotgunRules.GetHitDamage(weapon, shotType, distance) + bonuses[piece], 0), side, true)
+        local hitDamage = math.max(ShotgunRules.GetHitDamage(weapon, shotType, distance) + bonuses[piece], 0)
+
+        -- Heavy Slugs add a share of the hit
+        if slugs then
+            hitDamage += self.Rules:GetSlugDamage(slugs, hitDamage, shotShells)
+        end
+
+        self:DamagePiece(piece, hitDamage, side, true)
 
         if shotType == "Knife" and piece:IsAlive() then
             piece:ApplyBleed(weapon.Knife.BleedDamage, weapon.Knife.BleedTurns)
@@ -2035,7 +2044,7 @@ function MatchClass:Fire(side, targetX, targetY, mode)
         end
 
         table.insert(damaged, result)
-        table.insert(enemyDamaged, {Piece = piece, Column = column, Row = row, Health = piece.Health})
+        table.insert(enemyDamaged, {Piece = piece, Column = column, Row = row, Health = piece.Health, Damage = hitDamage})
     end
 
     king:SpendAmmo(mode)

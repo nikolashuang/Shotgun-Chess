@@ -10,7 +10,7 @@ local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Boar
 -- Over the room's hotspots (20) and status row (21), so a click on a panel never lands on what's behind it
 local PANEL_Z = 30
 
--- The supply room's panels: Doctor Rook's stock, and the Gunsmith's two upgrades with a prompt below to pay for the
+-- The supply room's panels: Doctor Rook's stock, and the Gunsmith's three upgrades with a prompt below to pay for the
 -- picked one
 local SupplyPanelController = {}
 
@@ -18,7 +18,7 @@ local doctorPanel = nil
 local doctorRows = {}
 local gunsmithPanel = nil
 local confirmPanel = nil
--- "Damage" or "Ammo" -> its button; the one picked and waiting on the prompt
+-- "Damage", "Ammo" or "Bag" -> its button; the one picked and waiting on the prompt
 local upgradeButtons = {}
 local pickedUpgrade = nil
 -- The latest turn state's Siege part
@@ -73,9 +73,16 @@ end
 local function UpdateGunsmith()
     upgradeButtons.Damage.Detail.Text = string.format("+%d shotgun damage\nNow +%d", SiegeConfig.Gunsmith.DAMAGE, siege.GunDamage)
     upgradeButtons.Ammo.Detail.Text = string.format("+%d shell%s in your gun\nNow %d", siege.AmmoUpgrade, siege.AmmoUpgrade == 1 and "" or "s", siege.MaxAmmo)
+    upgradeButtons.Bag.Detail.Text = siege.UpgradePrices.Bag and string.format("+%d room in your bag\nNow %d", SiegeConfig.BAG_STEP, siege.BagSize)
+        or string.format("Your bag is full size\n%d", siege.BagSize)
 
     for kind, button in pairs(upgradeButtons) do
         SiegeUI.SetPicked(button, kind == pickedUpgrade)
+        SiegeUI.SetEnabled(button, siege.UpgradePrices[kind] ~= nil)
+    end
+
+    if pickedUpgrade and not siege.UpgradePrices[pickedUpgrade] then
+        pickedUpgrade = nil
     end
 
     confirmPanel.Visible = gunsmithPanel.Visible and pickedUpgrade ~= nil
@@ -83,7 +90,7 @@ local function UpdateGunsmith()
 
     local price = siege.UpgradePrices[pickedUpgrade]
     local canPay = siege.Silver >= price
-    local upgrade = pickedUpgrade == "Damage" and "more damage" or "more ammo"
+    local upgrade = pickedUpgrade == "Damage" and "more damage" or pickedUpgrade == "Bag" and "a bigger bag" or "more ammo"
     confirmPanel.Question.Text = canPay and string.format("Spend %d Silver on %s?", price, upgrade)
         or string.format("That costs %d Silver. You have %d.", price, siege.Silver)
     SiegeUI.SetEnabled(confirmPanel.YesButton, canPay)
@@ -100,14 +107,16 @@ local function BuildGunsmith(art)
     SiegeUI.NewText(gunsmithPanel, "Prompt", "What should I work on?", UDim2.fromScale(0.05, 0.24), UDim2.fromScale(0.9, 0.13), SiegeUI.DIM_COLOR, Enum.TextXAlignment.Left)
     SiegeUI.AddClose(gunsmithPanel, UDim2.fromScale(0.87, 0.05), UDim2.fromScale(0.09, 0.16), SupplyPanelController.Close)
 
-    for i, info in ipairs({{"Damage", "Damage"}, {"Ammo", "Ammo capacity"}}) do
+    for i, info in ipairs({{"Damage", "Damage"}, {"Ammo", "Ammo capacity"}, {"Bag", "Ammo bag"}}) do
         local kind, title = table.unpack(info)
-        local button = SiegeUI.NewButton(gunsmithPanel, kind .. "Button", UDim2.fromScale(0.05 + (i - 1) * 0.465, 0.42), UDim2.fromScale(0.435, 0.51))
+        local button = SiegeUI.NewButton(gunsmithPanel, kind .. "Button", UDim2.fromScale(0.04 + (i - 1) * 0.31, 0.42), UDim2.fromScale(0.29, 0.51))
         SiegeUI.NewText(button, "Label", title, UDim2.fromScale(0.05, 0.07), UDim2.fromScale(0.9, 0.36), SiegeUI.TITLE_COLOR)
         SiegeUI.NewText(button, "Detail", "", UDim2.fromScale(0.05, 0.46), UDim2.fromScale(0.9, 0.46))
 
         button.Activated:Connect(function()
-            PickUpgrade(kind)
+            if button:GetAttribute("Enabled") then
+                PickUpgrade(kind)
+            end
         end)
         upgradeButtons[kind] = button
     end

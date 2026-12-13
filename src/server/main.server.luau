@@ -8,6 +8,7 @@ local ExpeditionService = require(ServerScriptService.Expedition.ExpeditionServi
 local DuelService = require(ServerScriptService.Duel.DuelService)
 local DuelPlaceService = require(ServerScriptService.Duel.DuelPlaceService)
 local DuelConfig = require(ReplicatedStorage.Shared.Duel.DuelConfig)
+local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
 local DevService = require(ServerScriptService.Player.DevService)
 local PurchaseService = require(ServerScriptService.Player.PurchaseService)
 local CrateService = require(ServerScriptService.Player.CrateService)
@@ -211,6 +212,27 @@ BoardRemote.OnServerEvent:Connect(function(player, action, first, second, third)
         if not match.Rules or not match.Rules.PlaceBarrier then return end
 
         match.Rules:PlaceBarrier(match, side, first, second, third)
+    elseif action == "RemoveBarrier" then
+        -- Siege, on a clear board: a barrier on the board back into the Inventory
+        if not IsFiniteNumber(first) or not match.Rules or not match.Rules.RemoveBarrier then return end
+
+        match.Rules:RemoveBarrier(match, side, first)
+    elseif action == "MoveBarrier" then
+        -- Siege, on a clear board: pieceId, column, row
+        if not IsFiniteNumber(first) or not IsTileArgument(second, third) then return end
+        if not match.Rules or not match.Rules.MoveBarrier then return end
+
+        match.Rules:MoveBarrier(match, side, first, second, third)
+    elseif action == "SiegeDevIntermission" then
+        -- Siege, devs only: skip straight to the intermission
+        if not DevConfig.IsDev(player) or not match.Rules or not match.Rules.DevIntermission then return end
+
+        match.Rules:DevIntermission(match)
+    elseif action == "Sell" then
+        -- Siege's intermission: an artifact back to Minsky
+        if typeof(first) ~= "string" or not match.Rules or not match.Rules.Sell then return end
+
+        match.Rules:Sell(match, side, first)
     elseif action == "LoadSlug" then
         -- Siege: the slug the next reloads load
         if typeof(first) ~= "string" or not match.Rules or not match.Rules.LoadSlug then return end

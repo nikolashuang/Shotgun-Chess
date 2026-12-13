@@ -5,6 +5,7 @@ local RunService = game:GetService("RunService")
 local GuiService = game:GetService("GuiService")
 
 local SiegeConfig = require(ReplicatedStorage.Shared.Siege.SiegeConfig)
+local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
 local BoardController = require(script.Parent.BoardController)
 local InputController = require(script.Parent.InputController)
 local ActionPanelController = require(script.Parent.ActionPanelController)
@@ -27,8 +28,8 @@ local GRID_TOP = 0.085
 local ROW_HEIGHT = 0.13
 local ROW_GAP = 0.025
 local COLUMN_WIDTH = 0.485
--- Grid order; Summon and Command only show once the King can summon
-local GRID_ORDER = {"Move", "Fire", "Summon", "Command", "Reload", "Inventory", "Repair"}
+-- Grid order; Summon and Command only show once the King can summon. The Inventory is always open on the right
+local GRID_ORDER = {"Move", "Fire", "Summon", "Command", "Reload", "Repair"}
 local SUMMON_ACTIONS = {Summon = true, Command = true}
 
 -- Inside a half-width grid button: the key badge, the name and the cost, in the button's own scale
@@ -63,6 +64,16 @@ local SiegeHudController = {}
 SiegeHudController.OnRepair = nil
 -- Set by SiegeController: picking a bought barrier to place (name), or putting it away again (nil)
 SiegeHudController.OnPlace = nil
+-- Set by SiegeController: Build Mode's tool changed: "Place", "Move", "Destroy", or nil when Build Mode is off
+SiegeHudController.OnBuildTool = nil
+
+-- Build Mode's tools in their row, with what each says to do
+local BUILD_TOOLS = {"Place", "Move", "Destroy"}
+local BUILD_HINTS = {
+    Place = "Pick a barrier, then click or drag across tiles.",
+    Move = "Click a barrier, then click where it goes.",
+    Destroy = "Click or drag over barriers to take them down into your Inventory.",
+}
 
 local root = nil
 local actionPanel = nil
@@ -83,6 +94,11 @@ local inventorySlots = {}
 local detail = nil
 local selectedItem = nil
 local bagLabel = nil
+-- On the right of the Inventory's header: Build Mode during the intermission, and (devs only) a skip to the
+-- intermission during the waves. Done sits in the same spot on Build Mode's header
+local buildModeButton = nil
+local devIntermissionButton = nil
+local buildDoneButton = nil
 
 -- The latest turn state's Siege part and phase
 local siege = nil
@@ -92,6 +108,15 @@ local placingName = nil
 local isSummoning = false
 
 local dragging = nil
+
+-- Build Mode's panel (in the Inventory's spot), its tool buttons and barrier rows, and the tool picked (nil when off)
+local buildPanel = nil
+local buildButtons = {}
+local buildRows = {}
+local buildTool = nil
+local isBuilding = false
+-- Turns Build Mode on or off; the header button that opens it is built before it's defined
+local SetBuilding
 
 local function NewText(parent, name, text, position, size, color, alignment)
     local label = Instance.new("TextLabel")
@@ -432,6 +457,24 @@ local function BuildInventory()
     header.Text = "Inventory"
     header.Parent = inventoryPanel
 
+    buildModeButton = NewButton(inventoryPanel, "BuildModeButton", UDim2.fromScale(0.52, 0.005), UDim2.fromScale(0.48, 0.065))
+    NewText(buildModeButton, "Label", "Build Mode", UDim2.fromScale(0.05, 0.12), UDim2.fromScale(0.9, 0.76), TITLE_COLOR)
+    buildModeButton.Visible = false
+    buildModeButton.Activated:Connect(function()
+        if siege and siege.isIntermission then
+            SetBuilding(true)
+        end
+    end)
+
+    if DevConfig.IsDev(Players.LocalPlayer) then
+        devIntermissionButton = NewButton(inventoryPanel, "DevIntermission", UDim2.fromScale(0.52, 0.005), UDim2.fromScale(0.48, 0.065))
+        devIntermissionButton.BackgroundColor3 = Color3.fromHex("5A2A2A")
+        NewText(devIntermissionButton, "Label", "Dev: Intermission", UDim2.fromScale(0.05, 0.12), UDim2.fromScale(0.9, 0.76), Color3.fromHex("FF8A7A"))
+        devIntermissionButton.Activated:Connect(function()
+            BoardRemote:FireServer("SiegeDevIntermission")
+        end)
+    end
+
     local width = (1 - (INVENTORY_COLUMNS - 1) * 0.035) / INVENTORY_COLUMNS
 
     for i = 1, INVENTORY_SLOTS do
@@ -529,22 +572,132 @@ local function BuildInventory()
     end)
 end
 
-local isInventoryShown = false
-
--- Summoning borrows its spot for the cards and gives it back
+-- The Inventory is always open; summoning borrows its spot for the cards and gives it back, and Build Mode takes it
+-- while it's on
 local function UpdateRightSide()
-    inventoryPanel.Visible = isInventoryShown and not isSummoning
+    inventoryPanel.Visible = not isSummoning and not isBuilding
+    buildPanel.Visible = isBuilding and not isSummoning
     rightPanel.Visible = isSummoning
 end
 
-local function SetInventoryShown(isShown)
-    isInventoryShown = isShown
-    UpdateRightSide()
+--BUILD MODE--
 
-    local stroke = buttonsByAction.Inventory:FindFirstChildOfClass("UIStroke")
-    if stroke then
-        stroke.Color = isShown and TITLE_COLOR or PANEL_STROKE
+local function UpdateBuildPanel()
+    for tool, toolButton in pairs(buildButtons) do
+        local isPicked = tool == buildTool
+        toolButton.BackgroundColor3 = isPicked and PICKED_COLOR or BUTTON_COLOR
+        toolButton:FindFirstChildOfClass("UIStroke").Color = isPicked and TITLE_COLOR or PANEL_STROKE
     end
+
+    buildPanel.Hint.Text = buildTool and BUILD_HINTS[buildTool] or "Pick a tool."
+
+    for i, row in ipairs(buildRows) do
+        local name = SiegeConfig.Markel.BARRIER_ORDER[i]
+        local count = GetCount(name)
+        local isPicked = placingName == name
+        row.Visible = buildTool == "Place"
+        row.CountLabel.Text = tostring(count)
+        row.BackgroundColor3 = isPicked and PICKED_COLOR or BUTTON_COLOR
+        row:FindFirstChildOfClass("UIStroke").Color = isPicked and TITLE_COLOR or PANEL_STROKE
+        row.AutoButtonColor = count > 0
+        row.NameLabel.TextTransparency = count > 0 and 0 or 0.55
+        row.CountLabel.TextTransparency = count > 0 and 0 or 0.55
+    end
+
+    local hasBarriers = false
+    for _, name in ipairs(SiegeConfig.Markel.BARRIER_ORDER) do
+        if GetCount(name) > 0 then
+            hasBarriers = true
+        end
+    end
+    buildPanel.Empty.Visible = buildTool == "Place" and not hasBarriers
+end
+
+local function SetBuildTool(tool)
+    buildTool = tool
+
+    if tool ~= "Place" and placingName then
+        SetPlacing(nil)
+    end
+
+    UpdateBuildPanel()
+    if SiegeHudController.OnBuildTool then SiegeHudController.OnBuildTool(isBuilding and tool or nil) end
+end
+
+function SetBuilding(isOn)
+    if isOn == isBuilding then return end
+    isBuilding = isOn
+
+    if isOn then
+        ActionPanelController.ClearSelection()
+    end
+
+    UpdateRightSide()
+    SetBuildTool(isOn and "Place" or nil)
+end
+
+local function BuildBuildPanel()
+    buildPanel = Instance.new("Frame")
+    buildPanel.Name = "SiegeBuild"
+    buildPanel.BackgroundTransparency = 1
+    buildPanel.Position = inventoryPanel.Position
+    buildPanel.Size = inventoryPanel.Size
+    buildPanel.Visible = false
+    buildPanel.Parent = root
+
+    local header = inventoryPanel.InventoryHeader:Clone()
+    header.Name = "BuildHeader"
+    header.Text = "Build Mode"
+    header.Parent = buildPanel
+
+    buildDoneButton = NewButton(buildPanel, "DoneButton", UDim2.fromScale(0.52, 0.005), UDim2.fromScale(0.48, 0.065))
+    buildDoneButton.BackgroundColor3 = PANEL_STROKE
+    buildDoneButton:FindFirstChildOfClass("UIStroke").Color = TITLE_COLOR
+    NewText(buildDoneButton, "Label", "Done", UDim2.fromScale(0.05, 0.12), UDim2.fromScale(0.9, 0.76), TITLE_COLOR)
+    buildDoneButton.Activated:Connect(function()
+        SetBuilding(false)
+    end)
+
+    local width = (1 - (#BUILD_TOOLS - 1) * 0.035) / #BUILD_TOOLS
+
+    for i, tool in ipairs(BUILD_TOOLS) do
+        local toolButton = NewButton(buildPanel, tool .. "Tool", UDim2.fromScale((i - 1) * (width + 0.035), INVENTORY_TOP), UDim2.fromScale(width, 0.1))
+        NewText(toolButton, "Label", tool, UDim2.fromScale(0.08, 0.15), UDim2.fromScale(0.84, 0.7), TEXT_COLOR)
+        toolButton.Activated:Connect(function()
+            SetBuildTool(tool)
+        end)
+        buildButtons[tool] = toolButton
+    end
+
+    local hint = NewText(buildPanel, "Hint", "", UDim2.fromScale(0, INVENTORY_TOP + 0.12), UDim2.fromScale(1, 0.08), DIM_COLOR, Enum.TextXAlignment.Left)
+    hint.TextWrapped = true
+
+    local top = INVENTORY_TOP + 0.22
+    local step = 0.1
+
+    for i, name in ipairs(SiegeConfig.Markel.BARRIER_ORDER) do
+        local row = NewButton(buildPanel, name .. "Row", UDim2.fromScale(0, top + (i - 1) * step), UDim2.fromScale(1, step - 0.015))
+        NewText(row, "NameLabel", GetItem(name).DisplayName, UDim2.fromScale(0.05, 0.18), UDim2.fromScale(0.7, 0.64), TEXT_COLOR, Enum.TextXAlignment.Left)
+        NewText(row, "CountLabel", "", UDim2.fromScale(0.75, 0.18), UDim2.fromScale(0.2, 0.64), TITLE_COLOR, Enum.TextXAlignment.Right)
+
+        row.Activated:Connect(function()
+            if GetCount(name) <= 0 then
+                BoardController.ShowCall("Buy barriers from Markel", LOW_TIME_COLOR)
+                return
+            end
+
+            SetPlacing(placingName ~= name and name or nil)
+            UpdateBuildPanel()
+        end)
+        buildRows[i] = row
+    end
+
+    local empty = NewText(buildPanel, "Empty", "No barriers yet. Markel sells them.", UDim2.fromScale(0, top + #SiegeConfig.Markel.BARRIER_ORDER * step), UDim2.fromScale(1, 0.06), DIM_COLOR)
+    empty.Visible = false
+end
+
+function SiegeHudController.IsBuilding()
+    return isBuilding
 end
 
 -- Repair's label lights up while a barrier is being picked to repair
@@ -575,7 +728,6 @@ local function Restore()
 end
 
 local function SetExtrasVisible(isVisible)
-    buttonsByAction.Inventory.Visible = isVisible
     buttonsByAction.Repair.Visible = isVisible
     quickHeader.Visible = isVisible
     bagLabel.Visible = isVisible
@@ -586,6 +738,7 @@ local function SetExtrasVisible(isVisible)
 
     if not isVisible then
         inventoryPanel.Visible = false
+        buildPanel.Visible = false
     end
 end
 
@@ -608,12 +761,17 @@ function SiegeHudController.Apply(isSiege)
         Save(rightPanel, {"Visible"})
 
         SetExtrasVisible(true)
-        SetInventoryShown(true)
+        UpdateRightSide()
         SiegeHudController.Update()
     else
         dragging = nil
         isSummoning = false
         placingName = nil
+        if isBuilding and SiegeHudController.OnBuildTool then
+            SiegeHudController.OnBuildTool(nil)
+        end
+        isBuilding = false
+        buildTool = nil
         SetExtrasVisible(false)
         Restore()
     end
@@ -623,6 +781,9 @@ end
 function SiegeHudController.StopPlacing()
     if placingName then
         SetPlacing(nil)
+        if isBuilding then
+            UpdateBuildPanel()
+        end
     end
 end
 
@@ -634,16 +795,27 @@ function SiegeHudController.Update(turnState)
 
     if not isApplied then return end
 
+    -- Build Mode is only for the intermission
+    if isBuilding and not (siege and siege.isIntermission) then
+        SetBuilding(false)
+    end
+
     UpdateRightSide()
 
     LayOutGrid()
-    SetBadge(buttonsByAction.Inventory, "Inventory")
+    if isBuilding then
+        UpdateBuildPanel()
+    end
+    buildModeButton.Visible = siege ~= nil and siege.isIntermission
+    if devIntermissionButton then
+        devIntermissionButton.Visible = siege ~= nil and not siege.isIntermission
+    end
     SetBadge(buttonsByAction.Repair, "Repair")
     UpdateQuickSlots()
     UpdateInventory()
 
     if siege then
-        local text = string.format("Bag %d/%d", siege.Bag, SiegeConfig.BAG_SIZE)
+        local text = string.format("Bag %d/%d", siege.Bag, siege.BagSize)
 
         -- The slugs in the next shot, and the ones the next reload loads
         for name in pairs(siege.NextSlugs or {}) do
@@ -675,11 +847,6 @@ function SiegeHudController.Init()
         end
     end
 
-    buttonsByAction.Inventory = CloneAction("Inventory", "Inventory", "")
-    buttonsByAction.Inventory.Activated:Connect(function()
-        SetInventoryShown(not isInventoryShown)
-    end)
-
     buttonsByAction.Repair = CloneAction("Repair", "Repair", string.format("%d Energy", SiegeConfig.REPAIR_COST))
     buttonsByAction.Repair.Activated:Connect(function()
         if SiegeHudController.OnRepair then SiegeHudController.OnRepair() end
@@ -687,6 +854,7 @@ function SiegeHudController.Init()
 
     BuildQuickSlots()
     BuildInventory()
+    BuildBuildPanel()
 
     -- The bag's count sits just above the shotgun and its loaded shells, which fill their own bar
     ammoBar = root:WaitForChild("AmmoBar")
@@ -708,9 +876,7 @@ function SiegeHudController.Init()
     InputController.OnExtraAction = function(action)
         if not isApplied then return false end
 
-        if action == "Inventory" then
-            SetInventoryShown(not isInventoryShown)
-        elseif action == "Repair" then
+        if action == "Repair" then
             if SiegeHudController.OnRepair then SiegeHudController.OnRepair() end
         elseif action == "QuickSlot1" then
             UseItem(quickItems[1])

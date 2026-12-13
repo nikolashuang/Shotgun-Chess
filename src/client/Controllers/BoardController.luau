@@ -523,10 +523,6 @@ local function GetShotDamage(piece, weapon, shotType)
     damage += turnState.Ability and turnState.Ability.KingDamageBonus or 0
     damage += (turnState.DamageBonus or 0) * (shotType == "Knife" and 1 or weapon.Blasts)
 
-    -- Heavy Slugs loaded for this shot
-    if turnState.Siege and shotType ~= "Knife" then
-        damage += turnState.Siege.NextSlugDamage
-    end
 
     if turnState.Class == "Outlaw" and IsIsolated(piece) then
         damage += OutlawConfig.Opportunist.Damage
@@ -537,7 +533,14 @@ local function GetShotDamage(piece, weapon, shotType)
         damage -= ShotgunRules.CountBlockers(originX, originY, column, row, IsEnemyTile) * weapon.PierceDamageLoss
     end
 
-    return math.max(damage, 0)
+    damage = math.max(damage, 0)
+
+    -- Heavy Slugs loaded for this shot add a share of the hit
+    if turnState.Siege and shotType ~= "Knife" then
+        damage += math.ceil(damage * (turnState.Siege.NextSlugShare or 0))
+    end
+
+    return damage
 end
 
 local function OnShotPreviewChanged(hitTiles, shotType)
