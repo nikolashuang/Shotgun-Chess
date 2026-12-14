@@ -90,7 +90,7 @@ function DevPanelController.Init()
 
     local player = Players.LocalPlayer
     local root = player.PlayerGui:WaitForChild("MainMenu"):WaitForChild("Root")
-    local button = root:WaitForChild("DevButton")
+    local button = root:WaitForChild("Options"):WaitForChild("DevButton")
     local panel = root:WaitForChild("DevPanel")
 
     button.Visible = DevConfig.IsDev(player)

@@ -3,6 +3,7 @@ local Players = game:GetService("Players")
 
 local ExpeditionArt = require(ReplicatedStorage.Shared.Expedition.ExpeditionArt)
 local ArmoryArt = require(ReplicatedStorage.Shared.UI.ArmoryArt)
+local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
 local PracticeController = require(script.Parent.PracticeController)
 local SiegeController = require(script.Parent.SiegeController)
 local StoryController = require(script.Parent.StoryController)
@@ -82,9 +83,21 @@ function SingleplayerController.Init(openSettings)
     local storyCard = root:WaitForChild("StoryCard")
     SetIsland(storyCard.Art.Image, 0, ExpeditionArt.IslandColumn.KingsThrone)
     storyCard.Lock.Visible = false
-    BindHover(storyCard)
+
+    -- The Campaign is still being made, so only devs can open it for now
+    local isStoryLocked = not DevConfig.IsDev(Players.LocalPlayer)
+    if isStoryLocked then
+        storyCard.Art.Image.ImageColor3 = LOCKED_COLOR
+        storyCard.Label.TextTransparency = 0.5
+        storyCard.Lock.Text = "Coming Soon"
+        storyCard.Lock.Visible = true
+        AddLock(storyCard.Art)
+    else
+        BindHover(storyCard)
+    end
 
     storyCard.Activated:Connect(function()
+        if isStoryLocked then return end
         ShowView(storyView, "Campaign")
     end)
 

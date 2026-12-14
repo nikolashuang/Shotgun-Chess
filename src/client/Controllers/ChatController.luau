@@ -33,9 +33,9 @@ local BADGE_START = 0.15
 local BADGE_SPACING = 0.27
 -- Gap between the Chat tab and the chat box beside it
 local PANEL_GAP = 8
--- The Chat tab hides off the right edge with only this many pixels poking out, and slides out on hover or while the
--- chat box is open
-local TAB_PEEK = 12
+-- The Chat tab hides off the right edge with only its "Chat" text (sitting at its left tip) poking out, plus this
+-- many pixels past the text, and slides fully out on hover or while the chat box is open
+local TAB_PEEK_PADDING = 3
 local TAB_TWEEN = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 -- Unread badges' glow rings pulse out and back
 local GLOW_TWEEN = TweenInfo.new(0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
@@ -497,8 +497,18 @@ local function PlacePanel()
     panel.Position = UDim2.new(1, -chatButton.AbsoluteSize.X - PANEL_GAP, chatButton.Position.Y.Scale, chatButton.Position.Y.Offset)
 end
 
+-- How much of the tucked tab shows: up to the right edge of its sideways "Chat" text, plus padding
+local function GetTabPeek()
+    local label = chatButton.Label
+    local labelCenter = label.AbsolutePosition.X + label.AbsoluteSize.X / 2 - chatButton.AbsolutePosition.X
+    -- The label is turned 90 degrees, so the text's height runs across the tab
+    local textRight = labelCenter + label.TextBounds.Y / 2
+
+    return math.min(math.ceil(textRight + TAB_PEEK_PADDING), chatButton.AbsoluteSize.X)
+end
+
 local function GetTabPosition(isOut)
-    local hiddenOffset = isOut and 0 or chatButton.AbsoluteSize.X - TAB_PEEK
+    local hiddenOffset = isOut and 0 or chatButton.AbsoluteSize.X - GetTabPeek()
 
     return UDim2.new(1, hiddenOffset, chatButton.Position.Y.Scale, chatButton.Position.Y.Offset)
 end
@@ -690,6 +700,10 @@ function ChatController.Init(isShownNow)
 
     chatButton:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
         PlacePanel()
+        SlideTab(true)
+    end)
+    -- Scaled text settles a frame after a resize, which changes how far the tucked tab pokes out
+    chatButton:WaitForChild("Label"):GetPropertyChangedSignal("TextBounds"):Connect(function()
         SlideTab(true)
     end)
 

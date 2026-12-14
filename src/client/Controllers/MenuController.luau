@@ -2,6 +2,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
 
 local MenuArt = require(ReplicatedStorage.Shared.UI.MenuArt)
 local PlayerCard = require(script.Parent.Parent.UI.PlayerCard)
@@ -9,6 +11,14 @@ local TouchInput = require(script.Parent.Parent.UI.TouchInput)
 
 local HOVER_OFFSET = 0.02
 local HOVER_TIME = 0.12
+-- Play swaps the menu's buttons for the mode buttons by sliding one set out left and the other in
+local SLIDE_TIME = 0.4
+-- Delay between each button starting its slide, for both leaving and arriving buttons
+local SLIDE_STAGGER = 0.03
+-- How far arriving buttons overshoot before settling (Roblox's Back ease is about 1.7)
+local SLIDE_OVERSHOOT = 0.6
+-- How much of the root's width past its left edge clears a button, its hover slide and ribbon
+local SLIDE_CLEAR = 0.45
 
 -- Dark text so the label reads on the gold ribbon
 local HOVER_COLOR = Color3.fromHex("332A35")
@@ -89,6 +99,21 @@ local function FitRibbon(ribbon, button, label)
     ribbon.SliceScale = height / MenuArt.RIBBON_SIZE.Y
 end
 
+-- MouseEnter only fires when the mouse moves, so a button that slides in under a still cursor needs this check
+local function IsMouseOver(guiButton)
+    if not UserInputService.MouseEnabled then return false end
+
+    local screenGui = guiButton:FindFirstAncestorOfClass("ScreenGui")
+    if not (screenGui and screenGui.Enabled and guiButton.Parent.Visible) then return false end
+
+    -- Mouse location counts the top bar, AbsolutePosition never does (even with IgnoreGuiInset)
+    local mouse = UserInputService:GetMouseLocation() - GuiService:GetGuiInset()
+
+    local corner = guiButton.AbsolutePosition
+    local size = guiButton.AbsoluteSize
+    return mouse.X >= corner.X and mouse.X <= corner.X + size.X and mouse.Y >= corner.Y and mouse.Y <= corner.Y + size.Y
+end
+
 -- Hovering slides the button right and opens a gold ribbon behind its label from the middle outward
 local function BindHover(button)
     -- Only the X slides, so a button moved up or down later (Developer, when Quit shows) keeps its new height
@@ -124,15 +149,41 @@ local function BindHover(button)
         ribbonTween:Play()
     end
 
-    button.MouseEnter:Connect(function()
+    -- A hover that starts while the button is sliding in a Play/Back swap waits until it lands
+    local hoverQueued = false
+
+    local function HoverIn()
         FitRibbon(ribbon, button, label)
         TweenTo(UDim2.new(hoverX, button.Position.Y), 1)
         label.TextColor3 = HOVER_COLOR
+    end
+
+    button.MouseEnter:Connect(function()
+        if button:GetAttribute("Sliding") then
+            hoverQueued = true
+            return
+        end
+
+        HoverIn()
     end)
 
     button.MouseLeave:Connect(function()
+        if hoverQueued then
+            hoverQueued = false
+            return
+        end
+        if button:GetAttribute("Sliding") then return end
+
         TweenTo(UDim2.new(restX, button.Position.Y), 0)
         label.TextColor3 = restColor
+    end)
+
+    button:GetAttributeChangedSignal("Sliding"):Connect(function()
+        if button:GetAttribute("Sliding") then return end
+        if not (hoverQueued or IsMouseOver(button)) then return end
+
+        hoverQueued = false
+        HoverIn()
     end)
 
     local function Reset()
@@ -144,6 +195,7 @@ local function BindHover(button)
             ribbonTween:Cancel()
         end
 
+        hoverQueued = false
         button.Position = UDim2.new(restX, button.Position.Y)
         label.TextColor3 = restColor
         reveal.Value = 0
@@ -542,8 +594,10 @@ function MenuController.Init(openSettings, openPatchNotes)
     end
 
     -- Quit is only for touch players; PC players already have Esc, so the Developer button takes its slot there
-    local quitButton = root:WaitForChild("QuitButton")
-    local devButton = root:WaitForChild("DevButton")
+    local options = root:WaitForChild("Options")
+    local playOptions = root:WaitForChild("PlayOptions")
+    local quitButton = options:WaitForChild("QuitButton")
+    local devButton = options:WaitForChild("DevButton")
     local quitY = quitButton.Position.Y
     local belowQuitY = devButton.Position.Y
 
@@ -572,15 +626,160 @@ function MenuController.Init(openSettings, openPatchNotes)
         quitPanel.Visible = false
     end)
 
-    for _, button in pairs(root:GetChildren()) do
-        if not button:IsA("TextButton") then continue end
+    local shownGroup = options
+    local slides = {}
+    local restXs = {}
+    -- Bumped on every swap so delayed steps from an older swap don't run
+    local swapId = 0
 
-        local option = button:GetAttribute("Menu")
+    for _, swapGroup in ipairs({options, playOptions}) do
+        for _, swapChild in ipairs(swapGroup:GetChildren()) do
+            if swapChild:IsA("TextButton") then
+                restXs[swapChild] = swapChild.Position.X
+            end
+        end
+    end
 
-        BindHover(button)
+    -- A group's shown buttons, top to bottom
+    local function OrderedButtons(orderedGroup)
+        local list = {}
+        for _, orderedChild in ipairs(orderedGroup:GetChildren()) do
+            if orderedChild:IsA("TextButton") and orderedChild.Visible then
+                table.insert(list, orderedChild)
+            end
+        end
+        table.sort(list, function(a, b)
+            return a.Position.Y.Scale < b.Position.Y.Scale
+        end)
+        return list
+    end
 
-        button.Activated:Connect(function()
-            if option == "Settings" then
+    -- Leaving buttons ease out smoothly; arriving ones overshoot by SLIDE_OVERSHOOT and settle back.
+    -- One per-frame loop runs every slide, so starting a new slide on a button simply replaces its old one
+    local function SlideButton(slidingButton, x, overshoot)
+        slides[slidingButton] = {
+            From = slidingButton.Position.X,
+            To = x,
+            Elapsed = 0,
+            Overshoot = overshoot,
+        }
+        slidingButton:SetAttribute("Sliding", true)
+    end
+
+    RunService.RenderStepped:Connect(function(dt)
+        for animButton, anim in pairs(slides) do
+            anim.Elapsed += dt
+            local t = math.min(anim.Elapsed / SLIDE_TIME, 1)
+
+            local eased
+            if anim.Overshoot then
+                local u = t - 1
+                eased = 1 + (SLIDE_OVERSHOOT + 1) * u * u * u + SLIDE_OVERSHOOT * u * u
+            else
+                eased = 1 - (1 - t) * (1 - t)
+            end
+
+            local from = anim.From
+            local to = anim.To
+            animButton.Position = UDim2.new(
+                UDim.new(from.Scale + (to.Scale - from.Scale) * eased, from.Offset + (to.Offset - from.Offset) * eased),
+                animButton.Position.Y
+            )
+
+            if t >= 1 then
+                slides[animButton] = nil
+                -- Leaving buttons stay flagged while off screen, so only a landed button takes a queued hover
+                if anim.Overshoot then
+                    animButton:SetAttribute("Sliding", false)
+                end
+            end
+        end
+    end)
+
+    -- Buttons of the shown group slide off the left one at a time, then `incoming`'s pop in one at a time
+    local function ShowGroup(incoming)
+        if incoming == shownGroup then return end
+
+        local outgoing = shownGroup
+        shownGroup = incoming
+        swapId += 1
+        local thisSwap = swapId
+        CloseAllPanels(root)
+
+        local clearPixels = root.AbsolutePosition.X + root.AbsoluteSize.X * SLIDE_CLEAR
+        local function Offscreen(offButton)
+            return UDim.new(restXs[offButton].Scale, restXs[offButton].Offset - clearPixels)
+        end
+
+        outgoing.Interactable = false
+        local leaving = OrderedButtons(outgoing)
+        for _, flaggedButton in ipairs(leaving) do
+            flaggedButton:SetAttribute("Sliding", true)
+        end
+        for index, leavingButton in ipairs(leaving) do
+            task.delay((index - 1) * SLIDE_STAGGER, function()
+                if swapId ~= thisSwap then return end
+                SlideButton(leavingButton, Offscreen(leavingButton), false)
+            end)
+        end
+
+        local arriving = OrderedButtons(incoming)
+        for _, arrivingButton in ipairs(arriving) do
+            slides[arrivingButton] = nil
+            arrivingButton.Position = UDim2.new(Offscreen(arrivingButton), arrivingButton.Position.Y)
+            arrivingButton:SetAttribute("Sliding", true)
+        end
+        -- Arriving buttons take input straight away; a hover on one mid-slide is queued until it lands
+        incoming.Interactable = true
+        incoming.Visible = true
+
+        -- The new buttons start once the last old one has begun leaving
+        local arriveStart = #leaving * SLIDE_STAGGER
+        for index, arrivingButton in ipairs(arriving) do
+            task.delay(arriveStart + (index - 1) * SLIDE_STAGGER, function()
+                if swapId ~= thisSwap then return end
+                SlideButton(arrivingButton, restXs[arrivingButton], true)
+            end)
+        end
+
+        task.delay(arriveStart + #arriving * SLIDE_STAGGER + SLIDE_TIME, function()
+            if swapId ~= thisSwap then return end
+            outgoing.Visible = false
+        end)
+    end
+
+    -- Shows `target`'s buttons at rest with no animation, finishing any swap in progress
+    local function SnapToGroup(target)
+        swapId += 1
+        for resetButton, restX in pairs(restXs) do
+            slides[resetButton] = nil
+            resetButton.Position = UDim2.new(restX, resetButton.Position.Y)
+            resetButton:SetAttribute("Sliding", false)
+        end
+        options.Visible = target == options
+        options.Interactable = target == options
+        playOptions.Visible = target == playOptions
+        playOptions.Interactable = target == playOptions
+        shownGroup = target
+    end
+
+    SnapToGroup(options)
+
+    local function BindMenuButton(menuButton)
+        if not menuButton:IsA("TextButton") then return end
+
+        local option = menuButton:GetAttribute("Menu")
+
+        BindHover(menuButton)
+
+        menuButton.Activated:Connect(function()
+            if option == "Play" then
+                ShowGroup(playOptions)
+                return
+            elseif option == "Back" then
+                ShowGroup(options)
+                return
+            elseif option == "Settings" then
                 openSettings()
                 return
             elseif option == "PatchNotes" then
@@ -606,8 +805,17 @@ function MenuController.Init(openSettings, openPatchNotes)
         end)
     end
 
+    for _, optionButton in pairs(options:GetChildren()) do
+        BindMenuButton(optionButton)
+    end
+    for _, modeButton in pairs(playOptions:GetChildren()) do
+        BindMenuButton(modeButton)
+    end
+
     -- Leaving the menu resets it so returning from a match shows it fresh
-    -- (done on hide so a panel opened on return, like the campaign map, isn't closed by this deferred handler)
+    -- (done on hide so a panel opened on return, like the campaign map, isn't closed by this deferred handler).
+    -- Whichever button group was showing stays, so coming back from a screen opened under Play lands on the Play
+    -- buttons and Back is what returns to the main ones
     menu:GetPropertyChangedSignal("Enabled"):Connect(function()
         if menu.Enabled then return end
 
@@ -616,6 +824,7 @@ function MenuController.Init(openSettings, openPatchNotes)
         end
 
         CloseAllPanels(root)
+        SnapToGroup(shownGroup)
     end)
 end
 
