@@ -29,7 +29,7 @@ local ROW_HEIGHT = 0.13
 local ROW_GAP = 0.025
 local COLUMN_WIDTH = 0.485
 -- Grid order; Summon and Command only show once the King can summon. The Inventory is always open on the right
-local GRID_ORDER = {"Move", "Fire", "Summon", "Command", "Reload", "Repair"}
+local GRID_ORDER = {"Move", "Fire", "Summon", "Command", "Reload"}
 local SUMMON_ACTIONS = {Summon = true, Command = true}
 
 -- Inside a half-width grid button: the key badge, the name and the cost, in the button's own scale
@@ -49,29 +49,22 @@ local INVENTORY_HEIGHT = 0.51
 -- Pixels the pointer moves before a press on an inventory slot turns into a drag
 local DRAG_DISTANCE = 8
 
--- Repair materials sit in the inventory beside the items, but are spent by Repair rather than used
-local MATERIALS = {
-    DisplayName = "Repair Materials",
-    Description = "Spent by Repair, 1 per repair. Fill up at the plank pile in the supply room.",
-}
-
--- Siege's own layout of the game HUD: the actions in a two-column grid with Inventory and Repair, two quick select
+-- Siege's own layout of the game HUD: the actions in a two-column grid with the Inventory, two quick select
 -- slots (Z, X) under it, the bag's count beside the shotgun, and the Inventory in the summon cards' spot on the right.
 -- Everything it moves goes back when Siege ends
 local SiegeHudController = {}
 
--- Set by SiegeController: Repair's button and key
-SiegeHudController.OnRepair = nil
 -- Set by SiegeController: picking a bought barrier to place (name), or putting it away again (nil)
 SiegeHudController.OnPlace = nil
--- Set by SiegeController: Build Mode's tool changed: "Place", "Move", "Destroy", or nil when Build Mode is off
+-- Set by SiegeController: Build Mode's tool changed: "Place", "Move", "Repair", "Destroy", or nil when Build Mode is off
 SiegeHudController.OnBuildTool = nil
 
--- Build Mode's tools in their row, with what each says to do
-local BUILD_TOOLS = {"Place", "Move", "Destroy"}
+-- Build Mode's tools in their row, with what each says to do; Repair's also says what's left in the plank pile
+local BUILD_TOOLS = {"Place", "Move", "Repair", "Destroy"}
 local BUILD_HINTS = {
     Place = "Pick a barrier, then click or drag across tiles.",
     Move = "Click a barrier, then click where it goes.",
+    Repair = "Click a damaged barrier to repair it. Plank pile: %d left.",
     Destroy = "Click or drag over barriers to take them down into your Inventory.",
 }
 
@@ -155,20 +148,17 @@ local function NewButton(parent, name, position, size)
 end
 
 local function GetItem(name)
-    if name == "Materials" then return MATERIALS end
-
     return SiegeConfig.GetGoods(name)
 end
 
 local function GetCount(name)
     if not siege then return 0 end
-    if name == "Materials" then return siege.Materials or 0 end
 
     return siege.Inventory[name] or siege.Barriers[name] or siege.Slugs[name] or 0
 end
 
 -- The basics always show; everything else joins them once he carries some
-local ALWAYS_SHOWN = {"Bandage", "MedicalKit", "Materials"}
+local ALWAYS_SHOWN = {"Bandage", "MedicalKit"}
 
 local function GetInventoryList()
     local list = table.clone(ALWAYS_SHOWN)
@@ -589,7 +579,11 @@ local function UpdateBuildPanel()
         toolButton:FindFirstChildOfClass("UIStroke").Color = isPicked and TITLE_COLOR or PANEL_STROKE
     end
 
-    buildPanel.Hint.Text = buildTool and BUILD_HINTS[buildTool] or "Pick a tool."
+    local buildHint = buildTool and BUILD_HINTS[buildTool] or "Pick a tool."
+    if buildTool == "Repair" then
+        buildHint = string.format(buildHint, siege and siege.TeamMaterials or 0)
+    end
+    buildPanel.Hint.Text = buildHint
 
     for i, row in ipairs(buildRows) do
         local name = SiegeConfig.Markel.BARRIER_ORDER[i]
@@ -700,11 +694,6 @@ function SiegeHudController.IsBuilding()
     return isBuilding
 end
 
--- Repair's label lights up while a barrier is being picked to repair
-function SiegeHudController.SetRepairing(isOn, color)
-    buttonsByAction.Repair.Label.TextColor3 = isOn and color or TEXT_COLOR
-end
-
 --APPLY--
 
 local function Save(object, properties)
@@ -728,7 +717,6 @@ local function Restore()
 end
 
 local function SetExtrasVisible(isVisible)
-    buttonsByAction.Repair.Visible = isVisible
     quickHeader.Visible = isVisible
     bagLabel.Visible = isVisible
 
@@ -810,7 +798,6 @@ function SiegeHudController.Update(turnState)
     if devIntermissionButton then
         devIntermissionButton.Visible = siege ~= nil and not siege.isIntermission
     end
-    SetBadge(buttonsByAction.Repair, "Repair")
     UpdateQuickSlots()
     UpdateInventory()
 
@@ -826,7 +813,6 @@ function SiegeHudController.Update(turnState)
         end
 
         bagLabel.Text = text
-        buttonsByAction.Repair.CostLabel.Text = string.format("%d Energy", siege.Repair.Cost)
     end
 end
 
@@ -846,11 +832,6 @@ function SiegeHudController.Init()
             buttonsByAction[action] = child
         end
     end
-
-    buttonsByAction.Repair = CloneAction("Repair", "Repair", string.format("%d Energy", SiegeConfig.REPAIR_COST))
-    buttonsByAction.Repair.Activated:Connect(function()
-        if SiegeHudController.OnRepair then SiegeHudController.OnRepair() end
-    end)
 
     BuildQuickSlots()
     BuildInventory()
@@ -876,9 +857,7 @@ function SiegeHudController.Init()
     InputController.OnExtraAction = function(action)
         if not isApplied then return false end
 
-        if action == "Repair" then
-            if SiegeHudController.OnRepair then SiegeHudController.OnRepair() end
-        elseif action == "QuickSlot1" then
+        if action == "QuickSlot1" then
             UseItem(quickItems[1])
         elseif action == "QuickSlot2" then
             UseItem(quickItems[2])

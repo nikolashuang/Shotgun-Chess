@@ -12,7 +12,7 @@ local captureCallback = nil
 local InputController = {}
 
 InputController.OnBindingsChanged = nil
--- Actions with no button on the action panel (Siege's Inventory, Repair and quick select); returns true if handled
+-- Actions with no button on the action panel (Siege's Inventory and quick select); returns true if handled
 InputController.OnExtraAction = nil
 
 function InputController.GetKeyLabel(keyCode)

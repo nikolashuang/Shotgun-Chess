@@ -35,10 +35,25 @@ local FONT = Font.new("rbxasset://fonts/families/Fondamento.json")
 local DOOR_COLOR = Color3.fromHex("D4A85A")
 local BALLISTA_COLOR = Color3.fromHex("FF9A3C")
 local MOVE_COLOR = Color3.fromHex("6FB7E8")
--- Build Mode tints every tile dark blue and outlines it
+-- Build Mode tints the players' half dark blue and outlines each tile in the tool's color: green while repairing, red
+-- while destroying, blue for placing and moving. The outlines surge in waves up the board
 local BUILD_TINT = Color3.fromHex("0D2266")
 local BUILD_TINT_TRANSPARENCY = 0.45
-local BUILD_LINE = Color3.fromHex("2E5BA8")
+local BUILD_LINE = Color3.fromHex("4F8BE0")
+local TOOL_LINES = {
+    Repair = Color3.fromHex("5BE06B"),
+    Destroy = Color3.fromHex("E04848"),
+}
+-- Radians a second the surge moves at, radians between one row and the next, and the outline's thickness range
+local SURGE_SPEED = 3
+local SURGE_ROW_STEP = 0.7
+local SURGE_MIN_THICKNESS = 1
+local SURGE_MAX_THICKNESS = 3
+-- The opening intermission keeps its message up, and Ready's outline pulses gold so it's easy to find
+local SETUP_TEXT = "Set up your defenses - press Ready to start wave 1"
+local READY_GLOW = Color3.fromHex("F7D66E")
+local READY_GLOW_THICKNESS = 4
+local READY_GLOW_TIME = 0.6
 local BOLT_FLIGHT_TIME = 0.25
 -- Turn timers turn red with this many seconds left
 local LOW_TIME = 10
@@ -65,6 +80,12 @@ local baseCard = nil
 local doorButton = nil
 -- Ends the intermission, or starts the next wave early on a clear board, once enough players have pressed it
 local readyButton = nil
+local readyStroke = nil
+local readyStrokeColor = nil
+local readyStrokeThickness = nil
+local readyPulse = nil
+local isReadyGlowing = false
+local setupCall = nil
 -- A Ballista picked for firing, and the marks along its line
 local aimedBallista = nil
 local ballistaMarks = {}
@@ -79,15 +100,17 @@ local dragCount = 0
 -- A barrier on the board picked up to move on a clear board, and the outline on its tile
 local movingId = nil
 local movingMark = nil
--- Build Mode's tool ("Place", "Move", "Destroy"; nil when it's off) and the tint over every tile
+-- Build Mode's tool ("Place", "Move", "Repair", "Destroy"; nil when it's off) and the tint over every tile
 local buildTool = nil
 local buildTints = {}
+-- The outlines and their rows, for the surge, and the connection that animates them while Build Mode is on
+local buildLines = {}
+local surgeConnection = nil
 local resultOverlay = nil
 
 -- The last Siege turn state and when it arrived, for counting the timers down between updates
 local state = nil
 local receivedAt = 0
-local isRepairing = false
 local repairMarks = {}
 
 local function FormatTime(seconds)
@@ -124,17 +147,14 @@ local function ClearRepairMarks()
     repairMarks = {}
 end
 
--- Damaged barriers the King stands beside
+-- Every damaged barrier on the board; Build Mode's Repair reaches them all
 local function GetRepairable()
-    local _, kingColumn, kingRow = BoardController.GetKing()
     local barriers = {}
-    if not kingColumn then return barriers end
 
     for _, piece in ipairs(PieceController.GetTeamPieces("White")) do
         local rig = piece.Rig
-        local isNear = BoardRules.GetDistance(kingColumn, kingRow, rig.Column, rig.Row) <= SiegeConfig.REPAIR_RANGE
 
-        if SiegeConfig.IsBarrier(piece.Type) and isNear and rig.Health and rig.Health < rig.MaxHealth then
+        if SiegeConfig.IsBarrier(piece.Type) and rig.Health and rig.Health < rig.MaxHealth then
             table.insert(barriers, piece)
         end
     end
@@ -142,12 +162,10 @@ local function GetRepairable()
     return barriers
 end
 
-local function SetRepairing(isOn)
-    isRepairing = isOn
+-- Outlines the damaged barriers while Build Mode's Repair is picked
+local function DrawRepairMarks()
     ClearRepairMarks()
-    SiegeHudController.SetRepairing(isOn, REPAIR_COLOR)
-
-    if not isOn then return end
+    if buildTool ~= "Repair" then return end
 
     for _, piece in ipairs(GetRepairable()) do
         local tile = board:FindFirstChild(BoardRules.GetTileName(piece.Rig.Column, piece.Rig.Row))
@@ -164,32 +182,25 @@ local function SetRepairing(isOn)
     end
 end
 
-local function OnRepairPressed()
-    if not state or state.Phase ~= "PlayerTurn" then return end
+-- Build Mode's Repair: a click on a damaged barrier patches it up from the team's plank pile. Returns true when the
+-- click was for this
+local function OnRepairClick(column, row)
+    if buildTool ~= "Repair" or not state then return false end
 
-    if isRepairing then
-        SetRepairing(false)
-        return
-    end
-
-    if #GetRepairable() == 0 then
-        BoardController.ShowCall("Stand next to a damaged barrier", LOW_TIME_COLOR)
-        return
-    end
+    local piece = PieceController.GetAt(column, row)
+    local isDamaged = piece ~= nil and piece.Team == "White" and SiegeConfig.IsBarrier(piece.Type) and piece.Rig.Health < piece.Rig.MaxHealth
+    if not isDamaged then return true end
 
     local repair = state.Siege.Repair
 
-    if state.Siege.Materials < repair.Materials then
-        BoardController.ShowCall(repair.Materials == 1 and "No repair materials - visit the plank pile" or string.format("A repair takes %d materials", repair.Materials), LOW_TIME_COLOR)
-        return
+    if state.Siege.TeamMaterials < repair.Materials then
+        BoardController.ShowCall(repair.Materials == 1 and "The plank pile is empty" or string.format("A repair takes %d materials", repair.Materials), LOW_TIME_COLOR)
+        return true
     end
 
-    if not state.FreePlay and (state.Energy < repair.Cost or state.UsedActions.Repair) then
-        BoardController.ShowCall(state.UsedActions.Repair and "Already repaired this turn" or "Not Enough Energy", LOW_TIME_COLOR)
-        return
-    end
+    BoardRemote:FireServer("Repair", piece.Id)
 
-    SetRepairing(true)
+    return true
 end
 
 --BALLISTA--
@@ -365,6 +376,11 @@ local function CanPlaceAt(column, row)
     return PieceController.GetAt(column, row) == nil
 end
 
+-- Barriers only go on the players' half of the board; walking isn't limited
+local function CanBuildAt(column, row)
+    return SiegeConfig.IsBuildRow(row) and CanPlaceAt(column, row)
+end
+
 local function SetMoving(pieceId)
     movingId = pieceId
 
@@ -397,7 +413,7 @@ local function DrawPlaceMarks()
 
     for column = 1, BoardConfig.SIZE do
         for row = 1, BoardConfig.SIZE do
-            if CanPlaceAt(column, row) then
+            if CanBuildAt(column, row) then
                 table.insert(tiles, {column, row})
             end
         end
@@ -425,14 +441,34 @@ local function ClearBuildTints()
     end
 
     buildTints = {}
+    buildLines = {}
+
+    if surgeConnection then
+        surgeConnection:Disconnect()
+        surgeConnection = nil
+    end
 end
 
+-- Each row's outlines brighten and thicken a moment after the row below, so the surge rolls up the board
+local function Surge()
+    local now = time()
+
+    for _, entry in ipairs(buildLines) do
+        local pulse = (math.sin(now * SURGE_SPEED - entry.Row * SURGE_ROW_STEP) + 1) / 2
+        entry.Line.Thickness = SURGE_MIN_THICKNESS + (SURGE_MAX_THICKNESS - SURGE_MIN_THICKNESS) * pulse
+        entry.Line.Transparency = 0.6 * (1 - pulse)
+    end
+end
+
+-- Only the players' half, where barriers can go, so the build area reads at a glance
 local function DrawBuildTints()
     ClearBuildTints()
 
+    local lineColor = TOOL_LINES[buildTool] or BUILD_LINE
+
     for column = 1, BoardConfig.SIZE do
         for row = 1, BoardConfig.SIZE do
-            local tile = board:FindFirstChild(BoardRules.GetTileName(column, row))
+            local tile = SiegeConfig.IsBuildRow(row) and board:FindFirstChild(BoardRules.GetTileName(column, row))
 
             if tile then
                 local tint = Instance.new("Frame")
@@ -445,15 +481,19 @@ local function DrawBuildTints()
                 tint.Parent = tile
 
                 local line = Instance.new("UIStroke")
-                line.Color = BUILD_LINE
-                line.Thickness = 1
+                line.Color = lineColor
+                line.Thickness = SURGE_MIN_THICKNESS
                 line.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
                 line.Parent = tint
 
                 table.insert(buildTints, tint)
+                table.insert(buildLines, {Line = line, Row = row})
             end
         end
     end
+
+    Surge()
+    surgeConnection = RunService.RenderStepped:Connect(Surge)
 end
 
 local function OnBuildTool(tool)
@@ -463,11 +503,16 @@ local function OnBuildTool(tool)
     SetMoving(nil)
     if tool and not wasOn then
         SiegeShopController.Close()
+    end
+
+    -- Each tool has its own tint color
+    if tool then
         DrawBuildTints()
-    elseif not tool then
+    else
         ClearBuildTints()
     end
     DrawPlaceMarks()
+    DrawRepairMarks()
 end
 
 -- The tile under the mouse, or nil off the board
@@ -505,7 +550,7 @@ local function PlaceUnderMouse()
     if not column or not placingName or not state or not state.Siege.canPlace then return end
 
     local key = column * 100 + row
-    if dragTiles[key] or not CanPlaceAt(column, row) then return end
+    if dragTiles[key] or not CanBuildAt(column, row) then return end
 
     local placed = 0
     for _ in pairs(dragTiles) do
@@ -547,7 +592,7 @@ local function OnMoveClick(column, row)
 
         if isBarrier and piece.Id ~= moving then
             SetMoving(piece.Id)
-        elseif not piece and CanPlaceAt(column, row) then
+        elseif not piece and CanBuildAt(column, row) then
             BoardRemote:FireServer("MoveBarrier", moving, column, row)
         end
 
@@ -615,24 +660,14 @@ local function OnCampClick(column, row)
     return true
 end
 
--- Every board click comes here first: Repair, reviving, the Ballista, then the intermission's camp
+-- Every board click comes here first: Build Mode's Repair, reviving, the Ballista, then the intermission's camp
 local function OnTileClick(column, row)
-    if not isRepairing then
-        if OnReviveClick(column, row) then return true end
-        if OnMoveClick(column, row) then return true end
-        if OnBallistaClick(column, row) then return true end
-        return OnCampClick(column, row)
-    end
+    if OnRepairClick(column, row) then return true end
+    if OnReviveClick(column, row) then return true end
+    if OnMoveClick(column, row) then return true end
+    if OnBallistaClick(column, row) then return true end
 
-    for _, piece in ipairs(GetRepairable()) do
-        if piece.Rig.Column == column and piece.Rig.Row == row then
-            BoardRemote:FireServer("Repair", piece.Id)
-        end
-    end
-
-    SetRepairing(false)
-
-    return true
+    return OnCampClick(column, row)
 end
 
 --DOORS--
@@ -685,6 +720,30 @@ end
 --HUD--
 
 -- The early start's bonus shrinks with the wave timer, so it's written again every second
+local function SetReadyGlow(isOn)
+    if isOn == isReadyGlowing or not readyStroke then return end
+    isReadyGlowing = isOn
+
+    if isOn then
+        readyStroke.Color = READY_GLOW
+        readyPulse:Play()
+    else
+        readyPulse:Cancel()
+        readyStroke.Color = readyStrokeColor
+        readyStroke.Thickness = readyStrokeThickness
+    end
+end
+
+-- The opening intermission's message, up until wave 1 comes
+local function SetSetupCall(isOn)
+    if isOn and not setupCall then
+        setupCall = BoardController.ShowCall(SETUP_TEXT, nil, true)
+    elseif not isOn and setupCall then
+        BoardController.HideCall(setupCall)
+        setupCall = nil
+    end
+end
+
 local function UpdateReady(elapsed)
     local siege = state.Siege
     local isEarly = state.FreePlay and siege.WaveIn ~= nil
@@ -692,6 +751,8 @@ local function UpdateReady(elapsed)
     readyButton.Visible = (siege.isIntermission or isEarly) and state.Phase ~= "Over"
     readyButton.Position = UDim2.new(isEarly and EARLY_X or READY_X, 0, readyButton.Position.Y.Scale, readyButton.Position.Y.Offset)
     readyButton.Size = UDim2.new(isEarly and EARLY_WIDTH or READY_WIDTH, 0, readyButton.Size.Y.Scale, readyButton.Size.Y.Offset)
+
+    SetReadyGlow(readyButton.Visible and siege.isOpening == true and not siege.isReady)
 
     if siege.isReady then
         readyButton.Label.Text = "Waiting..."
@@ -707,7 +768,8 @@ local function UpdateText()
 
     local siege = state.Siege
     local elapsed = time() - receivedAt
-    local parts = {string.format("Wave %d", siege.Wave)}
+    -- Wave 0 is the run's opening intermission, before wave 1
+    local parts = {siege.Wave > 0 and string.format("Wave %d", siege.Wave) or "Setting up"}
 
     if siege.WaveIn then
         table.insert(parts, string.format("Next wave %s", FormatTime(siege.WaveIn - elapsed)))
@@ -737,7 +799,7 @@ local function UpdateText()
 
     SupplyRoomController.SetStatus({
         Bag = siege.Bag, BagSize = siege.BagSize, Silver = siege.Silver,
-        Materials = siege.Materials, MaterialsMax = SiegeConfig.MATERIALS_CARRIED, Pile = siege.TeamMaterials,
+        Pile = siege.TeamMaterials,
         TeamShells = siege.Shells,
         TurnLeft = turnLeft and FormatTime(turnLeft) or nil,
     })
@@ -771,6 +833,8 @@ local function OnTurnState(turnState)
     if not turnState.Siege then
         state = nil
         SetShown(false)
+        SetSetupCall(false)
+        SetReadyGlow(false)
         return
     end
 
@@ -781,7 +845,8 @@ local function OnTurnState(turnState)
 
     local siege = turnState.Siege
     SetBaseHealth(siege.BaseHealth, siege.BaseMaxHealth)
-    SiegeCampController.SetShown(siege.isIntermission)
+    SiegeCampController.SetShown(siege.hasCamp)
+    SetSetupCall(siege.isOpening == true and turnState.Phase ~= "Over")
 
     SiegeHudController.Update(turnState)
     UpdateDoorButton()
@@ -805,9 +870,8 @@ local function OnTurnState(turnState)
         ClearBallistaMarks()
     end
 
-    if isRepairing and turnState.Phase ~= "PlayerTurn" then
-        SetRepairing(false)
-    end
+    -- Repaired barriers drop off the outlines
+    DrawRepairMarks()
 
     UpdateText()
 end
@@ -903,7 +967,6 @@ function SiegeController.Init()
 
     SiegeHudController.Init()
     SiegeCampController.Init()
-    SiegeHudController.OnRepair = OnRepairPressed
 
     -- Between the turn count and End Turn while the intermission waits for everyone
     local endTurn = turnBar:WaitForChild("EndTurnButton")
@@ -918,6 +981,15 @@ function SiegeController.Init()
         BoardRemote:FireServer("SiegeReady")
     end)
 
+    readyStroke = readyButton:FindFirstChildOfClass("UIStroke")
+    if readyStroke then
+        readyStrokeColor = readyStroke.Color
+        readyStrokeThickness = readyStroke.Thickness
+        readyPulse = TweenService:Create(readyStroke, TweenInfo.new(READY_GLOW_TIME, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
+            Thickness = READY_GLOW_THICKNESS,
+        })
+    end
+
     BuildDoorButton()
     SupplyPanelController.Init()
     SiegeShopController.Init()
@@ -928,9 +1000,6 @@ function SiegeController.Init()
 
     SupplyRoomController.OnAmmoCabinet = function()
         BoardRemote:FireServer("Supply", "Ammo")
-    end
-    SupplyRoomController.OnPlankPile = function()
-        BoardRemote:FireServer("Supply", "Materials")
     end
     -- Back out on the door: teammates stop seeing his King down there, and the button comes back for another trip in
     SupplyRoomController.OnLeft = function()
@@ -946,8 +1015,10 @@ function SiegeController.Init()
             OnTurnState(...)
         elseif action == "MatchStarted" then
             state = nil
-            SetRepairing(false)
+            ClearRepairMarks()
             SetShown(false)
+            SetSetupCall(false)
+            SetReadyGlow(false)
             SupplyRoomController.Reset()
         elseif action == "BaseAttacked" then
             OnBaseAttacked(...)

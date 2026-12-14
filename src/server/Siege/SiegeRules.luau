@@ -32,7 +32,8 @@ function SiegeRules.new()
     local self = setmetatable({}, SiegeRules)
 
     self.Random = Random.new()
-    self.Wave = 1
+    -- 0 until the opening intermission's Ready brings wave 1
+    self.Wave = 0
     self.Bosses = 0
     -- The last boss's health, for the next one's
     self.BossHealth = nil
@@ -41,10 +42,12 @@ function SiegeRules.new()
     -- After a boss or Elite wave no new waves come until every enemy is dead, then the intermission waits for Ready
     self.isHolding = false
     self.isIntermission = false
+    -- The run's opening intermission, before wave 1: no camp, merchants or restock
+    self.isOpening = false
     self.Ready = {}
     self.BaseHealth = SiegeConfig.BASE_HEALTH
     self.Shells = SiegeConfig.TEAM_SHELLS
-    -- Repair materials at the plank pile, shared by the team
+    -- Repair materials at the plank pile, shared by the team and spent straight from it
     self.Materials = SiegeConfig.TEAM_MATERIALS
     -- Doctor Rook's healing items, shared by the team; filled for the team's size in Setup
     self.Stock = {}
@@ -68,7 +71,7 @@ function SiegeRules:GetKing(side)
 
     if not king then
         -- Each King starts with a full bag on top of the team's shells
-        king = {Bag = SiegeConfig.BAG_SIZE, Silver = 0, EarlyGold = 0, Respawns = SiegeConfig.RESPAWNS, Materials = 0, Inventory = {}, isSkipping = false,
+        king = {Bag = SiegeConfig.BAG_SIZE, Silver = 0, EarlyGold = 0, Respawns = SiegeConfig.RESPAWNS, Inventory = {}, isSkipping = false,
             Upgrades = {Damage = 0, Ammo = 0, Bag = 0, Slots = 0}, BagSize = SiegeConfig.BAG_SIZE, isInRoom = false, hasSatOut = false, RoomSpot = nil, LastRoomWalk = 0,
             -- Bought barriers and slugs he carries (name -> count), the slug Reload loads (nil for the bag's shells), and
             -- the special slugs in the gun: shell number (1 is at the bottom, the last one fires first) -> slug name
@@ -223,10 +226,6 @@ function SiegeRules:RollWave(wave, match, players)
     end
 
     return enemies
-end
-
-function SiegeRules:GetFirstWave(players)
-    return self:RollWave(1, nil, players)
 end
 
 function SiegeRules:SendWave(match)
@@ -393,7 +392,8 @@ end
 
 -- With no enemies on the board, Kings act freely until the next wave: nothing costs energy or is once a turn, the
 -- turn timer stops, and each King's energy is held where it was
-function SiegeRules:SetFreePlay(match, isOn)
+-- isQuiet skips the "Board clear" call (the run's opening intermission)
+function SiegeRules:SetFreePlay(match, isOn, isQuiet)
     if match.isFreePlay == isOn then return end
 
     match.isFreePlay = isOn
@@ -409,7 +409,7 @@ function SiegeRules:SetFreePlay(match, isOn)
         end
     end
 
-    if isOn then
+    if isOn and not isQuiet then
         match:SendAll("SiegeCall", "Board clear - move freely")
     elseif match.Phase == "PlayerTurn" then
         -- A wave arriving mid-turn gives the turn a fresh clock
@@ -489,18 +489,28 @@ function SiegeRules:ClearCamp(match)
     match:SendTerrain()
 end
 
+-- The run opens in an intermission so the Kings can set up before wave 1; energy is already in, so it freezes there
+function SiegeRules:OnBegin(match)
+    self:SetFreePlay(match, true, true)
+    self:StartIntermission(match, true)
+end
+
 -- The break after a boss or Elite wave: Minsky and Markel's camp sets up, Markel restocks the team for free, and it
--- waits for everyone's Ready
-function SiegeRules:StartIntermission(match)
+-- waits for everyone's Ready. The run's opening one (isOpening) is only for setting up: no camp and no restock
+function SiegeRules:StartIntermission(match, isOpening)
     self.isHolding = false
     self.isIntermission = true
+    self.isOpening = isOpening == true
     self.Ready = {}
 
     local sides = match:GetTeamSides("White")
     local count = self:CountPlayers(match)
-    self.Shop = SiegeShop.new(self.Random, sides)
-    self.Shells += SiegeConfig.Markel.SHELLS + SiegeConfig.Markel.SHELLS_PER_EXTRA_PLAYER * (count - 1)
-    self.Stock.Bandage += SiegeConfig.Markel.BANDAGES_PER_PLAYER * count
+
+    if not isOpening then
+        self.Shop = SiegeShop.new(self.Random, sides)
+        self.Shells += SiegeConfig.Markel.SHELLS + SiegeConfig.Markel.SHELLS_PER_EXTRA_PLAYER * (count - 1)
+        self.Stock.Bandage += SiegeConfig.Markel.BANDAGES_PER_PLAYER * count
+    end
 
     for _, side in ipairs(sides) do
         if match:HasArtifact("GuardianToken", side) then
@@ -513,8 +523,13 @@ function SiegeRules:StartIntermission(match)
         self:RaiseKing(match, downed)
     end
 
-    match:SendAll("SiegeCall", "Intermission")
+    -- The opening intermission's own message stays on screen on the client instead (isOpening in the state)
+    if not isOpening then
+        match:SendAll("SiegeCall", "Intermission")
+    end
     match:SendTurnState()
+
+    if isOpening then return end
 
     -- Once the killing blow has played out, so nobody is moved halfway through it
     task.defer(function()
@@ -581,6 +596,7 @@ function SiegeRules:CheckReady(match)
     end
 
     self.isIntermission = false
+    self.isOpening = false
     self.Shop = nil
     self:ClearCamp(match)
 
@@ -652,7 +668,7 @@ function SiegeRules:OnKingMoved(_, side)
 end
 
 function SiegeRules:CanWalk(side)
-    return self.isIntermission and self.Camp ~= nil and not side.isOut and side.King:IsAlive() and not self:GetKing(side).isInRoom
+    return self.isIntermission and (self.Camp ~= nil or self.isOpening) and not side.isOut and side.King:IsAlive() and not self:GetKing(side).isInRoom
 end
 
 -- Buying needs the King standing beside the merchant
@@ -687,13 +703,15 @@ function SiegeRules:Sell(match, side, name)
     end
 end
 
--- Bought barriers go up on any free tile, only while the board is clear (the intermission included). The doors stay clear
+-- Bought barriers go up on any free tile of the players' half, only while the board is clear (the intermission
+-- included). The doors stay clear
 function SiegeRules:PlaceBarrier(match, side, name, column, row)
     if not (self.isIntermission or match.isFreePlay) or side.isOut then return end
 
     local state = self:GetKing(side)
     if not SiegeConfig.IsBarrier(name) or (state.Barriers[name] or 0) <= 0 then return end
     if not BoardRules.IsOnBoard(column, row) or match:IsOccupied(column, row) or SiegeConfig.IsDoor(column, row) then return end
+    if not SiegeConfig.IsBuildRow(row) then return end
 
     state.Barriers[name] -= 1
     local hurt = state.HurtBarriers[name]
@@ -737,6 +755,7 @@ function SiegeRules:MoveBarrier(match, side, pieceId, column, row)
     local piece = self:GetMovableBarrier(match, side, pieceId)
     if not piece then return end
     if not BoardRules.IsOnBoard(column, row) or match:IsOccupied(column, row) or SiegeConfig.IsDoor(column, row) then return end
+    if not SiegeConfig.IsBuildRow(row) then return end
 
     piece.Column, piece.Row = column, row
     match:SendAll("PieceMoved", piece.Id, column, row)
@@ -1275,18 +1294,12 @@ function SiegeRules:OnTotemShattered(_, side)
     SiegeShop.RemoveArtifact(side, "GuardianTotem")
 end
 
--- What a repair costs this King and how much it restores, with his Hard Hat and Repair Doll
+-- The materials a repair by this King takes and how much it restores, with his Hard Hat
 function SiegeRules:GetRepair(side)
-    local match = side.Match
-    local hat, doll = ArtifactPool.HardHat, ArtifactPool.RepairDoll
-    local hasHat = match:HasArtifact("HardHat", side)
-
-    if match:HasArtifact("RepairDoll", side) then
-        return {Cost = hasHat and doll.HARD_HAT_COST or doll.COST, Materials = doll.MATERIALS, Share = 1}
-    end
+    local hat = ArtifactPool.HardHat
+    local hasHat = side.Match:HasArtifact("HardHat", side)
 
     return {
-        Cost = SiegeConfig.REPAIR_COST,
         Materials = hasHat and hat.MATERIALS or SiegeConfig.REPAIR_MATERIALS,
         Share = hasHat and hat.SHARE or SiegeConfig.REPAIR_SHARE,
     }
@@ -1294,23 +1307,22 @@ end
 
 --ACTIONS--
 
+-- Build Mode's Repair, only during the intermission: any barrier on the board, paid from the team's plank pile. Like
+-- placing barriers it takes no turn or energy
 function SiegeRules:Repair(match, side, pieceId)
-    local repair = self:GetRepair(side)
-    if not match:CanAct(side, repair.Cost, "Repair") then return end
+    if not self.isIntermission or side.isOut then return end
 
-    local state = self:GetKing(side)
-    if state.Materials < repair.Materials then return end
+    local repair = self:GetRepair(side)
+    if self.Materials < repair.Materials then return end
 
     local piece = match.Pieces[pieceId]
     if not piece or piece.Team ~= "White" or not SiegeConfig.IsBarrier(piece.Type) then return end
     if piece.Health >= piece.MaxHealth then return end
-    if BoardRules.GetDistance(side.King.Column, side.King.Row, piece.Column, piece.Row) > SiegeConfig.REPAIR_RANGE then return end
 
     piece.Health = math.min(piece.Health + math.ceil(piece.MaxHealth * repair.Share), piece.MaxHealth)
-    state.Materials -= repair.Materials
-    match:SpendEnergy(side, repair.Cost, "Repair")
+    self.Materials -= repair.Materials
     match:SendAll("PieceRepaired", piece.Id, piece.Health)
-    match:FinishEvent()
+    match:SendTurnState()
 end
 
 -- The Gunsmith in the supply room: kind is "Damage" (+1 shotgun damage), "Ammo" (room for one more shot, which the
@@ -1362,12 +1374,6 @@ function SiegeRules:Supply(match, side, kind)
             side:Send("Reloaded")
             match:SendOthers(side, "KingReloaded", king.Id, loaded)
         end
-    elseif kind == "Materials" then
-        local materials = math.min(SiegeConfig.MATERIALS_CARRIED - state.Materials, self.Materials)
-        if materials <= 0 then return end
-
-        state.Materials += materials
-        self.Materials -= materials
     else
         local item = SiegeConfig.Items[kind]
         if not item or (self.Stock[kind] or 0) <= 0 or state.Inventory[kind] >= item.MAX_CARRIED then return end
@@ -1418,10 +1424,9 @@ function SiegeRules:TickItems(match)
         local king = side.King
         local active = self:GetKing(side).Active
         local vigor, stim = SiegeConfig.Items.VigorPotion, SiegeConfig.Items.StimShot
-        local cap = math.floor(king.MaxHealth * vigor.CAP)
 
-        if #active.VigorPotion > 0 and king.Health < cap then
-            king.Health = math.min(king.Health + math.ceil(king.MaxHealth * vigor.REGEN) * #active.VigorPotion, cap)
+        if #active.VigorPotion > 0 and king.Health < king.MaxHealth then
+            king.Health = math.min(king.Health + math.ceil(king.MaxHealth * vigor.REGEN) * #active.VigorPotion, king.MaxHealth)
             side:Send("KingHealed", king.Health)
             match:SendOthers(side, "PieceHealed", king.Id, king.Health)
         end
@@ -1485,6 +1490,9 @@ function SiegeRules:GetState(match, side)
         WaveIn = not (self.isHolding or self.isIntermission) and math.max(math.ceil(self.NextWaveAt - time()), 0) or nil,
         isHolding = self.isHolding,
         isIntermission = self.isIntermission,
+        -- Minsky and Markel's camp is up in every intermission but the run's opening one
+        hasCamp = self.isIntermission and not self.isOpening,
+        isOpening = self.isOpening,
         canPlace = self.isIntermission or match.isFreePlay,
         isReady = self.Ready[side] == true,
         TurnLeft = match.Phase == "PlayerTurn" and not match.isFreePlay and math.max(math.ceil(self.TurnEndsAt - time()), 0) or nil,
@@ -1494,7 +1502,6 @@ function SiegeRules:GetState(match, side)
         SlotPrice = SiegeConfig.GetSlotPrice(king.Upgrades.Slots),
         -- What Minsky pays for each artifact the King holds that he sells
         SellPrices = self:GetSellPrices(side),
-        Materials = king.Materials,
         TeamMaterials = self.Materials,
         -- Turn each Ballista is ready again, by piece id
         Ballistas = self:GetBallistaTurns(match),

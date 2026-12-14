@@ -234,9 +234,10 @@ function PieceRules.IsValidAttack(pieceType, team, column, row, toColumn, toRow,
     return false
 end
 
--- A Guard Pawn's shield faces the way it marches: hits from any tile in front of it are blocked
-function PieceRules.IsShieldBlocked(pieceType, team, row, fromRow)
+-- A Guard Pawn's shield faces the way it marches: hits from any tile in front of it are blocked while it has health
+function PieceRules.IsShieldBlocked(pieceType, team, row, fromRow, shieldHealth)
     if pieceType ~= "GuardPawn" then return false end
+    if (shieldHealth or 0) <= 0 then return false end
 
     return (fromRow - row) * PieceRules.GetForward(team) > 0
 end

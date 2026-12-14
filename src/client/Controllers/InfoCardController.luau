@@ -156,7 +156,7 @@ local function GetPieceProfile(piece)
     if piece.Type == "King" then
         damage = GetGunDamage(piece.ShotgunName or ShotgunConfig.ENEMY_KING, piece.ClassName, 0) .. " dmg"
     elseif SiegeConfig.IsBarrier(piece.Type) then
-        damage = string.format("Repair beside it: %d energy, +%d%%", SiegeConfig.REPAIR_COST, SiegeConfig.REPAIR_SHARE * 100)
+        damage = string.format("Repair in Build Mode: +%d%%", SiegeConfig.REPAIR_SHARE * 100)
     elseif piece.Type == "Altar" then
         damage = string.format("Damage %d a turn", ClassConfig.Classes.DisgracedOne.AltarOfCarnage.Damage)
     elseif piece.Type == "SniperBishop" then

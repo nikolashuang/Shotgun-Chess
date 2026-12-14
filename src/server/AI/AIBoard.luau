@@ -296,7 +296,7 @@ function AIBoard.GetKingDamage(context, column, row, ignorePiece)
         local canShoot = actions.ShotCost ~= nil and actions.Energy >= actions.ShotCost + stepCost
         local canKnife = actions.canKnife and actions.Energy >= ActionCost.Fire + stepCost
         -- A Guard Pawn's shield blocks anything fired from in front of it
-        local isShielded = ignorePiece ~= nil and PieceRules.IsShieldBlocked(ignorePiece.Type, ignorePiece.Team, row, tile.Row)
+        local isShielded = ignorePiece ~= nil and PieceRules.IsShieldBlocked(ignorePiece.Type, ignorePiece.Team, row, tile.Row, ignorePiece.GuardShield)
 
         if distance >= 1 and not isShielded then
             if canShoot and distance <= weapon.MaxRange then

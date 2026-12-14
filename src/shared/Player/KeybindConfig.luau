@@ -1,5 +1,5 @@
 local KeybindConfig = {
-    ORDER = {"Move", "Fire", "Special", "Ultimate", "Summon", "Command", "Reload", "EndTurn", "Inventory", "Repair", "QuickSlot1", "QuickSlot2"},
+    ORDER = {"Move", "Fire", "Special", "Ultimate", "Summon", "Command", "Reload", "EndTurn", "Inventory", "QuickSlot1", "QuickSlot2"},
 
     DisplayNames = {
         Move = "Move",
@@ -11,7 +11,6 @@ local KeybindConfig = {
         Reload = "Reload",
         EndTurn = "End Turn",
         Inventory = "Inventory (Siege)",
-        Repair = "Repair (Siege)",
         QuickSlot1 = "Quick Select 1 (Siege)",
         QuickSlot2 = "Quick Select 2 (Siege)",
     },
@@ -27,7 +26,6 @@ local KeybindConfig = {
         Reload = "R",
         EndTurn = "Space",
         Inventory = "Tab",
-        Repair = "V",
         QuickSlot1 = "Z",
         QuickSlot2 = "X",
     },

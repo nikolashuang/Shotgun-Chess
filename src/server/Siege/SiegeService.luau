@@ -36,7 +36,7 @@ local function SetPayouts(match, rules, players, onEnded)
         if paid[player] then return 0, 0 end
         paid[player] = true
 
-        local held = rules.Wave - 1
+        local held = math.max(rules.Wave - 1, 0)
         local reward = SiegeConfig.REWARD_PER_WAVE
         local earlyGold = rules:GetKing(match:GetSide(player)).EarlyGold
         local gold, exp = ProfileService.AddEarned(player, reward.Gold * held + earlyGold, reward.Exp * held)
@@ -59,7 +59,7 @@ local function SetPayouts(match, rules, players, onEnded)
 
                 BoardRemote:FireClient(player, "SiegeResult", {
                     Wave = rules.Wave,
-                    Held = rules.Wave - 1,
+                    Held = math.max(rules.Wave - 1, 0),
                     Reason = reason,
                     Gold = gold,
                     Exp = exp,
@@ -76,7 +76,8 @@ function SiegeService.CreateMatch(player)
 
     local rules = SiegeRules.new()
     local shotgun, class = LoadoutService.GetLoadout(player)
-    local match = MatchClass.new(player, shotgun, class, rules:GetFirstWave(1), SiegeConfig.AI_RATING)
+    -- No enemies yet: the run opens in the intermission, and wave 1 comes on Ready
+    local match = MatchClass.new(player, shotgun, class, {}, SiegeConfig.AI_RATING)
 
     NewRules(match, rules)
     match.King:SetTile(SiegeConfig.GetKingTile())
@@ -100,7 +101,7 @@ function SiegeService.CreateCoopMatch(players, onEnded)
         table.insert(members, {Player = player, Shotgun = shotgun, Class = class})
     end
 
-    local match = MatchClass.newCoop(members, rules:GetFirstWave(count), SiegeConfig.AI_RATING, size)
+    local match = MatchClass.newCoop(members, {}, SiegeConfig.AI_RATING, size)
     NewRules(match, rules)
 
     local tiles = SiegeConfig.GetKingTiles(count)

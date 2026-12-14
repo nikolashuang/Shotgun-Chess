@@ -23,22 +23,21 @@ Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `
 | Barrier | Health | Players | Enemies | Markel price | Rarity / per-visit team limit |
 |---|---|---|---|---|---|
 | Heavy | 25 | Shoot through, can't walk through | Blocked | 75 Silver | Common (always) / 5 |
-| Light | 10 | Shoot through; the King passes over it (2 tiles in a line, landing behind it) | Blocked | 50 | Common (always) / 5 |
+| Light | 10 | Shoot through; the King passes over it (2 tiles in a line, landing behind it), and the Reaper's Assimilate moves slide or step through it | Blocked | 50 | Common (always) / 5 |
 | Spiked | 15 | Shoot through, can't walk through | Blocked; an enemy takes 2 damage every time it attacks it | 150 | Rare (40%) / 3 |
 | Detonate | 15 | Shoot through, can't walk through | Blocked; when an enemy destroys it, it explodes for 5 damage in a 3x3, hitting enemies only (not when players break it) | 150 | Rare (40%) / 3 |
 | Ballista | 20 | Can't shoot or walk through | Blocked | 200 | Legendary (10%) / 1 |
 
 - **Ballista:** a King standing next to it fires it straight forward (up the board), 6 tiles. The bolt deals 8 damage to every enemy in line, passing through the players' own barriers and summons. It's a separate action (not his Shoot) for 1 energy, then a 3-turn cooldown. It doesn't build ultimate charge.
 - **Repair:**
-  - A barrier next to the King, once per turn.
-  - Costs 1 energy and 1 repair material for +25% health.
-  - With the Hard Hat: +50% for 2 materials.
-  - With Minsky's Repair Doll: a full repair for 4 materials and 3 energy (2 with the Hard Hat), once per turn.
-- **Rebuilding:** destroyed barriers stay gone. Bought barriers are placed from the Inventory on **any free tile**, **only while the board is clear** (between waves or during the intermission; Dec 11). Once placed, they stay.
+  - **A Build Mode tool, only during the intermission** (Dec 14): Place, Move, Repair, Destroy. Clicking any damaged barrier on the board repairs it (the King doesn't have to stand next to it), and damaged barriers are outlined while the tool is picked. No energy and no once-per-turn limit, like the other Build Mode tools.
+  - 1 repair material from the team's plank pile for +25% health. The tool's hint shows how many are left.
+  - With the Hard Hat: +50% for 1 material (buffed Dec 14, was 2).
+- **Rebuilding:** destroyed barriers stay gone. Bought barriers are placed from the Inventory on **any free tile on the players' half of the board** (rows 1–5 solo, the bottom half of co-op's bigger boards; moving one follows the same limit; Dec 14), **only while the board is clear** (between waves or during the intermission; Dec 11). Once placed, they stay.
 
 ## Repair materials
 - A team pool that starts at **30**.
-- A King carries up to **8** of his own. One click on the supply room's **plank pile** fills him to 8 from the pool, and repairs use what he carries.
+- Shared by the whole team: repairs take straight from the pile, and nobody carries any (Dec 14). Hovering the supply room's **plank pile** shows how many are left; clicking it does nothing.
 - More come from Markel and from supply drops.
 
 ## The base
@@ -76,6 +75,7 @@ Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `
   - **Boss health:** the first starts at 15. Each later boss has +25% of the previous one's health, adding at most +15, rounded up (15, 19, 24, 30…).
 - **Elite waves: 20, 40, 60…** add a Queen on top of the wave's points, and 2 Queens from wave 40.
 - **No new waves while a boss or an Elite wave's Queens are alive.**
+- **Opening intermission (Dec 14):** the run starts in an intermission with no enemies, so the Kings can set up; Ready brings wave 1. It has no wagon camp: Minsky and Markel don't show up and there's no restock (shells and bandages). Kings can still walk around freely. The HUD reads "Setting up" instead of a wave number, "Set up your defenses - press Ready to start wave 1" stays on the board until wave 1 comes, and the Ready button's outline pulses gold until pressed.
 - **Intermission:** starts once every enemy is dead after a boss or Elite wave. No new waves come at all between the boss or Elite wave and the intermission.
 - **New enemies:** beating a boss brings in **all of his region's pieces** for the rest of the run. Example: Monarch adds Regents and Guard Pawns. There's no fixed Regent/Necromancer order.
 - **Scaling from wave 11:** every 10 waves (11, 21, 31…) enemies gain +25% health (each step adding at most +15) and +2 damage. Each step also makes every piece worth +1 point (waves 11–20: Pawn 2, Knight/Bishop 4, Rook 6, Queen 10), so the wave's budget buys fewer of them and the board doesn't overcrowd. Elite Queens are still added on top of the budget. Bosses don't get this; they only follow their own health.
@@ -94,7 +94,7 @@ Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `
 - **Interactables:**
   - **Ammo Cabinet:** fills the bag to 20.
   - **Doctor Rook:** hands out Bandages, Medical Kits, Vigor Potions and Stim Shots from his stock.
-  - **Plank pile:** fills the King's repair materials to 8.
+  - **Plank pile:** hover only, shows the team's materials left (Dec 14).
 - **While inside:**
   - Turns keep going.
   - He **gains no energy** (economy rot, solo too).
@@ -103,16 +103,16 @@ Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `
 
 ## Items and inventory
 - Each King carries his own items:
-  - **Bandage:** heals 15%, never past 65%. Free to use. Carry up to 5.
+  - **Bandage:** heals 15%, never past 75% (Dec 14). Free to use. Carry up to 5.
   - **Medical Kit:** heals to full. 1 energy. Carry up to 2.
-  - **Vigor Potion:** heals 12% at the start of each of his next 3 turns (36% total, never past 65%) and he takes 10% less damage for those turns. Free. Carry up to 2.
+  - **Vigor Potion:** heals 12% at the start of each of his next 3 turns (36% total; since Dec 14 it can heal past 65%, up to full) and he takes 10% less damage for those turns. Free. Carry up to 2.
   - **Stim Shot:** +2 energy at the start of each of his next 4 turns, still capped at 8. Free. Carry up to 2.
 - **Using items:** only on his own turn, as many as he has. Vigor Potions and Stim Shots **stack**.
 - **Doctor Rook's stock** starts at **+5 Bandages and +1 Medical Kit per player**.
 - **Inventory button:** shows everything a King carries (items, special slugs, bought barriers). Barriers are placed from it.
 - **Quick select:** 2 slots on **Z and X**, rebindable in Settings → Keybinds. Items are dragged into the slots from the Inventory.
 - **Siege HUD (Siege only; mockup approved Dec 9):**
-  - **Left, Actions:** smaller buttons in a two-column grid: Move (W), Shoot (Q), Summon (S), Command (A), Reload (R), Inventory (Tab), Repair (V). Summon and Command are hidden until the King owns the Infantry Badge or Pendant, and the rest shift up to fill.
+  - **Left, Actions:** smaller buttons in a two-column grid: Move (W), Shoot (Q), Summon (S), Command (A), Reload (R), Inventory (Tab). Repair moved into Build Mode (Dec 14). Summon and Command are hidden until the King owns the Infantry Badge or Pendant, and the rest shift up to fill.
   - **Quick select:** a row of 2 slots (Z, X) under the grid.
   - **Shotgun area:** shows the bag count ("Bag 18/20"). Hovering the Ammo Cabinet shows how many team shells are left.
   - **Above the board:** Silver and respawns on the left, the wave and timers in the middle, and the Base health card on the right.
@@ -120,7 +120,7 @@ Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `
   - **Door button:** sits over the door tiles on the board.
   - **Right panel:** below the Abilities. It shows the Inventory or the summon cards, depending on whether Inventory or Summon was picked.
   - **Inventory:** a grid of slots with counts. Placeholder tiles for now; Blender icons later. Clicking a slot selects it and shows its description with a Use button.
-  - **Repair materials:** carried materials show only in the Inventory.
+  - **Repair materials:** not in the Inventory (nobody carries them); the team's count shows on Build Mode's Repair hint and over the plank pile.
   - **Turn count and End Turn:** stay below the board.
   - **Mockup:** https://claude.ai/artifact/6th3HtnbJtbrGQFLLSCQFZ
 
@@ -170,7 +170,7 @@ Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `
   - Each player has their own stock: 3 random artifacts.
   - Artifacts he already owns can show up but can't be bought. A shattered Guardian Totem can be bought again.
   - Max 5 artifacts, and dolls take a slot.
-  - 25% chance of one doll per visit, from the 5 below. A King can own any number of dolls.
+  - 25% chance of one doll per visit, from the 4 below (the Repair Doll was removed Dec 14). A King can own any number of dolls.
   - Prices are about 1.5× Expedition's (set by Claude; tune):
 
     | Artifact / doll | Silver |
@@ -189,7 +189,6 @@ Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `
     | Sluggish Doll | 75 |
     | Resource Doll | 75 |
     | Liege Doll | 90 |
-    | Repair Doll | 90 |
 
   - **Guardian Token** recharges after every intermission.
   - **Resource Doll:** with an empty bag, Reload costs 1 health per shell, and stops at 1 health.
@@ -210,7 +209,7 @@ Numbers follow the Google design doc where it differs from this one (Royal Blood
 - **Gunsmith:** +1 damage or +1 ammo capacity (+2 with the Double Barrel), then a Yes/No prompt below. Each has its own price: 50, doubling every time that one is bought (separate since Dec 10).
 - **Slugs:** picked in the Inventory, then Reload loads them; the last shell in fires first. One bundle of 20 per player per visit.
 - **Vigor Potions and Stim Shots** don't tick while the board is clear.
-- **Not done:** Markel selling repair materials (no price decided), icons for the 7 Siege-only artifacts, the medical items and the slugs.
+- **Not done:** Markel selling repair materials (no price decided), icons for the 6 Siege-only artifacts, the medical items and the slugs.
 
 ## Art
 - **Supply room:** `art/siege/SupplyRoom.blend` and `build_supply_room.py` / `build_supply_room_art.py`. The plank pile is its own interactable layer.

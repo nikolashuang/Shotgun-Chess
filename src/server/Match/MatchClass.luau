@@ -581,6 +581,7 @@ local function ApplySavedStatus(unit, saved)
     unit.isStealthed = saved.isStealthed
     unit.StealthEndTurn = saved.StealthEndTurn
     unit.RevealTurn = saved.RevealTurn
+    unit.GuardShield = saved.GuardShield or unit.GuardShield
 
     if saved.HomeLeft ~= nil then
         unit.HomeLeft = saved.HomeLeft
@@ -606,6 +607,7 @@ local function GetSavedStatus(unit, saved)
     saved.isStealthed = unit.isStealthed
     saved.StealthEndTurn = unit.StealthEndTurn
     saved.RevealTurn = unit.RevealTurn
+    saved.GuardShield = unit.GuardShield
     saved.HomeLeft = unit.HomeLeft
 
     return saved
@@ -719,10 +721,14 @@ function MatchClass:Setup()
         trap.ScoutId = trap.ScoutId and newIds[trap.ScoutId]
     end
 
-    -- A saved board's hidden Prowlers and lit dynamite
+    -- A saved board's hidden Prowlers, worn Guard Pawn shields and lit dynamite
     for _, piece in pairs(self.Pieces) do
         if piece.isStealthed then
             self:SendAll("PieceStealthed", piece.Id, true)
+        end
+
+        if piece.GuardShield then
+            self:SendAll("GuardShielded", piece.Id, piece.GuardShield)
         end
     end
 
@@ -804,6 +810,10 @@ function MatchClass:Begin()
     end
 
     self:ApplyStartArtifacts()
+
+    if self.Rules and self.Rules.OnBegin then
+        self.Rules:OnBegin(self)
+    end
 
     self.TurnStartedAt = time()
     self:SendTurnState()
@@ -1015,17 +1025,25 @@ function MatchClass:CountPieces(pieceType, team)
     return count
 end
 
--- A Guard Pawn's shield stops hits coming from in front of it
+-- A Guard Pawn's shield stops hits coming from in front of it while it has health
 function MatchClass:IsShieldBlocked(piece, fromRow)
-    return PieceRules.IsShieldBlocked(piece.Type, piece.Team, piece.Row, fromRow)
+    return PieceRules.IsShieldBlocked(piece.Type, piece.Team, piece.Row, fromRow, piece.GuardShield)
 end
 
 -- attacker is the side dealing the damage, if any; isKingHit marks damage that builds that side's ultimate charge:
 -- its King's own weapons (shotgun, knife, bleed, revolver) and attacks by the pieces it summoned
+-- fromRow is the row the hit comes from, for a Guard Pawn's shield (nil for hits it can't block)
 -- Returns true when the piece dies
-function MatchClass:DamagePiece(piece, amount, attacker, isKingHit)
+function MatchClass:DamagePiece(piece, amount, attacker, isKingHit, fromRow)
     -- Deadman Walking's snipers and the Honored One's King can't be hurt
     if piece.isImmune then return false end
+
+    -- A Guard Pawn's shield takes the whole hit, even the one that breaks it
+    if fromRow and self:IsShieldBlocked(piece, fromRow) then
+        piece.GuardShield = math.max(piece.GuardShield - amount, 0)
+        self:SendAll("GuardShielded", piece.Id, piece.GuardShield)
+        return false
+    end
 
     amount = self:AbsorbShield(piece, amount)
 
@@ -1888,7 +1906,11 @@ function MatchClass:Move(side, column, row)
     local isPassing = not moveType and self.Rules and self.Rules.CanPassThrough and self.Rules:CanPassThrough(self, king, column, row)
 
     if moveType then
+        -- Assimilate's slides and steps carry the King through Siege's Light Barriers, though he can't stop on one
         local function IsBlocked(blockColumn, blockRow)
+            local blocker = self:GetPieceAt(blockColumn, blockRow)
+            if blocker and SiegeConfig.IsPassable(blocker.Type) then return false end
+
             return self:IsOccupied(blockColumn, blockRow)
         end
 
@@ -1965,11 +1987,11 @@ function MatchClass:Fire(side, targetX, targetY, mode)
         if IsEnemyTile(tile.Column, tile.Row) and IsHit(tile.Column, tile.Row) then
             local piece = self:GetPieceAt(tile.Column, tile.Row)
 
-            -- A Guard Pawn's shield takes the hit, and a Skirmisher may sidestep a shot (not the knife)
+            -- A Skirmisher may sidestep a shot (not the knife); a Guard Pawn's shield is hit in DamagePiece
             local isDodged = shotType ~= "Knife" and not self:IsShieldBlocked(piece, king.Row) and self:TryDodge(piece)
 
             -- The Altar covers several tiles of a blast but is only hit once
-            if not self:IsShieldBlocked(piece, king.Row) and not isDodged and not table.find(targets, piece) then
+            if not isDodged and not table.find(targets, piece) then
                 table.insert(targets, piece)
             end
         end
@@ -2023,7 +2045,15 @@ function MatchClass:Fire(side, targetX, targetY, mode)
             hitDamage += self.Rules:GetSlugDamage(slugs, hitDamage, shotShells)
         end
 
-        self:DamagePiece(piece, hitDamage, side, true)
+        -- A hit on a Guard Pawn's shield leaves no bleed, burn, slug effect or knockback
+        local isGuarded = self:IsShieldBlocked(piece, king.Row)
+        self:DamagePiece(piece, hitDamage, side, true, king.Row)
+
+        if isGuarded then
+            table.insert(damaged, {Id = piece.Id, Health = piece.Health})
+            table.insert(enemyDamaged, {Piece = piece, Column = column, Row = row, Health = piece.Health, Damage = 0})
+            continue
+        end
 
         if shotType == "Knife" and piece:IsAlive() then
             piece:ApplyBleed(weapon.Knife.BleedDamage, weapon.Knife.BleedTurns)
@@ -2257,16 +2287,16 @@ function MatchClass:Command(side, pieceId, column, row)
             return
         end
 
-        -- Attacks into smoke can miss, and a Guard Pawn's shield stops one from in front: the piece still lunges, but
-        -- the target takes nothing
-        if not self:RollHit(column, row, side) or self:IsShieldBlocked(target, piece.Row) then
+        -- Attacks into smoke can miss: the piece still lunges, but the target takes nothing
+        if not self:RollHit(column, row, side) then
             self:SendAttack(piece, target, false)
             self:FinishEvent()
             return
         end
 
+        -- A Guard Pawn's shield takes a hit from in front of it
         local damage = piece:GetDamage() + allyBonus
-        local isCapture = self:DamagePiece(target, damage, side, true) and not PieceRules.IsWide(target.Type)
+        local isCapture = self:DamagePiece(target, damage, side, true, piece.Row) and not PieceRules.IsWide(target.Type)
 
         if isCapture then
             piece.Column = column
@@ -2644,12 +2674,7 @@ function MatchClass:RunCompanion()
         local damage = piece:GetDamage() + (self:CallAbility(self.Sides.White, "GetAllyDamageBonus", piece) or 0)
         self:CallAbility(self.Sides.White, "OnAllyAttacked", piece)
 
-        if self:IsShieldBlocked(target, piece.Row) then
-            self:SendAttack(piece, target, false)
-            return
-        end
-
-        local isCapture = self:DamagePiece(target, damage, self.Sides.White)
+        local isCapture = self:DamagePiece(target, damage, self.Sides.White, nil, piece.Row)
 
         if isCapture then
             piece.Column = plan.Column

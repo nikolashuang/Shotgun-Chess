@@ -60,6 +60,10 @@ local EMPTY_COLOR = Color3.fromHex("4A3D48")
 local PREVIEW_COLOR = Color3.new(1, 1, 1)
 -- Border of the health bar while a Morale shield is up
 local SHIELD_COLOR = Color3.fromHex("8CD3F2")
+-- A Guard Pawn's shield health: a thinner blue bar just above the health bar
+local GUARD_HEIGHT = 3 * PIXEL
+local GUARD_GAP = PIXEL
+local GUARD_COLOR = Color3.fromHex("5AA9E6")
 -- The shield's wind bubble is see-through so the piece inside still reads; pawns are shorter, so theirs is smaller
 local SHIELD_TRANSPARENCY = 0.15
 local SHIELD_FADE_TIME = 0.25
@@ -258,9 +262,98 @@ function PieceRigClass:CreateHealthBar(board, pieceType, team)
 
     local barOffset = UDim2.fromScale(0, -GetBarOffset(pieceType) / BoardConfig.SIZE)
 
+    if pieceType == "GuardPawn" then
+        self:CreateGuardBar(board)
+    end
+
     self.Rig:GetPropertyChangedSignal("Position"):Connect(function()
         self.HealthBar.Position = self.Rig.Position - barOffset
+
+        if self.GuardBar then
+            self.GuardBar.Position = self.HealthBar.Position - UDim2.fromScale(0, (BAR_HEIGHT / 2 + GUARD_GAP + GUARD_HEIGHT / 2) / BoardConfig.SIZE)
+        end
     end)
+end
+
+-- No ticks on this one; it fades in and out with the health bar
+function PieceRigClass:CreateGuardBar(board)
+    self.GuardBar = Instance.new("CanvasGroup")
+    self.GuardBar.Name = self.Rig.Name .. "Guard"
+    self.GuardBar.AnchorPoint = Vector2.new(0.5, 0.5)
+    self.GuardBar.Size = UDim2.fromScale(BAR_WIDTH / BoardConfig.SIZE, GUARD_HEIGHT / BoardConfig.SIZE)
+    self.GuardBar.BackgroundColor3 = OUTLINE_COLOR
+    self.GuardBar.BorderSizePixel = 0
+    self.GuardBar.GroupTransparency = 1
+    self.GuardBar.Interactable = false
+    self.GuardBar.Parent = GetBarLayer(board)
+
+    local inset = PIXEL / BAR_WIDTH
+
+    local guardTrack = Instance.new("Frame")
+    guardTrack.Name = "Track"
+    guardTrack.BackgroundColor3 = EMPTY_COLOR
+    guardTrack.BorderSizePixel = 0
+    guardTrack.Position = UDim2.fromScale(inset, PIXEL / GUARD_HEIGHT)
+    guardTrack.Size = UDim2.fromScale(1 - inset * 2, 1 - PIXEL * 2 / GUARD_HEIGHT)
+    guardTrack.Parent = self.GuardBar
+
+    self.GuardFill = Instance.new("Frame")
+    self.GuardFill.Name = "Fill"
+    self.GuardFill.BackgroundColor3 = GUARD_COLOR
+    self.GuardFill.BorderSizePixel = 0
+    self.GuardFill.Size = UDim2.fromScale(1, 1)
+    self.GuardFill.Parent = guardTrack
+
+    self.GuardPreview = Instance.new("Frame")
+    self.GuardPreview.Name = "DamagePreview"
+    self.GuardPreview.BackgroundColor3 = PREVIEW_COLOR
+    self.GuardPreview.BorderSizePixel = 0
+    self.GuardPreview.Visible = false
+    self.GuardPreview.ZIndex = 2
+    self.GuardPreview.Parent = guardTrack
+
+    TweenService:Create(self.GuardPreview, TweenInfo.new(PREVIEW_PULSE_TIME, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
+        BackgroundTransparency = 0.45,
+    }):Play()
+
+    self.GuardShield = PieceConfig.GuardPawn.SHIELD
+    self.GuardPreviewDamage = 0
+end
+
+-- Marks the slice of the shield an attack is about to take; 0 hides it
+function PieceRigClass:SetGuardPreview(damage)
+    if not self.GuardBar then return end
+
+    local wasGuardShown = self.GuardPreviewDamage > 0
+    self.GuardPreviewDamage = damage
+
+    local maxShield = PieceConfig.GuardPawn.SHIELD
+    local guardLost = math.min(damage, self.GuardShield)
+
+    self.GuardPreview.Visible = guardLost > 0
+
+    if guardLost > 0 then
+        self.GuardPreview.Position = UDim2.fromScale((self.GuardShield - guardLost) / maxShield, 0)
+        self.GuardPreview.Size = UDim2.fromScale(guardLost / maxShield, 1)
+    end
+
+    if damage > 0 and not wasGuardShown then
+        self:ShowHealth()
+    elseif damage <= 0 and wasGuardShown then
+        self:HideHealth()
+    end
+end
+
+-- A broken shield leaves its bar empty
+function PieceRigClass:SetGuardShield(amount)
+    if not self.GuardBar then return end
+
+    self.GuardShield = amount
+
+    local guardFill = UDim2.fromScale(math.clamp(amount / PieceConfig.GuardPawn.SHIELD, 0, 1), 1)
+    TweenService:Create(self.GuardFill, TweenInfo.new(SpeedController.Scale(BAR_DRAIN_TIME)), {Size = guardFill}):Play()
+
+    self:SetGuardPreview(self.GuardPreviewDamage)
 end
 
 -- Stars circling the head while the piece is stunned, or bolas wrapped around its body (kind "Bolas")
@@ -289,6 +382,10 @@ end
 -- Height of an effect's center when it floats above the health bar
 function PieceRigClass:GetAboveBarPosition(effect)
     local barTop = GetHeadTop(self.PieceType) - BAR_GAP - BAR_HEIGHT
+
+    if self.GuardBar then
+        barTop -= GUARD_GAP + GUARD_HEIGHT
+    end
 
     return UDim2.fromScale(0.5, barTop - ARROW_GAP - effect.Height / 2)
 end
@@ -428,6 +525,10 @@ function PieceRigClass:FadeBar(isShown, duration)
     local info = TweenInfo.new(duration)
 
     TweenService:Create(self.HealthBar, info, {GroupTransparency = transparency}):Play()
+
+    if self.GuardBar then
+        TweenService:Create(self.GuardBar, info, {GroupTransparency = transparency}):Play()
+    end
 end
 
 function PieceRigClass:SetOutfit(outfit)
@@ -481,6 +582,10 @@ function PieceRigClass:SetStealthed(isStealthed)
         self.isHovered = false
         self.HealthBar.Visible = false
 
+        if self.GuardBar then
+            self.GuardBar.Visible = false
+        end
+
         local fade = TweenService:Create(image, TweenInfo.new(fadeTime), {ImageTransparency = 1})
         fade.Completed:Connect(function()
             if self.isStealthed then
@@ -491,6 +596,11 @@ function PieceRigClass:SetStealthed(isStealthed)
     else
         self.Rig.Visible = true
         self.HealthBar.Visible = true
+
+        if self.GuardBar then
+            self.GuardBar.Visible = true
+        end
+
         image.ImageTransparency = 1
         TweenService:Create(image, TweenInfo.new(fadeTime), {ImageTransparency = 0}):Play()
     end
@@ -552,7 +662,7 @@ function PieceRigClass:HideHealth()
 
     task.delay(BAR_HIDE_DELAY, function()
         if self.HideToken ~= token then return end
-        if self.isHovered or self.PreviewDamage > 0 or self.Shield > 0 then return end
+        if self.isHovered or self.PreviewDamage > 0 or (self.GuardPreviewDamage or 0) > 0 or self.Shield > 0 then return end
         if not self.HealthBar.Parent then return end
 
         self:FadeBar(false, BAR_HIDE_TIME)
@@ -859,6 +969,7 @@ function PieceRigClass:Die()
     self:RemoveAura()
     self:RemoveShieldBubble()
     self.PreviewDamage = 0
+    self.GuardPreviewDamage = 0
 
     self.HideToken += 1
     self:FadeBar(false, BAR_HIDE_TIME)
@@ -907,6 +1018,11 @@ function PieceRigClass:Destroy()
 
     self.Sprite:Destroy()
     self.HealthBar:Destroy()
+
+    if self.GuardBar then
+        self.GuardBar:Destroy()
+    end
+
     self.Rig:Destroy()
 end
 

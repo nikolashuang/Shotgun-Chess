@@ -30,6 +30,7 @@ function PieceController.Add(id, pieceType, team, column, row, health, maxHealth
         Damage = damage,
         ShotgunName = shotgunName,
         ClassName = className,
+        GuardShield = rig.GuardShield,
     }
 end
 
@@ -172,6 +173,14 @@ function PieceController.SetShield(id, amount)
     if not piece then return end
 
     piece.Rig:SetShield(amount)
+end
+
+function PieceController.SetGuardShield(id, amount)
+    local piece = pieces[id]
+    if not piece then return end
+
+    piece.GuardShield = amount
+    piece.Rig:SetGuardShield(amount)
 end
 
 function PieceController.SetHidden(id, isHidden)

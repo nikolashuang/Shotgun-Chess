@@ -27,7 +27,6 @@ local STATUS_HEIGHT = 0.055
 local STATUS_WIDTH = 0.46
 local STATUS_ENTRIES = {
     {Name = "Shells", TextWidth = 0.125},
-    {Name = "Materials", TextWidth = 0.086},
     {Name = "Silver", TextWidth = 0.13},
     {Name = "Hourglass", TextWidth = 0.188},
 }
@@ -43,10 +42,10 @@ local PILE_BACK_COLOR = Color3.fromHex("332A35")
 -- use it. Teammates down there at the same time walk around too
 local SupplyRoomController = {}
 
--- Called when a player clicks the Ammo Cabinet, Doctor Rook, plank pile or Gunsmith; Siege fills these in
+-- Called when a player clicks the Ammo Cabinet, Doctor Rook or Gunsmith; Siege fills these in. The plank pile is only
+-- hovered, for the team's count
 SupplyRoomController.OnAmmoCabinet = nil
 SupplyRoomController.OnDoctorRook = nil
-SupplyRoomController.OnPlankPile = nil
 SupplyRoomController.OnGunsmith = nil
 -- Called once the room has slid away again after leaving through the door
 SupplyRoomController.OnLeft = nil
@@ -88,7 +87,7 @@ local SPOT_TOOLTIPS = {
         return status.TeamShells, "Shells Left, Click to fill your bag"
     end,
     PlankPile = function()
-        return status.Pile, "Material Left, Click to carry"
+        return status.Pile, "Materials Left"
     end,
 }
 
@@ -274,7 +273,7 @@ local function NewHotspot(art, name, box, layer, image, hoverImage, stand, onCli
     end)
 
     hotspot.Activated:Connect(function()
-        if not isOpen or isSliding then return end
+        if not onClick or not isOpen or isSliding then return end
         local x, y = table.unpack(SupplyRoomFloor.STANDS[stand])
         WalkOwnKing(x, y, function()
             if isOpen and not isSliding then onClick() end
@@ -322,14 +321,11 @@ local function BuildRoom()
     NewHotspot(art, "DoctorRookButton", SiegeArt.DOCTOR_ROOK_BOX, doctor, SiegeArt.DOCTOR_ROOK_SHEET, SiegeArt.DOCTOR_ROOK_SHEET_HOVER, "DoctorRook", function()
         if SupplyRoomController.OnDoctorRook then SupplyRoomController.OnDoctorRook() end
     end)
-    NewHotspot(art, "PlankPileButton", SiegeArt.PLANK_PILE_BOX, planks, SiegeArt.PLANK_PILE, SiegeArt.PLANK_PILE_HOVER, "PlankPile", function()
-        if SupplyRoomController.OnPlankPile then SupplyRoomController.OnPlankPile() end
-    end)
+    NewHotspot(art, "PlankPileButton", SiegeArt.PLANK_PILE_BOX, planks, SiegeArt.PLANK_PILE, SiegeArt.PLANK_PILE_HOVER, "PlankPile", nil)
     NewHotspot(art, "GunsmithButton", SiegeArt.GUNSMITH_BOX, gunsmith, SiegeArt.GUNSMITH_SHEET, SiegeArt.GUNSMITH_SHEET_HOVER, "Gunsmith", function()
         if SupplyRoomController.OnGunsmith then SupplyRoomController.OnGunsmith() end
     end)
-    -- The player's own things along the bottom of the room as icons and numbers: his shells, the materials he
-    -- carries and his turn time
+    -- The player's own things along the bottom of the room as icons and numbers: his shells, Silver and turn time
     local row = Instance.new("Frame")
     row.Name = "Status"
     row.AnchorPoint = Vector2.new(0.5, 1)
@@ -452,14 +448,13 @@ function SupplyRoomController.GetArt()
     return room:FindFirstChild("Art")
 end
 
--- newStatus: {Bag, BagSize, Materials, MaterialsMax, Pile, TeamShells, Silver, TurnLeft} (TurnLeft as text, nil on the
+-- newStatus: {Bag, BagSize, Pile, TeamShells, Silver, TurnLeft} (TurnLeft as text, nil on the
 -- enemy's turn)
 function SupplyRoomController.SetStatus(newStatus)
     status = newStatus
     if not statusTexts.Shells then return end
 
     statusTexts.Shells.Text = string.format("%d/%d", status.Bag, status.BagSize)
-    statusTexts.Materials.Text = string.format("%d/%d", status.Materials, status.MaterialsMax)
     statusTexts.Hourglass.Text = status.TurnLeft or "Enemy turn"
     statusTexts.Silver.Text = tostring(status.Silver or 0)
     if hoveredSpot then

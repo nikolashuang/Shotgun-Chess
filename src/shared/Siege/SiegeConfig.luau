@@ -35,7 +35,7 @@ local SiegeConfig = {
     READY_SHARE = 0.5,
     -- After an early clear and during the intermission only moving, reloading, repairing, reviving and the Inventory's
     -- items can be used
-    FREE_PLAY_ACTIONS = {Move = true, Reload = true, Repair = true, Revive = true},
+    FREE_PLAY_ACTIONS = {Move = true, Reload = true, Revive = true},
 
     -- The intermission's camp on the 10x10 board, solid while it's up: the wagon tavern on D8-F9 (WAGON_TILE is the
     -- middle of its front) with the merchants standing in front of it
@@ -59,10 +59,10 @@ local SiegeConfig = {
     Items = {
         Bandage = {
             DisplayName = "Bandage",
-            Description = "Heals 15% of your health, but not past 85%. Free.",
+            Description = "Heals 15% of your health, but not past 75%. Free.",
             Cost = 0,
             HEAL = 0.15,
-            CAP = 0.85,
+            CAP = 0.75,
             MAX_CARRIED = 5,
         },
         MedicalKit = {
@@ -73,10 +73,9 @@ local SiegeConfig = {
         },
         VigorPotion = {
             DisplayName = "Vigor Potion",
-            Description = "Heals 12% at the start of your next 3 turns (not past 65%), and you take 10% less damage until then. Free.",
+            Description = "Heals 12% at the start of your next 3 turns, and you take 10% less damage until then. Free.",
             Cost = 0,
             REGEN = 0.12,
-            CAP = 0.65,
             GUARD = 0.1,
             TURNS = 3,
             MAX_CARRIED = 2,
@@ -231,7 +230,7 @@ local SiegeConfig = {
             StealthCloth = 90, WingedBoots = 105, GuardianTotem = 120, GuardianToken = 120, HandcraftedScope = 90,
             SilverHorseshoe = 75, PristinePocketWatch = 90, InfantryBadge = 100, RoyalInfantryPendant = 150, HardHat = 90,
         },
-        Dolls = {DoubleEdgedDoll = 75, SluggishDoll = 75, ResourceDoll = 75, LiegeDoll = 90, RepairDoll = 90},
+        Dolls = {DoubleEdgedDoll = 75, SluggishDoll = 75, ResourceDoll = 75, LiegeDoll = 90},
         -- Where Siege's version differs from Expedition's
         GUARDIAN_SHIELD = 10,
         Descriptions = {
@@ -244,16 +243,13 @@ local SiegeConfig = {
     -- Seconds between a King's walks in the supply room that teammates are told about
     ROOM_WALK_COOLDOWN = 0.1,
 
-    -- Repairing a barrier next to the King costs REPAIR_COST energy and REPAIR_MATERIALS repair materials, and restores
-    -- REPAIR_SHARE of its health, once a turn
-    REPAIR_COST = 1,
+    -- Build Mode's Repair (intermission only) takes REPAIR_MATERIALS from the team's plank pile and restores REPAIR_SHARE
+    -- of a barrier's health
     REPAIR_MATERIALS = 1,
     REPAIR_SHARE = 0.25,
-    REPAIR_RANGE = 1,
 
-    -- Repair materials: a team pool, and each King carries his own (starting with none), filled at the plank pile
+    -- Repair materials: one pool for the team, the plank pile, that every King repairs from
     TEAM_MATERIALS = 30,
-    MATERIALS_CARRIED = 8,
     -- The pile gets MATERIALS_RESTOCK more at the start of every MATERIALS_RESTOCK_EVERY-th wave
     MATERIALS_RESTOCK = 10,
     MATERIALS_RESTOCK_EVERY = 10,
@@ -299,6 +295,11 @@ function SiegeConfig.GetDoorTiles()
     end
 
     return tiles
+end
+
+-- Barriers are only built on the players' half of the board (rows 1-5 solo, more on co-op's bigger boards)
+function SiegeConfig.IsBuildRow(row)
+    return row >= 1 and row <= BoardConfig.SIZE // 2
 end
 
 function SiegeConfig.IsDoor(column, row)

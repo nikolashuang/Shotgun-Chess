@@ -94,6 +94,12 @@ local PieceConfig = {
         NO_RAISE = {King = true, Queen = true, Necromancer = true},
     },
 
+    -- A Guard Pawn's shield takes hits from in front of it until its SHIELD health runs out; the hit that breaks it is
+    -- absorbed whole
+    GuardPawn = {
+        SHIELD = 4,
+    },
+
     -- Regents rally every ally within RANGE tiles (the 3x3 around them) instead of attacking: a SHIELD that lasts until
     -- the next enemy turn and DAMAGE added to their hits
     Regent = {

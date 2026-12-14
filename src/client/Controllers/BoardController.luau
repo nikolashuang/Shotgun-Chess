@@ -83,6 +83,10 @@ local hoverOutline = nil
 local shotDamage = {}
 local commandDamage = {}
 local previewedDamage = {}
+-- The same for hits a Guard Pawn's shield will take, marked on its blue bar
+local shotGuardDamage = {}
+local commandGuardDamage = {}
+local previewedGuardDamage = {}
 
 local BoardController = {}
 
@@ -111,6 +115,14 @@ local function IsPassThrough(column, row)
         local piece = PieceController.GetAt(checkColumn, checkRow)
         return piece and piece.Type
     end) ~= nil
+end
+
+-- Assimilate's movement carries the King through Light Barriers; he still can't stop on one
+local function IsAssimilateBlocked(column, row)
+    local blocker = PieceController.GetAt(column, row)
+    if blocker and SiegeConfig.IsPassable(blocker.Type) then return false end
+
+    return IsOccupied(column, row)
 end
 
 local function CanKingStep(column, row)
@@ -216,7 +228,21 @@ local function PushCalls(label)
     boardCalls = showing
 end
 
-local function ShowBoardCall(text, color)
+-- A lasting call (isLasting) stays up until HideCall takes it down
+local function FadeCall(label)
+    local stroke = label:FindFirstChildOfClass("UIStroke")
+    local fade = TweenInfo.new(0.4)
+
+    TweenService:Create(label, fade, {TextTransparency = 1}):Play()
+    if stroke then
+        TweenService:Create(stroke, fade, {Transparency = 1}):Play()
+    end
+    task.delay(0.4, function()
+        label:Destroy()
+    end)
+end
+
+local function ShowBoardCall(text, color, isLasting)
     local label = Instance.new("TextLabel")
     label.Name = "BossCall"
     label.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -236,19 +262,23 @@ local function ShowBoardCall(text, color)
     label.Parent = board
     PushCalls(label)
 
-    local fade = TweenInfo.new(0.4)
-    task.delay(BOSS_CALL_TIME, function()
-        TweenService:Create(label, fade, {TextTransparency = 1}):Play()
-        TweenService:Create(stroke, fade, {Transparency = 1}):Play()
-        task.wait(0.4)
-        label:Destroy()
-    end)
+    if not isLasting then
+        task.delay(BOSS_CALL_TIME, function()
+            FadeCall(label)
+        end)
+    end
 
     return label
 end
 
 -- Siege announces its waves and respawns in the same spot
 BoardController.ShowCall = ShowBoardCall
+
+function BoardController.HideCall(label)
+    if label and label.Parent then
+        FadeCall(label)
+    end
+end
 
 -- Repeated clicks replace the warning instead of stacking copies
 local function ShowWarning(text)
@@ -500,6 +530,30 @@ local function ApplyDamagePreview()
     end
 
     previewedDamage = damageById
+
+    local guardById = table.clone(shotGuardDamage)
+
+    for guardId, guardDamage in pairs(commandGuardDamage) do
+        guardById[guardId] = (guardById[guardId] or 0) + guardDamage
+    end
+
+    for guardId in pairs(previewedGuardDamage) do
+        local guardPiece = PieceController.Get(guardId)
+
+        if guardPiece and not guardById[guardId] then
+            guardPiece.Rig:SetGuardPreview(0)
+        end
+    end
+
+    for guardId, guardDamage in pairs(guardById) do
+        local guardPiece = PieceController.Get(guardId)
+
+        if guardPiece then
+            guardPiece.Rig:SetGuardPreview(guardDamage)
+        end
+    end
+
+    previewedGuardDamage = guardById
 end
 
 -- Opportunist (Outlaw): enemies with no ally next to them take extra damage
@@ -545,6 +599,7 @@ end
 
 local function OnShotPreviewChanged(hitTiles, shotType)
     shotDamage = {}
+    shotGuardDamage = {}
 
     if hitTiles and turnState and kingColumn then
         local weapon = ShotgunController.GetWeapon()
@@ -553,7 +608,9 @@ local function OnShotPreviewChanged(hitTiles, shotType)
             local piece = IsEnemyTile(tile.Column, tile.Row) and PieceController.GetAt(tile.Column, tile.Row)
 
             -- A Guard Pawn's shield takes hits from in front of it
-            if piece and not PieceRules.IsShieldBlocked(piece.Type, piece.Team, piece.Rig.Row, kingRow) then
+            if piece and PieceRules.IsShieldBlocked(piece.Type, piece.Team, piece.Rig.Row, kingRow, piece.GuardShield) then
+                shotGuardDamage[piece.Id] = GetShotDamage(piece, weapon, shotType)
+            elseif piece then
                 shotDamage[piece.Id] = GetShotDamage(piece, weapon, shotType)
             end
         end
@@ -565,6 +622,7 @@ end
 -- The commanded piece's attack on the enemy under the cursor
 local function UpdateCommandDamage()
     commandDamage = {}
+    commandGuardDamage = {}
 
     local selectedPiece = commandPieceId and PieceController.Get(commandPieceId)
     local column = hoveredTile and hoveredTile:GetAttribute("Column")
@@ -573,7 +631,11 @@ local function UpdateCommandDamage()
     if selectedPiece and column and actionPanel.SelectedAction == "Command" and CanAct(ActionCost.Command, "Command") then
         local target = IsEnemyTile(column, row) and PieceController.GetAt(column, row)
 
-        if target and not PieceRules.IsShieldBlocked(target.Type, target.Team, target.Rig.Row, selectedPiece.Rig.Row) then
+        if target then
+            -- A Guard Pawn's shield takes the hit from in front of it
+            local isGuarded = PieceRules.IsShieldBlocked(target.Type, target.Team, target.Rig.Row, selectedPiece.Rig.Row, target.GuardShield)
+            local previews = isGuarded and commandGuardDamage or commandDamage
+
             for _, attack in pairs(GetCommandAttacks(selectedPiece)) do
                 if attack.Column == column and attack.Row == row then
                     -- Unyielding (Monarch) adds to each empowered piece's next attack
@@ -581,7 +643,7 @@ local function UpdateCommandDamage()
                     local bonus = empowered and table.find(empowered, selectedPiece.Id) and ClassConfig.Classes.Monarch.Unyielding.Damage or 0
                     -- Expedition summon upgrades
                     bonus += turnState.SummonDamageBonus or 0
-                    commandDamage[target.Id] = (PieceConfig.Damage[selectedPiece.Type] or 0) + bonus
+                    previews[target.Id] = (PieceConfig.Damage[selectedPiece.Type] or 0) + bonus
                 end
             end
         end
@@ -729,8 +791,10 @@ local function DrawPreview()
         local moveType = turnState.Ability and turnState.Ability.Assimilate
 
         if moveType then
-            for _, move in pairs(PieceRules.GetMoves(moveType, "White", kingColumn, kingRow, IsOccupied)) do
-                if TerrainController.CanKingEnter(kingColumn, kingRow, move.Column, move.Row) and not IsBlastBlocked(move.Column, move.Row) then
+            for _, move in pairs(PieceRules.GetMoves(moveType, "White", kingColumn, kingRow, IsAssimilateBlocked)) do
+                local isOpen = not IsOccupied(move.Column, move.Row)
+
+                if isOpen and TerrainController.CanKingEnter(kingColumn, kingRow, move.Column, move.Row) and not IsBlastBlocked(move.Column, move.Row) then
                     HighlightKingStep(move.Column, move.Row)
                 end
             end
@@ -891,7 +955,7 @@ local function OnTileClicked(column, row)
         local moveType = turnState.Ability and turnState.Ability.Assimilate
 
         if moveType then
-            if not PieceRules.IsValidMove(moveType, "White", kingColumn, kingRow, column, row, IsOccupied) then return end
+            if not PieceRules.IsValidMove(moveType, "White", kingColumn, kingRow, column, row, IsAssimilateBlocked) then return end
             if not TerrainController.CanKingEnter(kingColumn, kingRow, column, row) then return end
         elseif not CanKingStep(column, row) then
             return
@@ -1480,6 +1544,9 @@ function BoardController.Init(actionPanelController)
             OnPieceStunned(...)
         elseif action == "PieceShielded" then
             PieceController.SetShield(...)
+        elseif action == "GuardShielded" then
+            PieceController.SetGuardShield(...)
+            BoardController.RefreshPreview()
         elseif action == "KingShielded" then
             if kingRig then
                 kingRig:SetShield(...)

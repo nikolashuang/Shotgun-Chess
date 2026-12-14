@@ -47,8 +47,9 @@ function GunslingerClass:Special(payload)
             end
         end
 
-        -- Each shot rolls its own hit chance, and again for a target inside smoke; a Guard Pawn's shield stops it
+        -- Each shot rolls its own hit chance, and again for a target inside smoke; a Guard Pawn's shield catches it
         if target and match:IsShieldBlocked(target, side.King.Row) then
+            match:DamagePiece(target, fan.Damage, side, true, side.King.Row)
             table.insert(shots, {Column = target.Column, Row = target.Row})
         elseif target and match:TryDodge(target) then
             -- A Skirmisher sidestepped: the bullet flies on past it

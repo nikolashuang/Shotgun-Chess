@@ -30,6 +30,11 @@ function PieceClass.new(id, pieceType, team, column, row)
     self.StunTurns = 0
     self.isStunShown = false
 
+    -- A Guard Pawn's shield health
+    if pieceType == "GuardPawn" then
+        self.GuardShield = PieceConfig.GuardPawn.SHIELD
+    end
+
     return self
 end
 
