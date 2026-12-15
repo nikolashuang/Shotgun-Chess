@@ -194,10 +194,10 @@ local AIConfig = {
         -- landing where it would die
         AMBUSH_MIN_DAMAGE = 6,
 
-        -- Gunslinger: Fan the Hammer once its expected hits are worth this (share of each target's health),
+        -- Gunslinger: Quickdraw (and High Noon's first bullet) once a line's hits are worth this (share of each target's health),
         -- plus this for every line that reaches the player's king
-        FAN_MIN = 0.5,
-        FAN_KING_VALUE = 0.5,
+        SIDEARM_MIN = 0.5,
+        SIDEARM_KING_VALUE = 0.5,
     },
 }
 

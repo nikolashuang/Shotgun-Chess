@@ -18,6 +18,7 @@ local AbilityController = require(script.Parent.AbilityController)
 local BoardEffectsController = require(script.Parent.BoardEffectsController)
 local HonoredEffectsController = require(script.Parent.HonoredEffectsController)
 local DisgracedEffectsController = require(script.Parent.DisgracedEffectsController)
+local MonarchEffectsController = require(script.Parent.MonarchEffectsController)
 local BoardSkinController = require(script.Parent.BoardSkinController)
 local LegendaryBoardController = require(script.Parent.LegendaryBoardController)
 local ShotgunController = require(script.Parent.ShotgunController)
@@ -32,13 +33,12 @@ local SoundController = require(script.Parent.SoundController)
 local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BoardRemote")
 
 local ActionCost = CombatConfig.ActionCost
-local FanConfig = ClassConfig.Classes.Gunslinger.FanTheHammer
 local HuntingStrikeConfig = ClassConfig.Classes.Hunter.HuntingStrike
+local QuickdrawConfig = ClassConfig.Classes.Gunslinger.Quickdraw
+local HighNoonConfig = ClassConfig.Classes.Gunslinger.HighNoon
+local SIDEARMS = {Revolver = QuickdrawConfig, Rifle = HighNoonConfig}
 local OutlawConfig = ClassConfig.Classes.Outlaw
 
--- Seconds between Fan the Hammer shots, and how long the revolver stays out after the last
-local FAN_SHOT_INTERVAL = 0.12
-local REVOLVER_HOLD_TIME = 0.4
 -- Seconds between the blasts of a multi-blast shotgun
 local BLAST_INTERVAL = 0.18
 
@@ -63,9 +63,8 @@ local HOVER_COLOR = Color3.fromHex("F1D4AC")
 local HOVER_INNER_COLOR = Color3.fromHex("332A35")
 local HOVER_THICKNESS = 3
 
--- Arrow tints: gold over allies being commanded, red over enemies being targeted
+-- Arrow tint over allies being commanded
 local ALLY_ARROW_COLOR = Color3.new(1, 1, 1)
-local ENEMY_ARROW_COLOR = Color3.fromRGB(245, 80, 100)
 
 local board = nil
 local actionPanel = nil
@@ -107,14 +106,18 @@ local function IsBlastBlocked(column, row)
     return BoardEffectsController.IsBlastTile(column, row) and not BoardEffectsController.IsBlastTile(kingColumn, kingRow)
 end
 
--- Siege: two tiles in a line with a Light Barrier in the middle, which the King walks through
-local function IsPassThrough(column, row)
-    if not BoardRules.IsOnBoard(column, row) then return false end
+-- Siege: the Light Barriers the King walks through to reach this tile, or nil
+local function GetPassedGates(column, row)
+    if not BoardRules.IsOnBoard(column, row) then return nil end
 
     return SiegeConfig.GetPassThrough(kingColumn, kingRow, column, row, function(checkColumn, checkRow)
         local piece = PieceController.GetAt(checkColumn, checkRow)
         return piece and piece.Type
-    end) ~= nil
+    end)
+end
+
+local function IsPassThrough(column, row)
+    return GetPassedGates(column, row) ~= nil
 end
 
 -- Assimilate's movement carries the King through Light Barriers; he still can't stop on one
@@ -290,6 +293,39 @@ local function ShowWarning(text)
 end
 
 -- CanAct for an actual attempt: tells the player when energy is what's stopping them
+-- Gunslinger: the revolver while Quickdraw is selected, the Winchester while High Noon is, else nil (the shotgun)
+local function GetDrawnSidearm()
+    if not turnState or turnState.Class ~= "Gunslinger" then return nil end
+
+    local selectedAction = actionPanel.SelectedAction
+    return selectedAction == "Special" and QuickdrawConfig or selectedAction == "Ultimate" and HighNoonConfig or nil
+end
+
+-- The King's outfit: the equipped class's, but with High Noon's Winchester in his hands it's no longer on his back
+local function GetKingOutfit()
+    if turnState.Class == "Gunslinger" and GetDrawnSidearm() == HighNoonConfig then
+        return "GunslingerDrawn"
+    end
+
+    return turnState.Class
+end
+
+-- The sidearm the server was last told is out, so other players see it in his hands
+local sentSidearm = nil
+
+local function SendDrawnSidearm(drawn)
+    local weaponName = drawn == QuickdrawConfig and "Revolver" or drawn == HighNoonConfig and "Rifle" or nil
+    if weaponName == sentSidearm then return end
+
+    sentSidearm = weaponName
+    BoardRemote:FireServer("DrawSidearm", weaponName)
+end
+
+-- A spent shell, or a hot gun to cool (Flame Doll)
+local function NeedsReload()
+    return turnState.Ammo < turnState.MaxAmmo or (turnState.Heat or 0) > 0
+end
+
 local function TryAct(cost, action)
     if CanAct(cost, action) then return true end
 
@@ -425,7 +461,7 @@ local function UpdateHoverOutline()
     local isChoice = hoveredTile ~= nil and table.find(previewTiles, hoveredTile) ~= nil
 
     local isAiming = actionPanel.SelectedAction == "Fire"
-        or (actionPanel.SelectedAction == "Special" and turnState ~= nil and turnState.Class == "Gunslinger")
+        or GetDrawnSidearm() ~= nil
         or AbilityController.IsThrowingBolas()
         or AbilityController.GetHonoredAim() ~= nil
         or AbilityController.GetDisgracedAim() ~= nil
@@ -578,8 +614,9 @@ local function GetShotDamage(piece, weapon, shotType)
     damage += (turnState.DamageBonus or 0) * (shotType == "Knife" and 1 or weapon.Blasts)
 
 
+    -- Damage upgrades raise Opportunist's bonus too
     if turnState.Class == "Outlaw" and IsIsolated(piece) then
-        damage += OutlawConfig.Opportunist.Damage
+        damage += OutlawConfig.Opportunist.Damage + (turnState.DamageBonus or 0)
     end
 
     if weapon.Pierces and shotType ~= "Knife" then
@@ -676,7 +713,7 @@ local function UpdateEnergyPreview()
             end
         end
     elseif action == "Reload" then
-        cost = turnState and (turnState.Ammo < turnState.MaxAmmo or (turnState.Heat or 0) > 0) and ActionCost.Reload or 0
+        cost = turnState and NeedsReload() and ActionCost.Reload or 0
     elseif action == "Special" then
         cost = AbilityController.GetSpecialCost()
     elseif action == "Move" then
@@ -698,7 +735,7 @@ local function UpdateEnergyPreview()
     CombatHudController.SetEnergyPreview(cost)
 end
 
--- Arrows point at the commanded piece, the ally or enemy under the cursor, and enemies already picked
+-- Arrows point at the commanded piece and the commandable ally under the cursor
 local function UpdateArrows()
     local arrows = {}
     local selectedAction = actionPanel.SelectedAction
@@ -707,17 +744,11 @@ local function UpdateArrows()
         arrows[commandPieceId] = ALLY_ARROW_COLOR
     end
 
-    for _, id in pairs(AbilityController.GetPickedEnemies(selectedAction)) do
-        arrows[id] = ENEMY_ARROW_COLOR
-    end
-
     local hoveredPiece = hoveredTile and PieceController.GetAt(hoveredTile:GetAttribute("Column"), hoveredTile:GetAttribute("Row"))
 
     if hoveredPiece then
         if IsCommandable(hoveredPiece) and selectedAction == "Command" and CanAct(ActionCost.Command, "Command") then
             arrows[hoveredPiece.Id] = ALLY_ARROW_COLOR
-        elseif hoveredPiece.Team == "Black" and AbilityController.TargetsEnemies(selectedAction) then
-            arrows[hoveredPiece.Id] = ENEMY_ARROW_COLOR
         end
     end
 
@@ -743,7 +774,11 @@ local function DrawPreview()
 
     UpdateArrows()
 
-    local isFanning = selectedAction == "Special" and turnState ~= nil and turnState.Class == "Gunslinger" and CanAct(ClassConfig.GetSpecialCost(turnState.Class), "Special")
+    -- Gunslinger: selecting Quickdraw or High Noon pulls out the revolver or Winchester, aimed down its own line;
+    -- deselecting puts it away for the shotgun
+    local drawn = GetDrawnSidearm()
+    local isDrawnReady = drawn == QuickdrawConfig and CanAct(ClassConfig.GetSpecialCost(turnState.Class), "Special")
+        or drawn == HighNoonConfig and AbilityController.CanUseUltimate()
     local isThrowing = AbilityController.IsThrowingBolas()
     -- Honored One: Repulsion and Max Singularity preview the tiles they hit (Singularity is his Fire, previewed like a shotgun)
     local honoredAim, honoredCharge = AbilityController.GetHonoredAim()
@@ -751,11 +786,16 @@ local function DrawPreview()
     local disgracedAim = AbilityController.GetDisgracedAim()
     local isFiring = selectedAction == "Fire" and CanAct(ActionCost.Fire, "Fire")
 
-    ShotgunController.SetLineAim(isFanning and FanConfig.Range or nil)
+    ShotgunController.SetLineAim(isDrawnReady and drawn.Range or nil)
     ShotgunController.SetTileAim(disgracedAim or honoredAim)
-    ShotgunController.SetRevolverAimed(isFanning)
     ShotgunController.SetAimWeapon(isThrowing and HuntingStrikeConfig.Weapon or nil)
-    ShotgunController.SetActive(isFanning or isThrowing or honoredAim ~= nil or disgracedAim ~= nil or isFiring)
+    ShotgunController.SetActive(isDrawnReady or isThrowing or honoredAim ~= nil or disgracedAim ~= nil or isFiring)
+    ShotgunController.SetSidearm(drawn and drawn.Sprite)
+    CombatHudController.SetDrawnSidearm(drawn)
+    SendDrawnSidearm(drawn)
+    if kingRig and turnState then
+        kingRig:SetOutfit(GetKingOutfit())
+    end
 
     -- The Honored One never holds a shotgun: aiming, his hand holds Singularity's blue orb or Repulsion's red one
     local isHonored = turnState ~= nil and turnState.Class == "HonoredOne"
@@ -801,9 +841,10 @@ local function DrawPreview()
             return
         end
 
-        -- Two tiles out for walking through Siege's Light Barriers
-        for columnOffset = -2, 2 do
-            for rowOffset = -2, 2 do
+        -- Further out for walking through Siege's Light Barriers
+        local reach = SiegeConfig.PASS_GATES + 1
+        for columnOffset = -reach, reach do
+            for rowOffset = -reach, reach do
                 local column = kingColumn + columnOffset
                 local row = kingRow + rowOffset
 
@@ -908,14 +949,26 @@ local function OnTileClicked(column, row)
 
         BoardRemote:FireServer("Fire", targetX, targetY, mode)
         actionPanel.ClearSelection()
-    elseif selectedAction == "Special" and turnState.Class == "Gunslinger" then
-        if not TryAct(ClassConfig.GetSpecialCost(turnState.Class), "Special") then return end
+    elseif GetDrawnSidearm() then
+        -- Gunslinger: one revolver (Quickdraw) or Winchester (High Noon) bullet down the line;
+        -- the gun stays out until its ability is deselected
+        local drawn = GetDrawnSidearm()
+
+        if drawn == QuickdrawConfig then
+            if not TryAct(ClassConfig.GetSpecialCost(turnState.Class), "Special") then return end
+
+            if turnState.Ability.RevolverBullets <= 0 then
+                ShowWarning("No Ammo")
+                return
+            end
+        elseif not AbilityController.CanUseUltimate() then
+            return
+        end
 
         local targetX, targetY = ShotgunController.GetMouseBoardPosition()
-        if not ShotgunRules.GetPreciseShot(kingColumn, kingRow, targetX, targetY, FanConfig.Range) then return end
+        if not ShotgunRules.GetPreciseShot(kingColumn, kingRow, targetX, targetY, drawn.Range) then return end
 
-        BoardRemote:FireServer("Special", {X = targetX, Y = targetY})
-        actionPanel.ClearSelection()
+        BoardRemote:FireServer(selectedAction, {X = targetX, Y = targetY})
     elseif selectedAction == "Special" or selectedAction == "Ultimate" then
         AbilityController.OnTileClicked(selectedAction, column, row)
     elseif selectedAction == "Summon" then
@@ -1051,9 +1104,9 @@ local function BindTile(tile)
 end
 
 local function PlaceKing(column, row)
-    -- Siege: a Light Barrier's gates swing open as the King passes through them
-    if kingColumn and IsPassThrough(column, row) then
-        local gate = PieceController.GetAt(kingColumn + (column - kingColumn) / 2, kingRow + (row - kingRow) / 2)
+    -- Siege: Light Barriers' gates swing open as the King passes through them
+    for _, tile in ipairs(kingColumn and GetPassedGates(column, row) or {}) do
+        local gate = PieceController.GetAt(tile[1], tile[2])
 
         if gate then
             gate.Rig.Sprite:Play("Swing")
@@ -1195,23 +1248,26 @@ local function OnShotFired(pellets, hitTiles, damaged, shotType)
     end
 end
 
--- The Gunslinger swaps to a revolver for Fan the Hammer, then back to the shotgun
-local function OnFanFired(shots)
-    ShotgunController.ShowRevolver(SpeedController.Scale(#shots * FAN_SHOT_INTERVAL + REVOLVER_HOLD_TIME))
+-- Gunslinger: one bullet from the revolver or Winchester flies to the end of its line, through everything it hit
+local function OnSidearmFired(weaponName, endTile, hits)
+    if not kingRig then return end
 
-    for index, shot in ipairs(shots) do
-        task.delay(SpeedController.Scale((index - 1) * FAN_SHOT_INTERVAL), function()
-            if not kingRig then return end
+    kingRig.Sprite:Play("Recoil")
+    SoundController.Play(weaponName == "Rifle" and "RifleShot" or "RevolverShot")
 
-            kingRig.Sprite:Play("Recoil")
-
-            local hitTiles = shot.Id and {{Column = shot.Column, Row = shot.Row}} or {}
-
-            ShotgunController.PlayShot({{X = shot.Column - 0.5, Y = shot.Row - 0.5}}, hitTiles, function()
-                PieceController.ApplyDamage(shot.Id, shot.Health)
-            end)
-        end)
+    local hitTiles = {}
+    for _, hit in ipairs(hits) do
+        table.insert(hitTiles, {Column = hit.Column, Row = hit.Row})
     end
+
+    -- Each piece is hurt as the bullet reaches its tile
+    ShotgunController.PlayShot({{X = endTile.Column - 0.5, Y = endTile.Row - 0.5}}, hitTiles, function(column, row)
+        for _, hit in ipairs(hits) do
+            if hit.Column == column and hit.Row == row then
+                PieceController.ApplyDamage(hit.Id, hit.Health)
+            end
+        end
+    end)
 end
 
 local function DamageKing(health)
@@ -1301,6 +1357,12 @@ local function OnPieceAdded(id, pieceType, team, column, row, _health, _maxHealt
     if pieceType ~= "King" then return end
     if team ~= "Black" and not shotgunName then return end
 
+    -- Boss Events Kings carry their own weapon (the Monarch's scepter) in place of a shotgun
+    if shotgunName == "None" then
+        MonarchEffectsController.AttachScepter(PieceController.Get(id).Rig.Rig)
+        return
+    end
+
     -- The dev classes fight empty-handed
     if className == "DisgracedOne" or className == "HonoredOne" then return end
 
@@ -1345,6 +1407,27 @@ local function OnEnemyShotFired(shooterId, pellets, hitTiles, damaged, shotType)
     end, shooter.Rig.Column, shooter.Rig.Row, shooter.Rig.Rig, shotType == "Knife")
 end
 
+-- Another Gunslinger pulling out his revolver or Winchester, or putting it away
+local function OnKingSidearm(id, weaponName)
+    local king = PieceController.Get(id)
+    if not king then return end
+
+    local sidearm = SIDEARMS[weaponName]
+    ShotgunController.SetEnemySidearm(king.Rig.Rig, sidearm and sidearm.Sprite)
+    -- With the Winchester in his hands it's no longer on his back
+    king.Rig:SetOutfit(sidearm == HighNoonConfig and "GunslingerDrawn" or "Gunslinger")
+end
+
+-- Another Gunslinger's bullet flying to the end of its line; the hits came through PieceDamaged and KingAttacked
+local function OnEnemySidearmFired(id, weaponName, endTile)
+    local shooter = PieceController.Get(id)
+    if not shooter or not SIDEARMS[weaponName] then return end
+
+    OnKingSidearm(id, weaponName)
+    SoundController.Play(weaponName == "Rifle" and "RifleShot" or "RevolverShot")
+    ShotgunController.PlayShot({{X = endTile.Column - 0.5, Y = endTile.Row - 0.5}}, {}, nil, shooter.Rig.Column, shooter.Rig.Row, shooter.Rig.Rig, true)
+end
+
 -- Another player's King reloading, so everyone sees the gun being loaded
 local function OnKingReloaded(id, shells)
     local king = PieceController.Get(id)
@@ -1359,12 +1442,35 @@ function BoardController.Init(actionPanelController)
     init = true
 
     actionPanel = actionPanelController
+    -- The action picked before this one (Reload with Quickdraw out loads the revolver)
+    local lastAction = nil
+
     actionPanel.OnSelectionChanged = function()
+        local previousAction = lastAction
+        lastAction = actionPanel.SelectedAction
+
         SandboxController.OnActionSelected()
 
         -- Reload happens on select instead of waiting for a tile click
+        -- Gunslinger: with Quickdraw out it loads the revolver, and the revolver stays out to show the bullets going in
+        if actionPanel.SelectedAction == "Reload" and previousAction == "Special" and turnState and turnState.Class == "Gunslinger" then
+            if turnState.Ability.RevolverBullets < QuickdrawConfig.Bullets and TryAct(ActionCost.Reload, "Reload") then
+                BoardRemote:FireServer("Reload", "Revolver")
+            end
+
+            actionPanel.SelectAction("Special")
+            return
+        end
+
+        -- The Winchester can't be reloaded
+        if actionPanel.SelectedAction == "Reload" and previousAction == "Ultimate" and turnState and turnState.Class == "Gunslinger" then
+            ShowWarning("Can't reload the Winchester")
+            actionPanel.SelectAction("Ultimate")
+            return
+        end
+
         if actionPanel.SelectedAction == "Reload" then
-            if (turnState.Ammo < turnState.MaxAmmo or (turnState.Heat or 0) > 0) and TryAct(ActionCost.Reload, "Reload") then
+            if NeedsReload() and TryAct(ActionCost.Reload, "Reload") then
                 BoardRemote:FireServer("Reload")
             end
 
@@ -1417,6 +1523,7 @@ function BoardController.Init(actionPanelController)
     end, function()
         return turnState ~= nil and turnState.Phase == "Over"
     end)
+    MonarchEffectsController.Init(board)
     BoardGridController.Init(board, BindTile)
     BoardSkinController.Init(board)
     SandboxController.Init(actionPanel)
@@ -1479,10 +1586,12 @@ function BoardController.Init(actionPanelController)
     BoardRemote.OnClientEvent:Connect(function(action, ...)
         if action == "MatchStarted" then
             teammatePieces = {}
+            sentSidearm = nil
             PieceController.Clear()
             BoardEffectsController.Clear()
             HonoredEffectsController.Clear()
             DisgracedEffectsController.Clear()
+            MonarchEffectsController.Clear()
             TerrainController.Clear()
             SummonPanelController.SetAllowed(nil)
 
@@ -1538,8 +1647,8 @@ function BoardController.Init(actionPanelController)
             SoundController.Play("PieceMove")
         elseif action == "ShotFired" then
             OnShotFired(...)
-        elseif action == "FanFired" then
-            OnFanFired(...)
+        elseif action == "SidearmFired" then
+            OnSidearmFired(...)
         elseif action == "PieceStunned" then
             OnPieceStunned(...)
         elseif action == "PieceShielded" then
@@ -1590,6 +1699,8 @@ function BoardController.Init(actionPanelController)
             HonoredEffectsController.Play(...)
         elseif action == "DisgracedFx" then
             DisgracedEffectsController.Play(...)
+        elseif action == "MonarchFx" then
+            MonarchEffectsController.Play(...)
         elseif action == "EnergyDropped" then
             BoardEffectsController.ShowEnergy(...)
         elseif action == "KingHealed" then
@@ -1622,6 +1733,10 @@ function BoardController.Init(actionPanelController)
             OnEnemyShotFired(...)
         elseif action == "KingReloaded" then
             OnKingReloaded(...)
+        elseif action == "KingSidearm" then
+            OnKingSidearm(...)
+        elseif action == "EnemySidearmFired" then
+            OnEnemySidearmFired(...)
         elseif action == "TurnState" then
             local wasAssimilating = turnState ~= nil and IsAssimilating()
             turnState = ...
@@ -1642,7 +1757,7 @@ function BoardController.Init(actionPanelController)
             if kingRig then
                 kingRig:SetHealth(turnState.KingHealth, turnState.KingMaxHealth)
                 -- The King wears the equipped class's outfit
-                kingRig:SetOutfit(turnState.Class)
+                kingRig:SetOutfit(GetKingOutfit())
             end
             SyncKing(turnState)
             actionPanel.SetClassActionsVisible(turnState.Class ~= nil)
@@ -1686,6 +1801,7 @@ function BoardController.LeaveMatch()
     BoardEffectsController.Clear()
     HonoredEffectsController.Clear()
     DisgracedEffectsController.Clear()
+    MonarchEffectsController.Clear()
     TerrainController.Clear()
     SummonPanelController.SetAllowed(nil)
     BoardController.RefreshPreview()

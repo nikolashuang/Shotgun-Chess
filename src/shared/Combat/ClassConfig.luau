@@ -75,26 +75,32 @@ local ClassConfig = {
 
         Gunslinger = {
             DisplayName = "Gunslinger",
-            SpecialCost = 3,
+            SpecialCost = 1,
             Passive = "Deadly Rounds: Shotgun blasts pass through everything. -2 damage for every enemy passed through.",
-            Special = "Fan the Hammer: Fire 6 revolver shots down a 4 tile line. 60% to hit, 1.5 damage each.",
-            Ultimate = "High Noon's Bounty: Mark 2 enemies. Gain 2 energy when each one dies.",
+            Special = "Quickdraw: Pull out your revolver and fire through everything in a 4 tile straight line for 3 damage. 6 bullets; Reload while it's out loads the revolver.",
+            Ultimate = "High Noon: Pull out a Winchester loaded with 2 bullets and fire through everything in a 5 tile straight line for 7 damage, one shot a turn. No charge builds until both bullets are spent.",
 
             -- Blasts aren't stopped by anything; each enemy passed on the way to a target costs this much damage
             DeadlyRounds = {
                 DamageLossPerEnemy = 2,
             },
 
-            FanTheHammer = {
-                Shots = 6,
+            -- Sidearms fire down one of the 8 directions and pierce like Deadly Rounds; each is out while its ability is selected
+            -- Sprite is the gun sprite held on the board (SpriteConfig.Guns); the revolver's shot costs SpecialCost, the Winchester's is free
+            Quickdraw = {
+                DisplayName = "Revolver",
+                Sprite = "Revolver",
                 Range = 4,
-                HitChance = 0.6,
-                Damage = 1.5,
+                Damage = 3,
+                Bullets = 6,
             },
 
-            Bounty = {
-                Marks = 2,
-                Energy = 2,
+            HighNoon = {
+                DisplayName = "Winchester",
+                Sprite = "Winchester",
+                Range = 5,
+                Damage = 7,
+                Bullets = 2,
             },
         },
 

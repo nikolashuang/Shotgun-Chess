@@ -19,7 +19,6 @@ local Classes = ClassConfig.Classes
 local CHOICE_COLOR = Color3.fromHex("F1D4AC")
 local PICKED_COLOR = Color3.fromHex("E6C47C")
 local AREA_COLOR = Color3.fromHex("E9E3D6")
-local ENEMY_COLOR = Color3.fromHex("C8644F")
 local OUTLINE_COLOR = Color3.fromHex("332A35")
 
 local board = nil
@@ -64,6 +63,9 @@ end
 local function CanUltimate()
     local state = board.GetTurnState()
     if not board.CanAct(ActionCost.Ultimate, "Ultimate") then return false end
+
+    -- High Noon (Gunslinger): bullets left in the Winchester fire with no charge
+    if state.Class == "Gunslinger" and state.Ability and state.Ability.RifleBullets > 0 then return true end
 
     return state.UltimateCharge >= state.MaxUltimateCharge
 end
@@ -147,12 +149,7 @@ local function DrawSpecial(className)
 end
 
 local function DrawUltimate(className)
-    if className == "Gunslinger" then
-        for _, enemy in pairs(GetEnemies()) do
-            local isPicked = picks[enemy.Id]
-            board.HighlightTile(enemy.Rig.Column, enemy.Rig.Row, isPicked and PICKED_COLOR or ENEMY_COLOR, isPicked and 0.2 or 0.45, true)
-        end
-    elseif className == "Outlaw" then
+    if className == "Outlaw" then
         ForEachTile(function(column, row)
             if IsAmbushTile(column, row) then
                 board.HighlightTile(column, row, CHOICE_COLOR, 0.55, true, OUTLINE_COLOR)
@@ -293,28 +290,6 @@ function AbilityController.GetDisgracedAim()
     return GetSpecialMode() == "FlameArrow" and AimFlameArrow or AimGlobalSlash
 end
 
--- Abilities that are aimed by clicking enemies directly (High Noon's Bounty)
-function AbilityController.TargetsEnemies(action)
-    if not board then return false end
-
-    local state = board.GetTurnState()
-    if not state or state.Class ~= "Gunslinger" then return false end
-
-    return action == "Ultimate" and CanUltimate()
-end
-
--- Ids of the enemies picked so far by an enemy-targeting ability
-function AbilityController.GetPickedEnemies(action)
-    local ids = {}
-    if not AbilityController.TargetsEnemies(action) then return ids end
-
-    for id in pairs(picks) do
-        table.insert(ids, id)
-    end
-
-    return ids
-end
-
 -- Area previews (smoke) follow the cursor
 function AbilityController.WantsHoverRefresh(action)
     local state = board.GetTurnState()
@@ -418,24 +393,6 @@ end
 local function ClickUltimate(className, column, row)
     if className == "Hunter" then
         ClickHuntingStrike()
-    elseif className == "Gunslinger" then
-        local enemy = PieceController.GetAt(column, row)
-        if not enemy or enemy.Team ~= "Black" then return end
-
-        picks[enemy.Id] = not picks[enemy.Id] or nil
-
-        local targets = {}
-
-        for id in pairs(picks) do
-            table.insert(targets, id)
-        end
-
-        if #targets >= GetPickGoal(Classes.Gunslinger.Bounty.Marks, #GetEnemies()) then
-            Send("Ultimate", {Targets = targets})
-            return
-        end
-
-        board.RefreshPreview()
     elseif className == "Outlaw" then
         if not IsAmbushTile(column, row) then return end
 

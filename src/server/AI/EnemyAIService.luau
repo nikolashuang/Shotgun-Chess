@@ -699,7 +699,10 @@ local function GetOptions(context, piece)
     local options = {{Type = "Stay", Column = piece.Column, Row = piece.Row}}
 
     if piece.Type == "King" then
-        AddShots(context, piece, options)
+        -- The Monarch boss carries a scepter, not a shotgun
+        if not piece.hasNoGun then
+            AddShots(context, piece, options)
+        end
     elseif not piece.isRallying then
         -- A Regent that rallied this turn has spent its action and can only move
         -- Attacks resolve before anyone moves, so their lines are checked against the board at the start of the turn

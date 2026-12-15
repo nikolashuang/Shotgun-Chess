@@ -1,0 +1,679 @@
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local BoardRules = require(ReplicatedStorage.Shared.Board.BoardRules)
+local PieceRules = require(ReplicatedStorage.Shared.Board.PieceRules)
+local BossConfig = require(ReplicatedStorage.Shared.Boss.BossConfig)
+local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
+
+local Config = BossConfig.Monarch
+local Points = ExpeditionConfig.Enemies.Points
+local FORWARD = PieceRules.GetForward("Black")
+
+-- Boss Events: Monarch commands his army instead of shooting. He summons formations (Royal Decree), and at 35%
+-- health brings in Maiden's Plan behind a shield. Every attack he orders is marked a turn or more ahead (Royal
+-- Scepter, Infantry's Judgement, King's Horn) so the player can step out of it. Runs as the match's Rules
+local MonarchBoss = {}
+MonarchBoss.__index = MonarchBoss
+
+function MonarchBoss.GetEnemies()
+    return {
+        {
+            Type = "King",
+            Column = Config.TILE[1],
+            Row = Config.TILE[2],
+            Class = Config.Class,
+            MaxHealth = Config.HEALTH,
+            DamageBonus = 0,
+            -- A scepter, not a shotgun: drawn empty-handed, and the enemy AI never plans a shot for him
+            NoGun = true,
+        },
+    }
+end
+
+function MonarchBoss.new()
+    local self = setmetatable({}, MonarchBoss)
+
+    self.Match = nil
+    self.King = nil
+
+    self.isPhaseTwo = false
+    -- Enemy turn Maiden's Plan's shield runs out on
+    self.ShieldEndTurn = nil
+
+    -- Tiles struck next enemy turn: {Column, Row}, and {Column, Row, PieceId, FromColumn, FromRow} for Judgement
+    self.ScepterMarks = {}
+    self.JudgementMarks = {}
+    -- Monarch's tile when he wound up the swing, where it's drawn from even if he has moved since
+    self.ScepterFrom = nil
+    -- The arrow barrage on its way: {Column, Row, TurnsLeft} around its center
+    self.Horn = nil
+
+    -- Ids of pieces holding Morale's shield and damage until the next enemy turn
+    self.MoraleIds = {}
+    self.UnyieldingIds = {}
+    self.UnyieldingEndTurn = nil
+    self.UnyieldingReadyTurn = 1
+
+    return self
+end
+
+function MonarchBoss:Setup(match)
+    self.Match = match
+
+    -- Monarch plays by these rules, not the Expedition boss Monarch's abilities
+    match.Boss = nil
+
+    for _, piece in pairs(match.Pieces) do
+        if piece.Team == "Black" and piece.Type == "King" then
+            self.King = piece
+        end
+    end
+end
+
+function MonarchBoss:IsKingAlive()
+    return self.King ~= nil and self.Match.Pieces[self.King.Id] ~= nil
+end
+
+function MonarchBoss:Announce(name)
+    self.Match:SendAll("BossAbility", self.King.Id, name)
+end
+
+function MonarchBoss:GetAllies()
+    local allies = {}
+
+    for _, piece in pairs(self.Match.Pieces) do
+        if piece.Team == "Black" and piece.Type ~= "King" then
+            table.insert(allies, piece)
+        end
+    end
+
+    table.sort(allies, function(a, b)
+        return a.Id < b.Id
+    end)
+
+    return allies
+end
+
+function MonarchBoss:GetArmyPoints()
+    local total = 0
+
+    for _, piece in ipairs(self:GetAllies()) do
+        total += Points[piece.Type] or 0
+    end
+
+    return total
+end
+
+local function GetFormationPoints(name)
+    local total = 0
+
+    for _, entry in ipairs(Config.Formations[name].Pieces) do
+        total += Points[entry[1]] or 0
+    end
+
+    return total
+end
+
+local function IsDue(turn, first, every)
+    return turn >= first and (turn - first) % every == 0
+end
+
+--FORMATIONS--
+
+-- Pieces land on their spot in front of Monarch, or the nearest free tile when it's taken or off the board
+-- Pieces summoned during the enemy turn wait until the next one to act
+function MonarchBoss:SpawnFormation(name)
+    local match = self.Match
+    local king = self.King
+    local isEnemyTurn = match.Phase == "EnemyTurn"
+
+    for _, entry in ipairs(Config.Formations[name].Pieces) do
+        local column = king.Column + entry[2]
+        local row = king.Row + entry[3] * FORWARD
+
+        if not BoardRules.IsOnBoard(column, row) or match:IsOccupied(column, row) then
+            column, row = match:GetNearestFreeTile(column, row)
+        end
+
+        if column then
+            local piece = match:AddPiece(entry[1], "Black", column, row)
+
+            if isEnemyTurn then
+                piece.isResting = true
+            end
+        end
+    end
+
+    self:Announce(Config.Formations[name].DisplayName)
+end
+
+-- Royal Decree: a random formation that still fits under the army limit
+function MonarchBoss:CastDecree()
+    local match = self.Match
+    local decree = Config.Decree
+
+    if self.isPhaseTwo or not IsDue(match.Turn, decree.FIRST_TURN, decree.EVERY) then return end
+
+    local room = Config.ARMY_LIMIT - self:GetArmyPoints()
+    local options = {}
+
+    for _, name in ipairs(decree.FORMATIONS) do
+        if GetFormationPoints(name) <= room then
+            table.insert(options, name)
+        end
+    end
+
+    if #options == 0 then return end
+
+    self:SpawnFormation(options[match.Random:NextInteger(1, #options)])
+end
+
+-- Maiden's Plan: once, the moment Monarch drops to 35%. It ignores the army limit and ends Royal Decree
+function MonarchBoss:StartPhaseTwo()
+    local king = self.King
+    local plan = Config.MaidensPlan
+
+    self.isPhaseTwo = true
+    self:SpawnFormation("MaidensPlan")
+
+    king.Shield = (king.Shield or 0) + plan.SHIELD
+    -- Through this player turn and the next, then gone at the start of that enemy turn
+    self.ShieldEndTurn = self.Match.Turn + plan.SHIELD_TURNS - 1
+    self.Match:SendShield(king)
+end
+
+function MonarchBoss:OnPieceDamaged(_, piece)
+    if self.isPhaseTwo or piece ~= self.King then return end
+    if piece.Health > piece.MaxHealth * Config.PHASE_TWO_HEALTH then return end
+
+    self:StartPhaseTwo()
+end
+
+--BUFFS--
+
+function MonarchBoss:ExpireBuffs()
+    local match = self.Match
+
+    for _, id in ipairs(self.MoraleIds) do
+        local piece = match.Pieces[id]
+
+        if piece then
+            piece.Shield = (piece.Shield or 0) - math.min(piece.Shield or 0, piece.MoraleShield or 0)
+            piece.MoraleShield = nil
+            piece.MoraleDamage = nil
+            match:SendShield(piece)
+        end
+    end
+
+    self.MoraleIds = {}
+
+    if self.UnyieldingEndTurn and match.Turn >= self.UnyieldingEndTurn then
+        for _, id in ipairs(self.UnyieldingIds) do
+            local piece = match.Pieces[id]
+
+            if piece then
+                piece.UnyieldingDamage = nil
+            end
+        end
+
+        self.UnyieldingIds = {}
+        self.UnyieldingEndTurn = nil
+    end
+
+    if self.ShieldEndTurn and match.Turn >= self.ShieldEndTurn then
+        self.ShieldEndTurn = nil
+        self.King.Shield = 0
+        match:SendShield(self.King)
+    end
+end
+
+-- Morale: allies near Monarch get a shield and extra damage until the next enemy turn
+function MonarchBoss:CastMorale()
+    local match = self.Match
+    local morale = Config.Morale
+    local king = self.King
+
+    if not IsDue(match.Turn, morale.FIRST_TURN, morale.EVERY) then return end
+
+    for _, piece in ipairs(self:GetAllies()) do
+        if BoardRules.GetDistance(king.Column, king.Row, piece.Column, piece.Row) <= morale.RANGE then
+            piece.Shield = (piece.Shield or 0) + morale.SHIELD
+            piece.MoraleShield = morale.SHIELD
+            piece.MoraleDamage = morale.DAMAGE
+            match:SendShield(piece)
+            table.insert(self.MoraleIds, piece.Id)
+        end
+    end
+
+    if #self.MoraleIds > 0 then
+        self:Announce("Morale")
+    end
+end
+
+-- Unyielding: once half his pieces are badly hurt, every ally hits harder and heals a little
+function MonarchBoss:CastUnyielding()
+    local match = self.Match
+    local unyielding = Config.Unyielding
+
+    if match.Turn < self.UnyieldingReadyTurn then return end
+
+    local allies = self:GetAllies()
+    local low = 0
+
+    for _, piece in ipairs(allies) do
+        if piece.Health < piece.MaxHealth * unyielding.LOW_HEALTH then
+            low += 1
+        end
+    end
+
+    if #allies == 0 or low < #allies * unyielding.SHARE then return end
+
+    self.UnyieldingIds = {}
+
+    for _, piece in ipairs(allies) do
+        local heal = math.max(math.ceil(piece.MaxHealth * unyielding.HEAL), 1)
+
+        piece.Health = math.min(piece.Health + heal, piece.MaxHealth)
+        piece.UnyieldingDamage = unyielding.DAMAGE
+        table.insert(self.UnyieldingIds, piece.Id)
+        match:SendAll("PieceHealed", piece.Id, piece.Health, piece.MaxHealth)
+    end
+
+    self.UnyieldingEndTurn = match.Turn + unyielding.TURNS
+    self.UnyieldingReadyTurn = match.Turn + unyielding.COOLDOWN
+    self:Announce("Unyielding")
+end
+
+--MARKED ATTACKS--
+
+-- Hits whatever white unit stands on the tile, like dynamite; a unit covering several tiles is hit once per volley
+function MonarchBoss:StrikeTile(column, row, damage, struck)
+    local match = self.Match
+    if not BoardRules.IsOnBoard(column, row) then return end
+
+    local piece = match:GetPieceAt(column, row)
+    if piece and struck[piece] then return end
+    if not match:RollHit(column, row) then return end
+
+    if piece then
+        struck[piece] = true
+    end
+
+    local kingSide = match:GetWhiteKingAt(column, row)
+    local health, targetId = match:DamageWhiteTile(column, row, damage)
+
+    -- Co-op Kings are shown by DamageWhiteTile itself; a solo King and summons are shown here
+    if kingSide and not targetId then
+        match:SendAll("KingAttacked", nil, health)
+    elseif health and not kingSide then
+        match:SendAll("PieceDamaged", targetId, health)
+    end
+end
+
+function MonarchBoss:GetHornTiles()
+    local horn = self.Horn
+    local radius = Config.Horn.RADIUS
+    local tiles = {}
+
+    for column = horn.Column - radius, horn.Column + radius do
+        for row = horn.Row - radius, horn.Row + radius do
+            if BoardRules.IsOnBoard(column, row) then
+                table.insert(tiles, {Column = column, Row = row})
+            end
+        end
+    end
+
+    return tiles
+end
+
+function MonarchBoss:ResolveHorn()
+    if not self.Horn then return end
+
+    self.Horn.TurnsLeft -= 1
+    if self.Horn.TurnsLeft > 0 then return end
+
+    local horn = Config.Horn
+    local damage = self.isPhaseTwo and horn.PHASE_TWO_DAMAGE or horn.DAMAGE
+    local struck = {}
+
+    local tiles = self:GetHornTiles()
+    local shown = {}
+
+    for _, tile in ipairs(tiles) do
+        table.insert(shown, {tile.Column, tile.Row})
+    end
+
+    self.Match:SendAll("MonarchFx", {Kind = "Horn", Tiles = shown})
+
+    for _, tile in ipairs(tiles) do
+        self:StrikeTile(tile.Column, tile.Row, damage, struck)
+    end
+
+    self.Horn = nil
+end
+
+-- A stunned Monarch drops the swing he wound up
+function MonarchBoss:ResolveScepter()
+    local marks = self.ScepterMarks
+    self.ScepterMarks = {}
+
+    if #marks == 0 or self.King:IsStunned() then return end
+
+    local scepter = Config.Scepter
+    local damage = self.isPhaseTwo and scepter.PHASE_TWO_DAMAGE or scepter.DAMAGE
+    local struck = {}
+
+    self.Match:SendAll("MonarchFx", {Kind = "Scepter", Column = self.ScepterFrom[1], Row = self.ScepterFrom[2], KingId = self.King.Id})
+
+    for _, mark in ipairs(marks) do
+        self:StrikeTile(mark.Column, mark.Row, damage, struck)
+    end
+
+    self:Announce("Royal Scepter")
+end
+
+-- Each marked piece strikes its tiles if it's alive, not stunned and still where it took aim. Having struck, it can
+-- only move this turn (the AI treats it like a Regent that rallied)
+function MonarchBoss:ResolveJudgement()
+    local match = self.Match
+    local marks = self.JudgementMarks
+    self.JudgementMarks = {}
+
+    local struckPieces = {}
+
+    for _, mark in ipairs(marks) do
+        local piece = match.Pieces[mark.PieceId]
+        local isReady = piece ~= nil and not piece:IsStunned() and piece.Column == mark.FromColumn and piece.Row == mark.FromRow
+
+        if isReady then
+            struckPieces[piece] = true
+
+            if match:GetWhiteKingAt(mark.Column, mark.Row) or match:GetPieceAt(mark.Column, mark.Row) then
+                match:EnemyAttack(piece, mark.Column, mark.Row)
+            end
+        end
+    end
+
+    for piece in pairs(struckPieces) do
+        if match.Pieces[piece.Id] then
+            piece.isRallying = true
+        else
+            struckPieces[piece] = nil
+        end
+    end
+
+    return struckPieces
+end
+
+function MonarchBoss:AimHorn()
+    local match = self.Match
+    local horn = Config.Horn
+
+    if self.Horn or not IsDue(match.Turn, horn.FIRST_TURN, horn.EVERY) then return end
+
+    local sides = match:GetStandingSides()
+    if #sides == 0 then return end
+
+    -- Co-op: a random King each time
+    local target = sides[match.Random:NextInteger(1, #sides)].King
+
+    self.Horn = {Column = target.Column, Row = target.Row, TurnsLeft = horn.TURNS}
+    self:Announce("King's Horn")
+end
+
+local function IsWhiteAt(match, column, row)
+    if match:GetWhiteKingAt(column, row) then return true end
+
+    local piece = match:GetPieceAt(column, row)
+    return piece ~= nil and piece.Team == "White"
+end
+
+-- Royal Scepter: wound up when a white unit stands in the 3 tiles in front of him
+function MonarchBoss:AimScepter()
+    local match = self.Match
+    local king = self.King
+    local row = king.Row + FORWARD
+    local tiles = {}
+    local hasTarget = false
+
+    for column = king.Column - 1, king.Column + 1 do
+        if BoardRules.IsOnBoard(column, row) then
+            table.insert(tiles, {Column = column, Row = row})
+            hasTarget = hasTarget or IsWhiteAt(match, column, row)
+        end
+    end
+
+    if hasTarget then
+        self.ScepterMarks = tiles
+        self.ScepterFrom = {king.Column, king.Row}
+    end
+end
+
+local function GetKey(column, row)
+    return column * 100 + row
+end
+
+-- Every tile any boss attack will land on, by key
+function MonarchBoss:GetMarkedKeys()
+    local keys = {}
+
+    for _, mark in ipairs(self.ScepterMarks) do
+        keys[GetKey(mark.Column, mark.Row)] = true
+    end
+
+    for _, mark in ipairs(self.JudgementMarks) do
+        keys[GetKey(mark.Column, mark.Row)] = true
+    end
+
+    if self.Horn then
+        for _, tile in ipairs(self:GetHornTiles()) do
+            keys[GetKey(tile.Column, tile.Row)] = true
+        end
+    end
+
+    return keys
+end
+
+-- The tile itself and every free tile a King can step to
+local function GetReach(match, king)
+    local reach = {{Column = king.Column, Row = king.Row}}
+
+    for columnOffset = -1, 1 do
+        for rowOffset = -1, 1 do
+            local column, row = king.Column + columnOffset, king.Row + rowOffset
+            local isNeighbour = columnOffset ~= 0 or rowOffset ~= 0
+
+            if isNeighbour and BoardRules.IsOnBoard(column, row) and not match:IsOccupied(column, row) then
+                table.insert(reach, {Column = column, Row = row})
+            end
+        end
+    end
+
+    return reach
+end
+
+-- At least one tile each King can reach is left unmarked: a Judgement mark is lifted if every one is covered
+function MonarchBoss:KeepEscape()
+    local match = self.Match
+
+    for _, side in ipairs(match:GetStandingSides()) do
+        local keys = self:GetMarkedKeys()
+        local reach = GetReach(match, side.King)
+        local isTrapped = true
+
+        for _, tile in ipairs(reach) do
+            if not keys[GetKey(tile.Column, tile.Row)] then
+                isTrapped = false
+                break
+            end
+        end
+
+        if isTrapped then
+            for index = #self.JudgementMarks, 1, -1 do
+                local mark = self.JudgementMarks[index]
+                local isReachable = false
+
+                for _, tile in ipairs(reach) do
+                    if tile.Column == mark.Column and tile.Row == mark.Row then
+                        isReachable = true
+                    end
+                end
+
+                if isReachable then
+                    table.remove(self.JudgementMarks, index)
+                    break
+                end
+            end
+        end
+    end
+end
+
+-- The tiles around the Kings the piece could hit if a white unit stood there
+function MonarchBoss:GetJudgementTiles(piece, zone)
+    local match = self.Match
+    local tiles = {}
+
+    for _, tile in ipairs(zone) do
+        local blocker = match:GetPieceAt(tile.Column, tile.Row)
+        local isAlly = blocker ~= nil and blocker.Team == "Black"
+
+        if not isAlly then
+            local function IsBlocked(column, row)
+                return (column == tile.Column and row == tile.Row) or match:IsOccupied(column, row)
+            end
+
+            local function IsTarget(column, row)
+                return column == tile.Column and row == tile.Row
+            end
+
+            if PieceRules.IsValidAttack(piece.Type, "Black", piece.Column, piece.Row, tile.Column, tile.Row, IsBlocked, IsTarget) then
+                table.insert(tiles, tile)
+            end
+        end
+    end
+
+    return tiles
+end
+
+-- Infantry's Judgement: the pieces covering the most tiles around the Kings hold still and mark them
+function MonarchBoss:AimJudgement(justStruck)
+    local match = self.Match
+    local zone = {}
+    local inZone = {}
+
+    for _, side in ipairs(match:GetStandingSides()) do
+        local king = side.King
+
+        for column = king.Column - 1, king.Column + 1 do
+            for row = king.Row - 1, king.Row + 1 do
+                local key = GetKey(column, row)
+
+                if BoardRules.IsOnBoard(column, row) and not inZone[key] then
+                    inZone[key] = true
+                    table.insert(zone, {Column = column, Row = row})
+                end
+            end
+        end
+    end
+
+    local candidates = {}
+
+    for _, piece in ipairs(self:GetAllies()) do
+        local isFree = not piece:IsStunned() and not piece.isResting and not piece.isStatic and not justStruck[piece]
+
+        if isFree then
+            local tiles = self:GetJudgementTiles(piece, zone)
+
+            if #tiles > 0 then
+                table.insert(candidates, {Piece = piece, Tiles = tiles})
+            end
+        end
+    end
+
+    table.sort(candidates, function(a, b)
+        if #a.Tiles ~= #b.Tiles then return #a.Tiles > #b.Tiles end
+
+        return a.Piece.Id < b.Piece.Id
+    end)
+
+    local marked = {}
+
+    for index = 1, math.min(Config.Judgement.MAX_PIECES, #candidates) do
+        local candidate = candidates[index]
+        local piece = candidate.Piece
+
+        for _, tile in ipairs(candidate.Tiles) do
+            local key = GetKey(tile.Column, tile.Row)
+
+            if not marked[key] then
+                marked[key] = true
+                table.insert(self.JudgementMarks, {
+                    Column = tile.Column,
+                    Row = tile.Row,
+                    PieceId = piece.Id,
+                    FromColumn = piece.Column,
+                    FromRow = piece.Row,
+                })
+            end
+        end
+
+        piece.isResting = true
+    end
+
+    self:KeepEscape()
+
+    if #self.JudgementMarks > 0 then
+        self:Announce("Infantry's Judgement")
+    end
+end
+
+--TURN--
+
+-- Before the enemies plan: buffs wear off, last turn's marked attacks land, then Monarch casts and marks the next
+-- ones. Stunned, he casts nothing that turn
+function MonarchBoss:OnEnemyTurn(match)
+    if not self:IsKingAlive() then return end
+
+    self:ExpireBuffs()
+    self:ResolveHorn()
+    self:ResolveScepter()
+
+    local justStruck = self:ResolveJudgement()
+
+    if not match:HasStandingKing() or self.King:IsStunned() then
+        match:SendTerrain()
+        return
+    end
+
+    self:CastDecree()
+    self:CastUnyielding()
+    self:CastMorale()
+    self:AimHorn()
+    self:AimScepter()
+    self:AimJudgement(justStruck)
+
+    match:SendTerrain()
+end
+
+-- Every marked tile with the enemy turns left before it's hit, for the boss attack indicators
+function MonarchBoss:GetTerrain()
+    local marks = {}
+
+    for _, mark in ipairs(self.ScepterMarks) do
+        table.insert(marks, {mark.Column, mark.Row, 1})
+    end
+
+    for _, mark in ipairs(self.JudgementMarks) do
+        table.insert(marks, {mark.Column, mark.Row, 1})
+    end
+
+    if self.Horn then
+        for _, tile in ipairs(self:GetHornTiles()) do
+            table.insert(marks, {tile.Column, tile.Row, self.Horn.TurnsLeft})
+        end
+    end
+
+    return {BossMarks = marks}
+end
+
+return MonarchBoss

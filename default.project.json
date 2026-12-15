@@ -37,6 +37,9 @@
         },
         "ChatRemote": {
           "$className": "RemoteEvent"
+        },
+        "BossRemote": {
+          "$className": "RemoteEvent"
         }
       }
     },

@@ -16,6 +16,7 @@ local MirrorRules = require(ServerScriptService.Match.MirrorRules)
 local TutorialService = require(ServerScriptService.Tutorial.TutorialService)
 local SiegeService = require(ServerScriptService.Siege.SiegeService)
 local ChatService = require(ServerScriptService.Chat.ChatService)
+local BossEventService = require(ServerScriptService.Boss.BossEventService)
 
 local BoardRemote = ReplicatedStorage.Remotes.BoardRemote
 
@@ -58,6 +59,7 @@ else
     ExpeditionService.Init(StartMatch)
     SiegeService.Init(StartMatch)
     DuelService.Init(StartMatch)
+    BossEventService.Init(StartMatch)
     TutorialService.Init(StartMatch)
     DevService.Init()
     CrateService.Init()
@@ -78,8 +80,8 @@ BoardRemote.OnServerEvent:Connect(function(player, action, first, second, third)
     if action == "StartMatch" then
         if isDuelPlace then return end
 
-        if first == "Siege" then
-            local match = SiegeService.CreateMatch(player)
+        if first == "Siege" or first == "SiegeBuilder" then
+            local match = first == "SiegeBuilder" and SiegeService.CreateBuilderMatch(player, second) or SiegeService.CreateMatch(player)
             StartMatch(player, match)
             match:Start()
             return
@@ -129,7 +131,8 @@ BoardRemote.OnServerEvent:Connect(function(player, action, first, second, third)
 
         match:Fire(side, first, second, third)
     elseif action == "Reload" then
-        match:Reload(side)
+        -- first is "Revolver" when the Gunslinger reloads with Quickdraw out
+        match:Reload(side, first == "Revolver" and "Revolver" or nil)
     elseif action == "SandboxPlace" then
         -- first is {Type, Team}
         if typeof(first) ~= "table" or typeof(first.Type) ~= "string" or typeof(first.Team) ~= "string" then return end
@@ -146,6 +149,11 @@ BoardRemote.OnServerEvent:Connect(function(player, action, first, second, third)
         match:SandboxMoveKing(side, first, second)
     elseif action == "SandboxRefill" then
         match:SandboxRefill(side)
+    elseif action == "DrawSidearm" then
+        -- Gunslinger: the revolver or Winchester he pulled out ("Revolver", "Rifle"), nil when it's put away
+        if first ~= nil and typeof(first) ~= "string" then return end
+
+        match:CallAbility(side, "DrawSidearm", first)
     elseif action == "Special" then
         if typeof(first) ~= "table" then return end
 
@@ -212,6 +220,11 @@ BoardRemote.OnServerEvent:Connect(function(player, action, first, second, third)
         if not match.Rules or not match.Rules.PlaceBarrier then return end
 
         match.Rules:PlaceBarrier(match, side, first, second, third)
+    elseif action == "SiegeTemplate" then
+        -- Siege's opening intermission: vote for a template to set the walls up from
+        if typeof(first) ~= "string" or not match.Rules or not match.Rules.VoteTemplate then return end
+
+        match.Rules:VoteTemplate(match, side, first)
     elseif action == "RemoveBarrier" then
         -- Siege, on a clear board: a barrier on the board back into the Inventory
         if not IsFiniteNumber(first) or not match.Rules or not match.Rules.RemoveBarrier then return end

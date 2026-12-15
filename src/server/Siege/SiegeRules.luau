@@ -28,8 +28,16 @@ SiegeRules.AdvanceRow = SiegeConfig.BASE_ROW
 -- The Guardian Token's shield is bigger here than in Expeditions
 SiegeRules.GuardianShield = SiegeConfig.Minsky.GUARDIAN_SHIELD
 
-function SiegeRules.new()
+-- isBuilder makes Practice's Base Builder: the template's walls (SiegeConfig.Templates) and the rest of the standard
+-- walls' barriers in Build Mode's stock, held in the opening intermission for good (no Ready, no waves, no rewards)
+function SiegeRules.new(isBuilder, template)
     local self = setmetatable({}, SiegeRules)
+
+    self.isBuilder = isBuilder == true
+    -- The layout the walls were set up from (SiegeConfig.Templates); solo runs can swap it in the opening intermission
+    self.Template = template or "Classic"
+    -- Opening intermission layout votes by side; a template goes up once more than READY_SHARE of the Kings back it
+    self.TemplateVotes = {}
 
     self.Random = Random.new()
     -- 0 until the opening intermission's Ready brings wave 1
@@ -51,6 +59,10 @@ function SiegeRules.new()
     self.Materials = SiegeConfig.TEAM_MATERIALS
     -- Doctor Rook's healing items, shared by the team; filled for the team's size in Setup
     self.Stock = {}
+    -- Build Mode's barriers (name -> count), shared by the team: Markel's and any taken down. Hurt ones taken down
+    -- keep their health (name -> list) for when they go up again
+    self.Barriers = {}
+    self.HurtBarriers = {}
     self.NextWaveAt = 0
     self.TurnEndsAt = 0
     -- Co-op: Kings lying where they fell, by side, and their tiles, which nothing can stand on until they're revived
@@ -73,11 +85,9 @@ function SiegeRules:GetKing(side)
         -- Each King starts with a full bag on top of the team's shells
         king = {Bag = SiegeConfig.BAG_SIZE, Silver = 0, EarlyGold = 0, Respawns = SiegeConfig.RESPAWNS, Inventory = {}, isSkipping = false,
             Upgrades = {Damage = 0, Ammo = 0, Bag = 0, Slots = 0}, BagSize = SiegeConfig.BAG_SIZE, isInRoom = false, hasSatOut = false, RoomSpot = nil, LastRoomWalk = 0,
-            -- Bought barriers and slugs he carries (name -> count), the slug Reload loads (nil for the bag's shells), and
-            -- the special slugs in the gun: shell number (1 is at the bottom, the last one fires first) -> slug name
-            Barriers = {}, Slugs = {}, LoadSlug = nil, Chamber = {},
-            -- Health of barriers he took back down that were hurt, by name, so putting one up again keeps its damage
-            HurtBarriers = {},
+            -- Bought slugs he carries (name -> count), the slug Reload loads (nil for the bag's shells), and the special
+            -- slugs in the gun: shell number (1 is at the bottom, the last one fires first) -> slug name
+            Slugs = {}, LoadSlug = nil, Chamber = {},
             -- Turns left on each Vigor Potion and Stim Shot he's on, and the part of a Silver the Horseshoe still owes
             Active = {VigorPotion = {}, StimShot = {}}, SilverOwed = 0,
             -- The walk he's on through the camp, if any
@@ -316,19 +326,16 @@ function SiegeRules:ScaleSummon(piece)
 end
 
 function SiegeRules:Setup(match)
-    for _, layer in ipairs(SiegeConfig.GetLayout()) do
-        for _, column in ipairs(layer.Columns) do
-            if not match:IsOccupied(column, layer.Row) then
-                self:AddBarrier(match, layer.Type, column, layer.Row)
-            end
-        end
-    end
-
     local sides = match:GetTeamSides("White")
 
     for _, side in ipairs(sides) do
         self:GetKing(side)
     end
+
+    -- Build Mode holds enough for any template; the run's own template goes up from it (Classic, or the Base
+    -- Builder's pick)
+    self.Barriers = SiegeConfig.GetTemplateStock()
+    self:PlaceTemplate(match, self.Template)
 
     for name, count in pairs(SiegeConfig.START_STOCK_PER_PLAYER) do
         self.Stock[name] = count * #sides
@@ -559,6 +566,8 @@ end
 
 -- Ready ends the intermission, and on a clear board it brings the next wave in early
 function SiegeRules:CanReady(match)
+    if self.isBuilder then return false end
+
     return self.isIntermission or (match.isFreePlay and not self.isHolding)
 end
 
@@ -708,17 +717,107 @@ end
 function SiegeRules:PlaceBarrier(match, side, name, column, row)
     if not (self.isIntermission or match.isFreePlay) or side.isOut then return end
 
-    local state = self:GetKing(side)
-    if not SiegeConfig.IsBarrier(name) or (state.Barriers[name] or 0) <= 0 then return end
+    if not SiegeConfig.IsBarrier(name) or (self.Barriers[name] or 0) <= 0 then return end
     if not BoardRules.IsOnBoard(column, row) or match:IsOccupied(column, row) or SiegeConfig.IsDoor(column, row) then return end
     if not SiegeConfig.IsBuildRow(row) then return end
 
-    state.Barriers[name] -= 1
-    local hurt = state.HurtBarriers[name]
+    self.Barriers[name] -= 1
+    local hurt = self.HurtBarriers[name]
     local health = hurt and table.remove(hurt) or nil
     local barrier = self:AddBarrier(match, name, column, row, health)
     match:SendAll("PieceSummoned")
     match:SendAll("BarrierDropped", barrier.Id)
+    match:SendTurnState()
+end
+
+-- Puts up a template's walls from Build Mode's stock; what it doesn't use stays in the stock. Kings standing where a
+-- wall goes are moved to the nearest free tile once the rest are up, so they don't land on another wall's tile
+function SiegeRules:PlaceTemplate(match, template)
+    local blocked = {}
+
+    for _, layer in ipairs(SiegeConfig.GetTemplateLayout(template)) do
+        for _, column in ipairs(layer.Columns) do
+            if (self.Barriers[layer.Type] or 0) <= 0 then continue end
+
+            if not match:IsOccupied(column, layer.Row) then
+                self.Barriers[layer.Type] -= 1
+                self:AddBarrier(match, layer.Type, column, layer.Row)
+            else
+                table.insert(blocked, {layer.Type, column, layer.Row})
+            end
+        end
+    end
+
+    for _, tile in ipairs(blocked) do
+        local name, column, row = tile[1], tile[2], tile[3]
+
+        for _, side in ipairs(match:GetTeamSides("White")) do
+            local king = side.King
+
+            if king.Column == column and king.Row == row and not self.Downed[side] then
+                king:SetTile(match:GetNearestFreeTile(column, row))
+                match:SendKingMoved(side, "KingMoved")
+            end
+        end
+
+        if (self.Barriers[name] or 0) > 0 and not match:IsOccupied(column, row) then
+            self.Barriers[name] -= 1
+            self:AddBarrier(match, name, column, row)
+        end
+    end
+end
+
+-- A King's layout vote in the opening intermission. Solo it goes up at once; in co-op once more than READY_SHARE of the
+-- Kings still in the run (like Ready) have voted for the same one
+function SiegeRules:VoteTemplate(match, side, template)
+    if not self.isOpening or side.isOut then return end
+    if typeof(template) ~= "string" or not SiegeConfig.Templates[template] then return end
+
+    self.TemplateVotes[side] = template
+    self:CheckTemplateVotes(match)
+end
+
+function SiegeRules:CheckTemplateVotes(match)
+    if not self.isOpening then return end
+
+    local votes, total = {}, 0
+
+    for _, other in ipairs(match:GetTeamSides("White")) do
+        if not other.isDisconnected then
+            total += 1
+
+            local vote = self.TemplateVotes[other]
+            if vote then
+                votes[vote] = (votes[vote] or 0) + 1
+            end
+        end
+    end
+
+    for template, count in pairs(votes) do
+        if count > total * SiegeConfig.READY_SHARE then
+            self.TemplateVotes = {}
+            self:ApplyTemplate(match, template)
+            return
+        end
+    end
+
+    match:SendTurnState()
+end
+
+-- Every barrier on the board goes back into the stock and the template's go up (Custom leaves the board bare).
+-- Co-op's bigger boards get the template fitted to them
+function SiegeRules:ApplyTemplate(match, template)
+    for id, piece in pairs(match.Pieces) do
+        if piece.Team == "White" and SiegeConfig.IsBarrier(piece.Type) then
+            self.Barriers[piece.Type] = (self.Barriers[piece.Type] or 0) + 1
+            match.Pieces[id] = nil
+            match:SendAll("PieceDamaged", id, 0)
+        end
+    end
+
+    self.Template = template
+    self:PlaceTemplate(match, template)
+    match:SendAll("PieceSummoned")
     match:SendTurnState()
 end
 
@@ -732,17 +831,16 @@ function SiegeRules:GetMovableBarrier(match, side, pieceId)
     return piece
 end
 
--- Takes a barrier back down into the King's Inventory, keeping its damage for when it goes up again
+-- Takes a barrier back down into Build Mode's shared stock, keeping its damage for when it goes up again
 function SiegeRules:RemoveBarrier(match, side, pieceId)
     local piece = self:GetMovableBarrier(match, side, pieceId)
     if not piece then return end
 
-    local state = self:GetKing(side)
-    state.Barriers[piece.Type] = (state.Barriers[piece.Type] or 0) + 1
+    self.Barriers[piece.Type] = (self.Barriers[piece.Type] or 0) + 1
 
     if piece.Health < piece.MaxHealth then
-        state.HurtBarriers[piece.Type] = state.HurtBarriers[piece.Type] or {}
-        table.insert(state.HurtBarriers[piece.Type], piece.Health)
+        self.HurtBarriers[piece.Type] = self.HurtBarriers[piece.Type] or {}
+        table.insert(self.HurtBarriers[piece.Type], piece.Health)
     end
 
     match.Pieces[piece.Id] = nil
@@ -838,7 +936,9 @@ function SiegeRules:OnSideLeft(match, side)
 
     self:LeaveSupply(match, side)
     self.Ready[side] = nil
+    self.TemplateVotes[side] = nil
     self:CheckReady(match)
+    self:CheckTemplateVotes(match)
 end
 
 --BASE--
@@ -1045,7 +1145,7 @@ end
 
 --KING--
 
--- Walking through a Light Barrier: two tiles in a line with the barrier in the middle
+-- Walking through Light Barriers: a line of up to SiegeConfig.PASS_GATES of them, landing right behind
 function SiegeRules:CanPassThrough(match, king, column, row)
     if not BoardRules.IsOnBoard(column, row) or match:IsOccupied(column, row) then return false end
 
@@ -1478,6 +1578,51 @@ function SiegeRules:GetBallistaTurns(match)
     return turns
 end
 
+-- Who voted for each template, as UserIds, for the voters' avatars on the layout cards
+function SiegeRules:GetTemplateVoters()
+    local voters = {}
+
+    for side, template in pairs(self.TemplateVotes) do
+        if side.Player then
+            voters[template] = voters[template] or {}
+            table.insert(voters[template], side.Player.UserId)
+        end
+    end
+
+    for _, list in pairs(voters) do
+        table.sort(list)
+    end
+
+    return voters
+end
+
+-- Who has pressed Ready (or Start Early, the same vote), as UserIds, for their avatars over the button
+function SiegeRules:GetReadyVoters()
+    local voters = {}
+
+    for side in pairs(self.Ready) do
+        if side.Player then
+            table.insert(voters, side.Player.UserId)
+        end
+    end
+
+    table.sort(voters)
+    return voters
+end
+
+-- The fewest votes that are more than READY_SHARE of the Kings still in the run
+function SiegeRules:GetVotesNeeded(match)
+    local total = 0
+
+    for _, other in ipairs(match:GetTeamSides("White")) do
+        if not other.isDisconnected then
+            total += 1
+        end
+    end
+
+    return math.floor(total * SiegeConfig.READY_SHARE) + 1
+end
+
 function SiegeRules:GetState(match, side)
     local king = self:GetKing(side)
     local nextSlugs = self:GetNextSlugs(side, ShotgunRules.GetAmmoCost(side.King.Shotgun))
@@ -1493,8 +1638,15 @@ function SiegeRules:GetState(match, side)
         -- Minsky and Markel's camp is up in every intermission but the run's opening one
         hasCamp = self.isIntermission and not self.isOpening,
         isOpening = self.isOpening,
+        isBuilder = self.isBuilder,
+        Template = self.Template,
+        -- Layout votes: who backs each template (UserIds), this King's own vote, and how many a template needs
+        TemplateVoters = self:GetTemplateVoters(),
+        TemplateVote = self.TemplateVotes[side],
+        TemplateVotesNeeded = self:GetVotesNeeded(match),
         canPlace = self.isIntermission or match.isFreePlay,
         isReady = self.Ready[side] == true,
+        ReadyVoters = self:GetReadyVoters(),
         TurnLeft = match.Phase == "PlayerTurn" and not match.isFreePlay and math.max(math.ceil(self.TurnEndsAt - time()), 0) or nil,
         Bag = king.Bag,
         BagSize = king.BagSize,
@@ -1518,7 +1670,8 @@ function SiegeRules:GetState(match, side)
         GunDamage = side.King.DamageBonus,
         MaxAmmo = side.King:GetMaxAmmo(),
         AmmoUpgrade = SiegeConfig.Gunsmith.AMMO * ShotgunRules.GetAmmoCost(side.King.Shotgun),
-        Barriers = king.Barriers,
+        -- Build Mode's stock, the team's
+        Barriers = self.Barriers,
         Slugs = king.Slugs,
         LoadSlug = king.LoadSlug,
         -- The special slugs in the next shot and what they add to its damage

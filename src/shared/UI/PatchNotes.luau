@@ -1,10 +1,62 @@
 -- Game version shown in the corner of every screen, and the patch notes on the main menu
 -- Bump the last number for each release (a day can have several), and the middle one (resetting the last) only for a huge update
 local PatchNotes = {
-    VERSION = "0.9.2",
+    VERSION = "0.9.5",
 
     -- Newest first
     Releases = {
+        {
+            Version = "0.9.5",
+            Date = "Dec 14",
+            Title = "Damage Upgrades and Ultimate Glow",
+            Notes = {
+                "Damage upgrades from Expeditions (the Gunsmith, Queen's Altar, Gun Maintenance and damage Artifacts) and Siege's Gunsmith now power up your class abilities too, not just your shotgun.",
+                "Gunslinger: every revolver and Winchester bullet deals your bonus damage.",
+                "Bandit: Opportunist's extra damage against lone enemies goes up by your bonus damage.",
+                "Hunter: bear traps deal your bonus damage on top of their 1.",
+                "Reaper: Reaper's High gives your bonus damage on top of the +1 for every soul absorbed.",
+                "The Ultimate button is grayed out while it charges, and glows with a shine spinning round it once it's ready.",
+                "Gunslinger: the Winchester now hangs across his back, on the board and in Siege's supply room, and leaves it while High Noon has it out.",
+                "Gunslinger: while the Winchester has bullets, High Noon keeps glowing and shows Equip, or Equipped while it's in his hands.",
+                "Gunslinger: with the Winchester loaded, charge builds back to 50 after its first bullet and to 100 after its second; with both bullets left it can't charge.",
+                "Practice now opens on mode cards like Singleplayer's: 1v1 AI, Sandbox and the new Base Builder.",
+                "Base Builder: an empty Siege board with the standard walls' 16 Heavy and 4 Light Barriers to put up, move and take down anywhere on your half in Build Mode. No waves come.",
+                "Siege: placing a barrier outlines the free tiles in blue; green is only for repairing.",
+                "Siege: barriers no longer sit in your Inventory. Barriers bought from Markel, and any taken down, go into Build Mode's stock, which the whole team shares and builds from.",
+            },
+        },
+        {
+            Version = "0.9.4",
+            Date = "Dec 14",
+            Title = "Gunslinger Rework",
+            Notes = {
+                "Gunslinger: Fan the Hammer is replaced by Quickdraw. Select it to pull out your revolver, then click to fire one bullet down a straight line up to 4 tiles in any of the 8 directions for 3 damage (1 energy, once per turn). Deselect it to go back to your shotgun. It holds 6 bullets, and pressing Reload while it's out loads the revolver.",
+                "Gunslinger: High Noon's Bounty is replaced by High Noon. Select it to pull out a Winchester loaded with 2 bullets, then click to fire one down a straight line up to 5 tiles for 7 damage (free, once per turn). Deselect it to go back to your shotgun. The first shot uses your charge; the second bullet waits for you on a later turn, and your Ultimate builds no charge until both are spent.",
+                "Deadly Rounds works for the revolver and Winchester too: each bullet goes through every enemy in its line, losing 2 damage for each one it passes.",
+                "Gunslinger boss Kings now use Quickdraw and High Noon.",
+                "New art for the Gunslinger's revolver and Winchester. With the revolver out, your ammo shows as its cylinder: each shot rolls it to the next chamber, and Reload drops the bullets back in. The Winchester's bullets show as rifle rounds.",
+                "The revolver and Winchester have their own gunshots, and reloading the revolver cocks it and spins the cylinder.",
+            },
+        },
+        {
+            Version = "0.9.3",
+            Date = "Dec 14",
+            Title = "Siege Setup and Build Mode",
+            Notes = {
+                "Siege now starts with a setup intermission before wave 1. Place your barriers and get ready, then press Ready to bring in the first wave. Minsky and Markel don't show up until the next intermission.",
+                "Repairing is now part of Build Mode, next to Place, Move and Destroy. Click any damaged barrier on the board to repair it. You don't need to stand next to it, and it costs no energy.",
+                "Repairs can only be made during intermissions now, not while waves are coming.",
+                "Repair materials are now one shared pile for the whole team. Repairs take straight from it, so there's nothing to pick up anymore. Hover the plank pile in the supply room to see how many are left.",
+                "Barriers can only be placed or moved on your half of the board. Build Mode only highlights that half, and the tile outlines pulse in each tool's color: blue for Place and Move, green for Repair, red for Destroy.",
+                "Hard Hat buffed: repairs now restore 50% for 1 material (was 2).",
+                "Minsky's Repair Doll has been removed.",
+                "Vigor Potions can now heal you past 65%, all the way to full.",
+                "Bandages now heal up to 75% of your health (was 85%).",
+                "Reaper: Assimilate moves now pass through Light Barriers in Siege, though you still can't stop on one.",
+                "Guard Pawns' shields now have 4 health instead of blocking every hit from the front. A blue bar above their health shows how much shield is left, and aiming at one shows how much your hit will take off. Once the shield breaks, hits from the front land as normal.",
+                "The Siege key for Repair (V) has been removed, since repairing is now done in Build Mode.",
+            },
+        },
         {
             Version = "0.9.2",
             Date = "Dec 10",

@@ -6,6 +6,8 @@ local DuelConfig = require(ReplicatedStorage.Shared.Duel.DuelConfig)
 local ArmoryArt = require(ReplicatedStorage.Shared.UI.ArmoryArt)
 local ExpeditionArt = require(ReplicatedStorage.Shared.Expedition.ExpeditionArt)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
+local BossConfig = require(ReplicatedStorage.Shared.Boss.BossConfig)
+local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
 local DuelResult = require(script.Parent.Parent.UI.DuelResult)
 local SingleplayerController = require(script.Parent.SingleplayerController)
 local PartyController = require(script.Parent.PartyController)
@@ -14,6 +16,7 @@ local TouchInput = require(script.Parent.Parent.UI.TouchInput)
 
 local DuelRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("DuelRemote")
 local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BoardRemote")
+local BossRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BossRemote")
 
 local TEXT_COLOR = Color3.fromHex("E9E3D6")
 local MUTED_COLOR = Color3.fromHex("8A8290")
@@ -40,6 +43,7 @@ local VIEWS = {
     ChallengeView = {Title = "Challenge", Parent = "DuelsView"},
     LobbyView = {Title = "2v2 Challenge", Parent = "TeamView"},
     PartyView = {Title = "Co-op Expedition", Parent = "Hub"},
+    BossEventsView = {Title = "Boss Events", Parent = "Hub"},
 }
 -- The party view's header for each kind of party
 local PARTY_TITLES = {Expedition = "Co-op Expedition", Siege = "Co-op Siege"}
@@ -63,6 +67,9 @@ local teammatePanel = nil
 local partyView = nil
 local partyList = nil
 local partyEmptyLabel = nil
+local bossList = nil
+local bossTemplate = nil
+local bossEmptyLabel = nil
 -- Whether the party's run had started at its last update, to open the map once when it starts
 local wasPartyStarted = false
 -- Whether the player was in a party at its last update, to open the party screen once when they join one
@@ -133,6 +140,53 @@ local function UpdateDuelsLock(card)
             card.Art[name]:Destroy()
         end
     end
+end
+
+--BOSS EVENTS--
+
+-- The Expedition map's Boss badge stands in as the card's art
+local function SetBossArt(image)
+    local tile = ExpeditionArt.NODE_TILE
+
+    image.Image = ExpeditionArt.NODE_ICONS
+    image.ImageRectOffset = Vector2.new(ExpeditionArt.NodeOrder.Boss * tile, 0)
+    image.ImageRectSize = Vector2.new(tile, tile)
+    image.ResampleMode = Enum.ResamplerMode.Pixelated
+end
+
+-- Bosses whose event is running, plus every boss for developers to test
+local function RefreshBossEvents()
+    for _, child in ipairs(bossList:GetChildren()) do
+        if child:IsA("GuiButton") then
+            child:Destroy()
+        end
+    end
+
+    local isDev = DevConfig.IsDev(Players.LocalPlayer)
+    local shown = 0
+
+    for order, name in ipairs(BossConfig.ORDER) do
+        local isActive = BossConfig.IsActive(name)
+
+        if isActive or isDev then
+            local button = bossTemplate:Clone()
+            button.Name = name
+            button.LayoutOrder = order
+            button.Label.Text = BossConfig[name].DisplayName
+            button.DevTag.Visible = not isActive
+            button.Visible = true
+            button.Parent = bossList
+
+            BindHover(button)
+            button.Activated:Connect(function()
+                BossRemote:FireServer("Fight", name)
+            end)
+
+            shown += 1
+        end
+    end
+
+    bossEmptyLabel.Visible = shown == 0
 end
 
 --QUEUE--
@@ -614,6 +668,19 @@ function MultiplayerController.Init()
 
     queueCard = duels:WaitForChild("QueueCard")
     queueStatus = duels:WaitForChild("QueueStatus")
+
+    local bossPanel = root:WaitForChild("BossEventsView"):WaitForChild("Panel")
+    bossList = bossPanel:WaitForChild("List")
+    bossTemplate = bossPanel:WaitForChild("BossTemplate")
+    bossEmptyLabel = bossPanel:WaitForChild("EmptyLabel")
+
+    local bossCard = hub:WaitForChild("BossEventsCard")
+    SetBossArt(bossCard.Art.Image)
+    BindHover(bossCard)
+    bossCard.Activated:Connect(function()
+        RefreshBossEvents()
+        ShowView("BossEventsView")
+    end)
 
     local playersPanel = challengeView:WaitForChild("PlayersPanel")
     list = playersPanel:WaitForChild("List")

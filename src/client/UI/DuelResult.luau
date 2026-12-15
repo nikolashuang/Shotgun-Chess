@@ -4,6 +4,7 @@ local REASON_TEXT = {
     Forfeit = "Forfeit",
     Surrender = "Surrender",
     DisconnectSurrender = "Surrender after a disconnect",
+    BossTest = "Developer test - no rewards",
 }
 
 -- Fills the match result panel with a duel's outcome; used by local duels and the duel place

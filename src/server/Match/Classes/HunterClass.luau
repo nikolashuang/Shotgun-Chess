@@ -89,7 +89,8 @@ function HunterClass:OnEnemyMoved(piece)
     self.Traps[trap.Id] = nil
 
     local match = self.Match
-    match:DamagePiece(piece, TrapConfig.Damage, self.Side)
+    -- Damage upgrades make the traps bite harder too
+    match:DamagePiece(piece, TrapConfig.Damage + self.Side.King.DamageBonus, self.Side)
     self.Match:SendTeam(self.Side, "TrapSprung", trap.Id, piece.Id, piece.Health)
     match:ShowDamage(piece, self.Side)
 

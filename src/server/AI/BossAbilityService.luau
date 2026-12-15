@@ -550,146 +550,115 @@ end
 --GUNSLINGER--
 
 local GunslingerConfig = ClassConfig.Classes.Gunslinger
+local PIERCE_LOSS = GunslingerConfig.DeadlyRounds.DamageLossPerEnemy
 
--- Fan the Hammer follows the King's shotgun blast so it can finish what the blast leaves standing
-Classes.Gunslinger = {Timing = {Special = "After", Ultimate = "Before"}}
+-- Both fire once the King has moved: Quickdraw finishes what the blast left standing,
+-- and High Noon loads the Winchester and fires one bullet each enemy turn until both are spent
+Classes.Gunslinger = {Timing = {Special = "After", Ultimate = "After"}}
 
--- Special: fan down the line where six shots do the most, counting the health the turn's other attacks already took
--- Ultimate: mark the white pieces closest to dying; each one that dies brings Fan the Hammer straight back
+-- The line where one bullet does the most, counting the health the turn's other attacks already took
+local function GetBestLine(context, position, sidearm)
+    local function IsTarget(column, row)
+        local hit = context.Targets[GetKey(column, row)]
+        return hit ~= nil and context.Health[hit] > 0
+    end
+
+    local best = nil
+
+    for _, target in ipairs(context.Whites) do
+        if context.Health[target] > 0 and BoardRules.GetDistance(position.Column, position.Row, target.Column, target.Row) <= sidearm.Range then
+            local aimX, aimY = target.Column - 0.5, target.Row - 0.5
+            local hits = ShotgunRules.GetLineHits(position.Column, position.Row, aimX, aimY, sidearm.Range, sidearm.Damage, PIERCE_LOSS, IsTarget)
+            local value = 0
+
+            for _, hit in ipairs(hits or {}) do
+                local unit = context.Targets[GetKey(hit.Column, hit.Row)]
+                local health = context.Health[unit]
+
+                value += math.min(hit.Damage, health) / health
+                if unit.isKing then
+                    value += BossConfig.SIDEARM_KING_VALUE
+                end
+            end
+
+            if not best or value > best.Value then
+                best = {X = aimX, Y = aimY, Value = value}
+            end
+        end
+    end
+
+    return best
+end
+
+-- Special: Quickdraw down the best line in the revolver's reach, if it's worth it
+-- Ultimate: the first bullet waits for a line worth it; once loaded, the rest go at anything they can hit
 function Classes.Gunslinger.Decide(boss, context, _, ready)
     local position = context.Positions[boss.King]
     local decision = {}
 
     if ready.Special then
-        local fan = GunslingerConfig.FanTheHammer
-        local best = nil
+        local best = GetBestLine(context, position, GunslingerConfig.Quickdraw)
 
-        for _, target in ipairs(context.Whites) do
-            if context.Health[target] > 0 and BoardRules.GetDistance(position.Column, position.Row, target.Column, target.Row) <= fan.Range then
-                local aimX, aimY = target.Column - 0.5, target.Row - 0.5
-                local _, lineTiles = ShotgunRules.GetPreciseShot(position.Column, position.Row, aimX, aimY, fan.Range)
-                local damageLeft = fan.Shots * fan.HitChance * fan.Damage
-                local value = 0
-
-                -- Each shot hits the first white unit still standing in the line
-                for _, tile in ipairs(lineTiles or {}) do
-                    local hit = context.Targets[GetKey(tile.Column, tile.Row)]
-                    local health = hit and context.Health[hit] or 0
-
-                    if health > 0 and damageLeft > 0 then
-                        local dealt = math.min(damageLeft, health)
-                        damageLeft -= dealt
-
-                        value += dealt / health
-                        if hit.isKing then
-                            value += BossConfig.FAN_KING_VALUE
-                        end
-                    end
-                end
-
-                if not best or value > best.Value then
-                    best = {X = aimX, Y = aimY, Value = value}
-                end
-            end
-        end
-
-        if best and best.Value >= BossConfig.FAN_MIN then
+        if best and best.Value >= BossConfig.SIDEARM_MIN then
             decision.Special = best
         end
     end
 
     if ready.Ultimate then
-        local candidates = {}
+        local best = GetBestLine(context, position, GunslingerConfig.HighNoon)
 
-        for _, target in ipairs(context.Whites) do
-            if not target.isKing and context.Health[target] > 0 and not boss.Marks[target.Piece.Id] then
-                table.insert(candidates, target)
-            end
-        end
-
-        table.sort(candidates, function(a, b)
-            return context.Health[a] / a.Piece.MaxHealth < context.Health[b] / b.Piece.MaxHealth
-        end)
-
-        local ids = {}
-
-        for i = 1, math.min(GunslingerConfig.Bounty.Marks, #candidates) do
-            table.insert(ids, candidates[i].Piece.Id)
-        end
-
-        if #ids > 0 then
-            decision.Ultimate = {Ids = ids}
+        if best and best.Value > 0 and (boss.RifleBullets > 0 or best.Value >= BossConfig.SIDEARM_MIN) then
+            decision.Ultimate = best
         end
     end
 
     return decision
 end
 
-function Classes.Gunslinger.Use(boss, kind, payload)
+-- One bullet down the line through every white unit on it; the player's smoke rolls to hit each one
+local function FireLine(boss, sidearm, payload)
     local match = boss.Match
+    local king = boss.King
 
-    if kind == "Ultimate" then
-        local marked = 0
-
-        for _, id in ipairs(payload.Ids) do
-            if match.Pieces[id] then
-                boss.Marks[id] = true
-                match:SendAll("PieceMarked", id, true)
-                marked += 1
-            end
-        end
-
-        return marked > 0
+    local function IsWhiteTile(column, row)
+        return GetWhiteAt(match, column, row) ~= nil
     end
 
-    local fan = GunslingerConfig.FanTheHammer
-    local king = boss.King
-    local _, lineTiles = ShotgunRules.GetPreciseShot(king.Column, king.Row, payload.X, payload.Y, fan.Range)
-    if not lineTiles or #lineTiles == 0 then return false end
+    local hits, lineTiles = ShotgunRules.GetLineHits(king.Column, king.Row, payload.X, payload.Y, sidearm.Range, sidearm.Damage, PIERCE_LOSS, IsWhiteTile)
+    if not hits then return false end
 
     local lastTile = lineTiles[#lineTiles]
-    local pellets = {}
     local hitTiles = {}
-    local damaged = {}
-
-    for _ = 1, fan.Shots do
-        local target = nil
-
-        for _, tile in ipairs(lineTiles) do
-            target = GetWhiteAt(match, tile.Column, tile.Row)
-            if target then break end
-        end
-
-        -- Each shot rolls its own hit chance, and again for a target inside the player's smoke
-        if target and match.Random:NextNumber() < fan.HitChance and match:RollHit(target.Column, target.Row) then
-            local column, row = target.Column, target.Row
-            local health, targetId = match:DamageWhiteTile(column, row, fan.Damage)
-
-            table.insert(pellets, {X = column - 0.5, Y = row - 0.5})
-            table.insert(hitTiles, {Column = column, Row = row})
-            damaged[GetKey(column, row)] = {Id = targetId, Column = column, Row = row, Health = health}
-        else
-            table.insert(pellets, {X = lastTile.Column - 0.5, Y = lastTile.Row - 0.5})
-        end
-    end
-
     local results = {}
 
-    for _, result in pairs(damaged) do
-        table.insert(results, result)
+    for _, hit in ipairs(hits) do
+        if match:RollHit(hit.Column, hit.Row) then
+            local health, targetId = match:DamageWhiteTile(hit.Column, hit.Row, hit.Damage)
+
+            table.insert(hitTiles, {Column = hit.Column, Row = hit.Row})
+            table.insert(results, {Id = targetId, Column = hit.Column, Row = hit.Row, Health = health})
+        end
     end
 
-    match:SendAll("EnemyShotFired", king.Id, pellets, hitTiles, results)
+    match:SendAll("EnemyShotFired", king.Id, {{X = lastTile.Column - 0.5, Y = lastTile.Row - 0.5}}, hitTiles, results)
 
     return true
 end
 
--- A marked piece dying brings the special back right away (the boss's version of the bounty's energy)
-function Classes.Gunslinger.OnPieceKilled(boss, piece)
-    if not boss.Marks[piece.Id] then return end
+function Classes.Gunslinger.Use(boss, kind, payload)
+    if kind == "Special" then
+        return FireLine(boss, GunslingerConfig.Quickdraw, payload)
+    end
 
-    boss.Marks[piece.Id] = nil
-    boss.SpecialReadyTurn = boss.Match.Turn
+    if boss.RifleBullets <= 0 then
+        boss.RifleBullets = GunslingerConfig.HighNoon.Bullets
+    end
+
+    if not FireLine(boss, GunslingerConfig.HighNoon, payload) then return false end
+
+    boss.RifleBullets -= 1
+
+    return true
 end
 
 --SHARED--
@@ -717,8 +686,8 @@ function BossAbilityService.New(match)
                 NextTrapId = BossConfig.TRAP_ID_START,
                 -- Bandit: {Column, Row} of the smoke cloud's center
                 Smoke = nil,
-                -- Gunslinger: white piece ids under High Noon's Bounty
-                Marks = {},
+                -- Gunslinger: bullets left in High Noon's Winchester
+                RifleBullets = 0,
             }
         end
     end
@@ -731,6 +700,9 @@ local function IsAlive(boss)
 end
 
 local function IsUltimateReady(boss)
+    -- High Noon (Gunslinger) keeps firing until the Winchester is empty
+    if boss.RifleBullets > 0 then return true end
+
     local king = boss.King
     return not boss.hasUsedUltimate and king.Health <= king.MaxHealth * BossConfig.ULTIMATE_HEALTH
 end

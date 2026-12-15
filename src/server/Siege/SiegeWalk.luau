@@ -26,13 +26,13 @@ function SiegeWalk.FindPath(rules, match, king, isGoal)
 
         -- Straight steps first, so he doesn't zigzag
         for _, step in ipairs({{0, 1}, {0, -1}, {1, 0}, {-1, 0}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}}) do
-            for reach = 1, 2 do
+            for reach = 1, SiegeConfig.PASS_GATES + 1 do
                 local column, row = tile.Column + step[1] * reach, tile.Row + step[2] * reach
                 local key = GetKey(column, row)
 
                 if not BoardRules.IsOnBoard(column, row) or from[key] ~= nil or match:IsOccupied(column, row) then continue end
-                -- Two tiles only through a Light Barrier
-                if reach == 2 and not rules:CanPassThrough(match, tile, column, row) then continue end
+                -- Further than one tile only through Light Barriers
+                if reach >= 2 and not rules:CanPassThrough(match, tile, column, row) then continue end
 
                 from[key] = tile
 

@@ -8,6 +8,8 @@ local SOUND_IDS = {
     -- Monarch's
     Morale = "rbxassetid://93006697219141",
     Unyielding = "rbxassetid://120144861725086",
+    -- The Monarch boss's King's Horn: one arrow striking, played for each arrow that lands
+    HornArrow = "rbxassetid://93245114418325",
     -- Reaper's
     Assimilate = "rbxassetid://97245812380733",
     ReapersHigh = "rbxassetid://82069613537724",
@@ -18,6 +20,12 @@ local SOUND_IDS = {
     AltarSlash = "rbxassetid://118421511911630",
     FlameArrowFire = "rbxassetid://92745969665392",
     FlameArrowImpact = "rbxassetid://109151173972345",
+    -- The Gunslinger's (art/sfx/Gunslinger): Quickdraw's revolver and High Noon's Winchester;
+    -- a revolver Reload plays the cock, then the cylinder's spin
+    RevolverShot = "rbxassetid://98699619392925",
+    RifleShot = "rbxassetid://81383363371701",
+    RevolverCock = "rbxassetid://82697680974013",
+    RevolverSpin = "rbxassetid://89377366109415",
 }
 -- Pause between pumps when reloading several shells
 local PUMP_GAP = 0.05
@@ -25,7 +33,7 @@ local PUMP_GAP = 0.05
 local REPEAT_COOLDOWN = 0.05
 -- Loaded copies kept of each sound so they play the instant they're asked for (a fresh copy takes a moment to load);
 -- several let the same sound overlap, like the Double Barrel's two blasts
-local POOL_SIZES = {Shot = 4, Pump = 1, PieceMove = 4, Morale = 1, Unyielding = 1, Assimilate = 1, ReapersHigh = 1, Channel = 2, Slash = 2, GlobalSlash = 1, AltarSlash = 1, FlameArrowFire = 1, FlameArrowImpact = 1}
+local POOL_SIZES = {Shot = 4, Pump = 1, PieceMove = 4, Morale = 1, Unyielding = 1, HornArrow = 6, Assimilate = 1, ReapersHigh = 1, Channel = 2, Slash = 2, GlobalSlash = 1, AltarSlash = 1, FlameArrowFire = 1, FlameArrowImpact = 1, RevolverShot = 2, RifleShot = 2, RevolverCock = 1, RevolverSpin = 1}
 
 local pools = {}
 local nextIndex = {}

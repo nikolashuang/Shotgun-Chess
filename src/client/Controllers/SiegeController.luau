@@ -17,11 +17,13 @@ local SupplyRoomController = require(script.Parent.SupplyRoomController)
 local SiegeHudController = require(script.Parent.SiegeHudController)
 local SiegeCampController = require(script.Parent.SiegeCampController)
 local SiegeShopController = require(script.Parent.SiegeShopController)
+local SiegeLayoutController = require(script.Parent.SiegeLayoutController)
 local SupplyPanelController = require(script.Parent.SupplyPanelController)
 local ActionPanelController = require(script.Parent.ActionPanelController)
 local SummonPanelController = require(script.Parent.SummonPanelController)
 local TerrainController = require(script.Parent.TerrainController)
 local ArtifactTooltip = require(script.Parent.Parent.UI.ArtifactTooltip)
+local ExpeditionUI = require(script.Parent.Expedition.ExpeditionUI)
 local ScreenPages = require(script.Parent.Parent.UI.ScreenPages)
 
 local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BoardRemote")
@@ -51,6 +53,7 @@ local SURGE_MIN_THICKNESS = 1
 local SURGE_MAX_THICKNESS = 3
 -- The opening intermission keeps its message up, and Ready's outline pulses gold so it's easy to find
 local SETUP_TEXT = "Set up your defenses - press Ready to start wave 1"
+local BUILDER_TEXT = "Build your base - no waves come here"
 local READY_GLOW = Color3.fromHex("F7D66E")
 local READY_GLOW_THICKNESS = 4
 local READY_GLOW_TIME = 0.6
@@ -86,6 +89,8 @@ local readyStrokeThickness = nil
 local readyPulse = nil
 local isReadyGlowing = false
 local setupCall = nil
+-- The Ready voters whose avatars are up, as a key
+local shownReadyVoters = ""
 -- A Ballista picked for firing, and the marks along its line
 local aimedBallista = nil
 local ballistaMarks = {}
@@ -120,10 +125,12 @@ local function FormatTime(seconds)
 end
 
 local function SetShown(isShown)
+    -- The Base Builder has no waves, so no Silver, respawns or base to watch
+    local isRun = isShown and not (state and state.Siege and state.Siege.isBuilder)
     infoLabel.Visible = isShown
-    silverCard.Visible = isShown
-    respawnLabel.Visible = isShown and not state.Coop
-    baseCard.Frame.Visible = isShown
+    silverCard.Visible = isRun
+    respawnLabel.Visible = isRun and not state.Coop
+    baseCard.Frame.Visible = isRun
     SiegeHudController.Apply(isShown)
 
     if not isShown then
@@ -404,7 +411,7 @@ local function SetMoving(pieceId)
     end
 end
 
--- Outlines every tile the picked barrier can go on, or be moved to
+-- Outlines every tile the picked barrier can go on, or be moved to, in blue (green is only for repairs)
 local function DrawPlaceMarks()
     ClearPlaceMarks()
     if not placingName and not movingId then return end
@@ -419,7 +426,7 @@ local function DrawPlaceMarks()
         end
     end
 
-    placeMarks = MarkTiles(tiles, movingId and MOVE_COLOR or REPAIR_COLOR, 2)
+    placeMarks = MarkTiles(tiles, MOVE_COLOR, 2)
 end
 
 local function OnPlace(name)
@@ -526,7 +533,7 @@ local function GetMouseTile()
     return math.floor(relative.X * size) + 1, size - math.floor(relative.Y * size)
 end
 
--- Build Mode's Destroy: takes the barrier under the mouse down into the Inventory, once per tile a drag crosses
+-- Build Mode's Destroy: takes the barrier under the mouse down into Build Mode's stock, once per tile a drag crosses
 local function DestroyUnderMouse()
     local column, row = GetMouseTile()
     if not column or not state or not state.Siege.canPlace then return end
@@ -735,9 +742,9 @@ local function SetReadyGlow(isOn)
 end
 
 -- The opening intermission's message, up until wave 1 comes
-local function SetSetupCall(isOn)
+local function SetSetupCall(isOn, isBuilder)
     if isOn and not setupCall then
-        setupCall = BoardController.ShowCall(SETUP_TEXT, nil, true)
+        setupCall = BoardController.ShowCall(isBuilder and BUILDER_TEXT or SETUP_TEXT, nil, true)
     elseif not isOn and setupCall then
         BoardController.HideCall(setupCall)
         setupCall = nil
@@ -748,11 +755,26 @@ local function UpdateReady(elapsed)
     local siege = state.Siege
     local isEarly = state.FreePlay and siege.WaveIn ~= nil
 
-    readyButton.Visible = (siege.isIntermission or isEarly) and state.Phase ~= "Over"
+    readyButton.Visible = (siege.isIntermission or isEarly) and state.Phase ~= "Over" and not siege.isBuilder
     readyButton.Position = UDim2.new(isEarly and EARLY_X or READY_X, 0, readyButton.Position.Y.Scale, readyButton.Position.Y.Offset)
     readyButton.Size = UDim2.new(isEarly and EARLY_WIDTH or READY_WIDTH, 0, readyButton.Size.Y.Scale, readyButton.Size.Y.Offset)
 
     SetReadyGlow(readyButton.Visible and siege.isOpening == true and not siege.isReady)
+    -- Co-op: who has pressed Ready or Start Early (one vote), over the button; redrawn only when it changes
+    local voters = readyButton.Visible and state.Coop and siege.ReadyVoters or {}
+    local key = table.concat(voters, ",")
+    if key ~= shownReadyVoters then
+        shownReadyVoters = key
+        ExpeditionUI.SetVoteIcons(readyButton, voters, false)
+
+        -- Half on the button's bottom edge like End Turn's ended-turn row, since the board sits right above it
+        local row = readyButton:FindFirstChild("VoteIcons")
+        if row then
+            row.AnchorPoint = Vector2.new(0.5, 0.5)
+            row.Position = UDim2.fromScale(0.5, 1)
+            row.Size = UDim2.fromScale(1, 0.6)
+        end
+    end
 
     if siege.isReady then
         readyButton.Label.Text = "Waiting..."
@@ -769,7 +791,7 @@ local function UpdateText()
     local siege = state.Siege
     local elapsed = time() - receivedAt
     -- Wave 0 is the run's opening intermission, before wave 1
-    local parts = {siege.Wave > 0 and string.format("Wave %d", siege.Wave) or "Setting up"}
+    local parts = {siege.isBuilder and "Base Builder" or siege.Wave > 0 and string.format("Wave %d", siege.Wave) or "Setting up"}
 
     if siege.WaveIn then
         table.insert(parts, string.format("Next wave %s", FormatTime(siege.WaveIn - elapsed)))
@@ -777,7 +799,7 @@ local function UpdateText()
         if state.FreePlay then
             table.insert(parts, "Board clear")
         end
-    elseif siege.isIntermission then
+    elseif siege.isIntermission and not siege.isBuilder then
         table.insert(parts, "Intermission")
     elseif siege.isHolding then
         table.insert(parts, "Clear the wave")
@@ -829,6 +851,7 @@ end
 local function OnTurnState(turnState)
     -- Co-op Kings who fall lie on their tiles until revived
     PieceController.KeepFallenKings = turnState.Siege ~= nil and turnState.Coop == true
+    SiegeLayoutController.Update(turnState)
 
     if not turnState.Siege then
         state = nil
@@ -846,7 +869,7 @@ local function OnTurnState(turnState)
     local siege = turnState.Siege
     SetBaseHealth(siege.BaseHealth, siege.BaseMaxHealth)
     SiegeCampController.SetShown(siege.hasCamp)
-    SetSetupCall(siege.isOpening == true and turnState.Phase ~= "Over")
+    SetSetupCall(siege.isOpening == true and turnState.Phase ~= "Over", siege.isBuilder)
 
     SiegeHudController.Update(turnState)
     UpdateDoorButton()
@@ -910,6 +933,13 @@ function SiegeController.Start()
     ScreenPages.Show(nil)
     hud.Enabled = true
     BoardRemote:FireServer("StartMatch", "Siege")
+end
+
+-- Practice's Base Builder: a Siege board to build on from a template (SiegeConfig.Templates), with no waves
+function SiegeController.StartBuilder(template)
+    ScreenPages.Show(nil)
+    hud.Enabled = true
+    BoardRemote:FireServer("StartMatch", "SiegeBuilder", template)
 end
 
 -- A co-op party's run has started on the server: every member goes to the board
@@ -993,6 +1023,7 @@ function SiegeController.Init()
     BuildDoorButton()
     SupplyPanelController.Init()
     SiegeShopController.Init()
+    SiegeLayoutController.Init()
     SiegeHudController.OnPlace = OnPlace
     SiegeHudController.OnBuildTool = OnBuildTool
 

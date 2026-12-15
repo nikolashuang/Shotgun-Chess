@@ -6,106 +6,147 @@ local ArgumentRules = require(script.Parent.Parent.ArgumentRules)
 
 local GunslingerConfig = ClassConfig.Classes.Gunslinger
 
--- Deadly Rounds is applied to the shotgun itself (ShotgunRules.GetWeapon); Fan the Hammer fires a revolver
--- down a line, High Noon's Bounty marks enemies that pay energy when they die
+-- Deadly Rounds is applied to the shotgun itself (ShotgunRules.GetWeapon)
+-- Quickdraw's revolver is aimed and fired as the Special, High Noon's Winchester as the Ultimate;
+-- the gun only leaves the King's hand while one is selected (client side); the server only passes it on to other players
 local GunslingerClass = {}
 
 GunslingerClass.__index = GunslingerClass
+
+local SIDEARMS = {
+    Revolver = GunslingerConfig.Quickdraw,
+    Rifle = GunslingerConfig.HighNoon,
+}
 
 function GunslingerClass.new(side)
     local self = setmetatable({}, GunslingerClass)
 
     self.Side = side
     self.Match = side.Match
-    self.Marks = {}
+    self.RevolverBullets = GunslingerConfig.Quickdraw.Bullets
+    -- High Noon is active while the rifle has bullets
+    self.RifleBullets = 0
 
     return self
 end
 
--- payload.X, payload.Y is the aim; every shot hits the first enemy still standing in the line, or misses
+function GunslingerClass:GetBullets(weaponName)
+    return weaponName == "Rifle" and self.RifleBullets or self.RevolverBullets
+end
+
+-- Quickdraw: one revolver bullet at payload.X, payload.Y
 function GunslingerClass:Special(payload)
-    if not ArgumentRules.IsFiniteNumber(payload.X) or not ArgumentRules.IsFiniteNumber(payload.Y) then return false end
+    return self:FireSidearm("Revolver", payload.X, payload.Y)
+end
+
+-- High Noon: one Winchester bullet at payload.X, payload.Y; an empty Winchester is loaded first (the charge pays for it)
+function GunslingerClass:Ultimate(payload)
+    if self.RifleBullets > 0 then
+        return self:FireSidearm("Rifle", payload.X, payload.Y)
+    end
+
+    self.RifleBullets = GunslingerConfig.HighNoon.Bullets
+    if self:FireSidearm("Rifle", payload.X, payload.Y) then return true end
+
+    -- A bad aim loads nothing, so the charge isn't spent
+    self.RifleBullets = 0
+    return false
+end
+
+-- Bullets left in the Winchester: the Ultimate fires them with no charge needed
+function GunslingerClass:HasUltimateLoaded()
+    return self.RifleBullets > 0
+end
+
+-- While the Winchester is loaded, charge only builds back as far as its spent bullets: none with both left,
+-- half with one, the rest once it's empty
+function GunslingerClass:GetChargeCap(maxCharge)
+    if self.RifleBullets <= 0 then return nil end
+
+    local bullets = GunslingerConfig.HighNoon.Bullets
+    return maxCharge * (bullets - self.RifleBullets) / bullets
+end
+
+-- One bullet down a straight line, through every enemy on it, each one passed costing Deadly Rounds' damage
+function GunslingerClass:FireSidearm(weaponName, targetX, targetY)
+    if not ArgumentRules.IsFiniteNumber(targetX) or not ArgumentRules.IsFiniteNumber(targetY) then return false end
+
+    local sidearm = SIDEARMS[weaponName]
+    if not sidearm or self:GetBullets(weaponName) <= 0 then return false end
 
     local match = self.Match
     local side = self.Side
-    local fan = GunslingerConfig.FanTheHammer
-    local _, lineTiles = ShotgunRules.GetPreciseShot(side.King.Column, side.King.Row, payload.X, payload.Y, fan.Range)
-    if not lineTiles then return false end
+    local king = side.King
+
+    local function IsEnemyTile(column, row)
+        local piece = match:GetPieceAt(column, row)
+        return piece ~= nil and piece.Team ~= side.Team
+    end
+
+    -- Damage upgrades (Expedition, Siege's Gunsmith, damage Artifacts) add to every bullet, as they do to the shotgun
+    local damage = sidearm.Damage + king.DamageBonus
+    local lineHits, lineTiles = ShotgunRules.GetLineHits(king.Column, king.Row, targetX, targetY, sidearm.Range, damage, GunslingerConfig.DeadlyRounds.DamageLossPerEnemy, IsEnemyTile)
+    if not lineHits then return false end
 
     local lastTile = lineTiles[#lineTiles]
     local shots = {}
+    local hitPieces = {}
 
-    for _ = 1, fan.Shots do
-        local target = nil
+    for _, hit in ipairs(lineHits) do
+        local piece = match:GetPieceAt(hit.Column, hit.Row)
 
-        for _, tile in ipairs(lineTiles) do
-            local piece = match:GetPieceAt(tile.Column, tile.Row)
+        -- The Altar covers several tiles of the line but is only hit once
+        if not piece or table.find(hitPieces, piece) then continue end
+        table.insert(hitPieces, piece)
 
-            if piece and piece.Team ~= side.Team then
-                target = piece
-                break
-            end
-        end
+        -- Smoke rolls to hit; a Skirmisher may sidestep; a Guard Pawn's shield is hit in DamagePiece
+        if not match:RollHit(hit.Column, hit.Row, side) then continue end
+        if not match:IsShieldBlocked(piece, king.Row) and match:TryDodge(piece) then continue end
 
-        -- Each shot rolls its own hit chance, and again for a target inside smoke; a Guard Pawn's shield catches it
-        if target and match:IsShieldBlocked(target, side.King.Row) then
-            match:DamagePiece(target, fan.Damage, side, true, side.King.Row)
-            table.insert(shots, {Column = target.Column, Row = target.Row})
-        elseif target and match:TryDodge(target) then
-            -- A Skirmisher sidestepped: the bullet flies on past it
-            table.insert(shots, {Column = lastTile.Column, Row = lastTile.Row})
-        elseif target and match.Random:NextNumber() < fan.HitChance and match:RollHit(target.Column, target.Row, side) then
-            local column, row = target.Column, target.Row
-            match:DamagePiece(target, fan.Damage, side, true)
-            match:ShowDamage(target, side)
+        match:DamagePiece(piece, hit.Damage, side, true, king.Row)
+        match:ShowDamage(piece, side)
 
-            table.insert(shots, {Column = column, Row = row, Id = target.Id, Health = target.Health})
-        else
-            table.insert(shots, {Column = lastTile.Column, Row = lastTile.Row})
-        end
+        table.insert(shots, {Column = hit.Column, Row = hit.Row, Id = piece.Id, Health = piece.Health})
     end
 
-    side:Send("FanFired", shots)
+    -- Spent after the hits, so High Noon's last bullet still builds no charge
+    if weaponName == "Rifle" then
+        self.RifleBullets -= 1
+    else
+        self.RevolverBullets -= 1
+    end
+
+    side:Send("SidearmFired", weaponName, {Column = lastTile.Column, Row = lastTile.Row}, shots)
+    -- Everyone else sees the bullet leave his gun; the damage already reached them through ShowDamage
+    match:SendOthers(side, "EnemySidearmFired", king.Id, weaponName, {Column = lastTile.Column, Row = lastTile.Row})
 
     return true
 end
 
--- payload.Targets is a list of enemy piece ids; up to Bounty.Marks of them
-function GunslingerClass:Ultimate(payload)
-    local targets = payload.Targets
-    if typeof(targets) ~= "table" then return false end
-    if #targets < 1 or #targets > GunslingerConfig.Bounty.Marks then return false end
+-- mode "Revolver" (Reload with Quickdraw out) loads the revolver; nil leaves Reload to the shotgun
+function GunslingerClass:ReloadSidearm(mode)
+    if mode ~= "Revolver" then return nil end
+    if self.RevolverBullets >= GunslingerConfig.Quickdraw.Bullets then return false end
 
-    local pieces = {}
-
-    for _, id in ipairs(targets) do
-        local piece = ArgumentRules.IsWholeNumber(id) and self.Match.Pieces[id]
-        if not piece or piece.Team ~= self.Side.EnemyTeam then return false end
-        if table.find(pieces, piece) then return false end
-
-        table.insert(pieces, piece)
-    end
-
-    for _, piece in ipairs(pieces) do
-        self.Marks[piece.Id] = true
-        self.Match:SendTeam(self.Side, "PieceMarked", piece.Id, true)
-    end
+    self.RevolverBullets = GunslingerConfig.Quickdraw.Bullets
 
     return true
 end
 
-function GunslingerClass:OnEnemyKilled(piece)
-    if not self.Marks[piece.Id] then return end
+-- The gun in his hands ("Revolver", "Rifle", or nil for the shotgun), shown to the other players
+function GunslingerClass:DrawSidearm(weaponName)
+    if weaponName ~= nil and not SIDEARMS[weaponName] then return end
+    if weaponName == self.Drawn then return end
 
-    self.Marks[piece.Id] = nil
-
-    local energy = GunslingerConfig.Bounty.Energy
-    self.Side:AddEnergy(energy)
-    self.Side:Send("EnergyDropped", piece.Column, piece.Row, energy)
+    self.Drawn = weaponName
+    self.Match:SendOthers(self.Side, "KingSidearm", self.Side.King.Id, weaponName)
 end
 
 function GunslingerClass:GetState()
-    return {}
+    return {
+        RifleBullets = self.RifleBullets,
+        RevolverBullets = self.RevolverBullets,
+    }
 end
 
 return GunslingerClass

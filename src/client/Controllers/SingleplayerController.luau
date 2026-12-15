@@ -78,6 +78,9 @@ function SingleplayerController.Init(openSettings)
 
     local function ShowPractice(isShown)
         ShowView(isShown and practiceView or nil, isShown and "Practice" or nil)
+        if isShown then
+            PracticeController.ShowModes()
+        end
     end
 
     local storyCard = root:WaitForChild("StoryCard")
@@ -125,7 +128,7 @@ function SingleplayerController.Init(openSettings)
         ShowPractice(true)
     end)
 
-    PracticeController.Init(practiceView)
+    PracticeController.Init(practiceView, BindHover, AddLock)
 
     local siegeCard = root:WaitForChild("SiegeCard")
     ArmoryArt.SetIcon(siegeCard.Art.Image, "Siege")
@@ -150,8 +153,10 @@ function SingleplayerController.Init(openSettings)
 
     screen:WaitForChild("SettingsButton").Activated:Connect(openSettings)
 
-    -- Back steps out of Practice first, then to the main menu
+    -- Back steps out of a Practice mode's setup, then out of Practice, then to the main menu
     screen:WaitForChild("BackButton").Activated:Connect(function()
+        if practiceView.Visible and PracticeController.Back() then return end
+
         if practiceView.Visible or storyView.Visible then
             ShowView(nil)
             return

@@ -95,6 +95,7 @@ function MatchClass.new(player, shotgunName, className, enemies, aiRating)
     -- Setup(match), OnKingMoved(match), OnEnemyTurn(match) before the enemies plan, CheckResult(match) returning
     -- "Victory", "Failed" or nil in place of the usual win check, and GetTerrain() for the client's board
     -- Siege co-op adds DownKing(match, side) in place of knocking a fallen King out, and OnSideLeft(match, side)
+    -- Boss Events add OnPieceDamaged(match, piece) for a piece hurt but still standing
     -- Siege adds: BlocksShot(match, column, row), OnBarrierAttacked(match, barrier, attacker), OnPlayerTurn(match), IsDoor(column, row) and AttackBase(match, piece, column, row) for enemies striking the base, Respawn(match,
     -- side), TakeShells(side, missing) for reloads, CanPassThrough(match, king, column, row), OnPieceKilled(match, piece,
     -- attacker) and GetState(match, side) for the turn state
@@ -971,6 +972,8 @@ function MatchClass:AddPiece(pieceType, team, column, row, health, owner, classN
     if stats then
         piece.MaxHealth = stats.MaxHealth or piece.MaxHealth
         piece.DamageBonus = stats.DamageBonus or 0
+        -- Boss Events Kings fight without a shotgun
+        piece.hasNoGun = stats.NoGun
     end
 
     -- Summoned pieces carry the run's summon upgrades
@@ -1005,9 +1008,12 @@ function MatchClass:AddPiece(pieceType, team, column, row, health, owner, classN
     self.NextPieceId += 1
     self.Pieces[piece.Id] = piece
 
+    -- "None" tells the client this King holds no shotgun
+    local shotgunName = piece.hasNoGun and "None" or nil
+
     for _, side in pairs(self.Sides) do
         local isTeammates = owner ~= nil and owner ~= side and owner.Team == side.Team
-        self:SendTo(side, "PieceAdded", piece.Id, piece.Type, piece.Team, piece.Column, piece.Row, piece.Health, piece.MaxHealth, nil, isTeammates, piece.ClassName, piece:GetDamage())
+        self:SendTo(side, "PieceAdded", piece.Id, piece.Type, piece.Team, piece.Column, piece.Row, piece.Health, piece.MaxHealth, shotgunName, isTeammates, piece.ClassName, piece:GetDamage())
     end
 
     return piece
@@ -1051,10 +1057,19 @@ function MatchClass:DamagePiece(piece, amount, attacker, isKingHit, fromRow)
     local isEnemy = attacker ~= nil and piece.Team ~= attacker.Team
 
     if isEnemy and isKingHit then
-        attacker.UltimateCharge = math.min(attacker.UltimateCharge + dealt * UltimateConfig.CHARGE_PER_DAMAGE, UltimateConfig.MAX_CHARGE)
+        -- High Noon (Gunslinger) caps the charge while the Winchester is loaded
+        local chargeCap = self:CallAbility(attacker, "GetChargeCap", UltimateConfig.MAX_CHARGE) or UltimateConfig.MAX_CHARGE
+        attacker.UltimateCharge = math.max(attacker.UltimateCharge, math.min(attacker.UltimateCharge + dealt * UltimateConfig.CHARGE_PER_DAMAGE, chargeCap))
     end
 
-    if piece:IsAlive() then return false end
+    if piece:IsAlive() then
+        -- Boss Events: a boss reacting to its health (Monarch's Maiden's Plan)
+        if self.Rules and self.Rules.OnPieceDamaged then
+            self.Rules:OnPieceDamaged(self, piece)
+        end
+
+        return false
+    end
 
     self.Pieces[piece.Id] = nil
 
@@ -2152,8 +2167,19 @@ function MatchClass:AddHeat(side, shotType)
 end
 
 -- A hot gun spends the Reload cooling down instead of loading
-function MatchClass:Reload(side)
+-- mode "Revolver" reloads the Gunslinger's revolver (Reload with Quickdraw out) instead of the gun in hand
+function MatchClass:Reload(side, mode)
     if not self:CanAct(side, ActionCost.Reload, "Reload") then return end
+
+    local sidearmReloaded = self:CallAbility(side, "ReloadSidearm", mode)
+    if sidearmReloaded ~= nil then
+        if not sidearmReloaded then return end
+
+        self:SpendEnergy(side, ActionCost.Reload, "Reload")
+        side:Send("Reloaded")
+        self:FinishEvent()
+        return
+    end
 
     if (side.Heat or 0) > 0 then
         side.Heat = 0
@@ -2195,6 +2221,16 @@ end
 
 -- Free once fully charged, once per turn, and spends the whole charge
 function MatchClass:Ultimate(side, payload)
+    -- High Noon (Gunslinger): bullets left in the Winchester fire with no charge, once per turn
+    if self:CallAbility(side, "HasUltimateLoaded") then
+        if not self:CanAct(side, ActionCost.Ultimate, "Ultimate") then return end
+        if not self:CallAbility(side, "Ultimate", payload) then return end
+
+        self:SpendEnergy(side, ActionCost.Ultimate, "Ultimate")
+        self:FinishEvent()
+        return
+    end
+
     if not self:CanAct(side, ActionCost.Ultimate, "Ultimate") then return end
     if side.UltimateCharge < UltimateConfig.MAX_CHARGE then return end
     if not self:CallAbility(side, "Ultimate", payload) then return end

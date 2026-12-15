@@ -9,6 +9,7 @@ local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
 local BoardController = require(script.Parent.BoardController)
 local InputController = require(script.Parent.InputController)
 local ActionPanelController = require(script.Parent.ActionPanelController)
+local SiegeLayoutController = require(script.Parent.SiegeLayoutController)
 local TouchInput = require(script.Parent.Parent.UI.TouchInput)
 
 local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BoardRemote")
@@ -65,7 +66,7 @@ local BUILD_HINTS = {
     Place = "Pick a barrier, then click or drag across tiles.",
     Move = "Click a barrier, then click where it goes.",
     Repair = "Click a damaged barrier to repair it. Plank pile: %d left.",
-    Destroy = "Click or drag over barriers to take them down into your Inventory.",
+    Destroy = "Click or drag over barriers to take them down into Build Mode's stock.",
 }
 
 local root = nil
@@ -92,6 +93,8 @@ local bagLabel = nil
 local buildModeButton = nil
 local devIntermissionButton = nil
 local buildDoneButton = nil
+-- Opens the layout templates again, under the barrier rows during the opening intermission
+local layoutsButton = nil
 
 -- The latest turn state's Siege part and phase
 local siege = nil
@@ -154,7 +157,14 @@ end
 local function GetCount(name)
     if not siege then return 0 end
 
-    return siege.Inventory[name] or siege.Barriers[name] or siege.Slugs[name] or 0
+    return siege.Inventory[name] or siege.Slugs[name] or 0
+end
+
+-- Barriers are the team's, used from Build Mode rather than carried in the Inventory
+local function GetBarrierCount(name)
+    if not siege then return 0 end
+
+    return siege.Barriers[name] or 0
 end
 
 -- The basics always show; everything else joins them once he carries some
@@ -163,7 +173,7 @@ local ALWAYS_SHOWN = {"Bandage", "MedicalKit"}
 local function GetInventoryList()
     local list = table.clone(ALWAYS_SHOWN)
 
-    for _, order in ipairs({SiegeConfig.ITEM_ORDER, SiegeConfig.Markel.BARRIER_ORDER, SiegeConfig.SLUG_ORDER}) do
+    for _, order in ipairs({SiegeConfig.ITEM_ORDER, SiegeConfig.SLUG_ORDER}) do
         for _, name in ipairs(order) do
             if GetCount(name) > 0 and not table.find(list, name) then
                 table.insert(list, name)
@@ -315,7 +325,6 @@ end
 -- What the button under an item's description says, or nil for things that aren't used from here
 local function GetUseText(name)
     if SiegeConfig.Items[name] then return "Use" end
-    if SiegeConfig.IsBarrier(name) then return placingName == name and "Stop placing" or "Place" end
     if SiegeConfig.Slugs[name] then return siege and siege.LoadSlug == name and "Load normal shells" or "Load on reload" end
 
     return nil
@@ -353,15 +362,7 @@ local function UseSelected()
     local name = selectedItem
     if not name or not siege then return end
 
-    if SiegeConfig.IsBarrier(name) then
-        if placingName == name then
-            SetPlacing(nil)
-        elseif not siege.canPlace then
-            BoardController.ShowCall("Barriers go up between waves", LOW_TIME_COLOR)
-        else
-            SetPlacing(name)
-        end
-    elseif SiegeConfig.Slugs[name] then
+    if SiegeConfig.Slugs[name] then
         BoardRemote:FireServer("LoadSlug", name)
     else
         UseItem(name)
@@ -587,7 +588,7 @@ local function UpdateBuildPanel()
 
     for i, row in ipairs(buildRows) do
         local name = SiegeConfig.Markel.BARRIER_ORDER[i]
-        local count = GetCount(name)
+        local count = GetBarrierCount(name)
         local isPicked = placingName == name
         row.Visible = buildTool == "Place"
         row.CountLabel.Text = tostring(count)
@@ -600,7 +601,7 @@ local function UpdateBuildPanel()
 
     local hasBarriers = false
     for _, name in ipairs(SiegeConfig.Markel.BARRIER_ORDER) do
-        if GetCount(name) > 0 then
+        if GetBarrierCount(name) > 0 then
             hasBarriers = true
         end
     end
@@ -675,7 +676,7 @@ local function BuildBuildPanel()
         NewText(row, "CountLabel", "", UDim2.fromScale(0.75, 0.18), UDim2.fromScale(0.2, 0.64), TITLE_COLOR, Enum.TextXAlignment.Right)
 
         row.Activated:Connect(function()
-            if GetCount(name) <= 0 then
+            if GetBarrierCount(name) <= 0 then
                 BoardController.ShowCall("Buy barriers from Markel", LOW_TIME_COLOR)
                 return
             end
@@ -688,6 +689,11 @@ local function BuildBuildPanel()
 
     local empty = NewText(buildPanel, "Empty", "No barriers yet. Markel sells them.", UDim2.fromScale(0, top + #SiegeConfig.Markel.BARRIER_ORDER * step), UDim2.fromScale(1, 0.06), DIM_COLOR)
     empty.Visible = false
+
+    layoutsButton = NewButton(buildPanel, "LayoutsButton", UDim2.fromScale(0, top + #SiegeConfig.Markel.BARRIER_ORDER * step + 0.08), UDim2.fromScale(1, step - 0.015))
+    NewText(layoutsButton, "Label", "Layouts", UDim2.fromScale(0.05, 0.18), UDim2.fromScale(0.9, 0.64), TITLE_COLOR)
+    layoutsButton.Visible = false
+    layoutsButton.Activated:Connect(SiegeLayoutController.Show)
 end
 
 function SiegeHudController.IsBuilding()
@@ -795,6 +801,7 @@ function SiegeHudController.Update(turnState)
         UpdateBuildPanel()
     end
     buildModeButton.Visible = siege ~= nil and siege.isIntermission
+    layoutsButton.Visible = SiegeLayoutController.CanPick()
     if devIntermissionButton then
         devIntermissionButton.Visible = siege ~= nil and not siege.isIntermission
     end

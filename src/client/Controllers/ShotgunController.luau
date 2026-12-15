@@ -52,13 +52,12 @@ local weapon = nil
 -- Another weapon's aim and hitbox to preview instead of the shotgun's (Hunting Strike's bolas)
 local aimWeapon = nil
 local gunSprite = SpriteConfig.Guns.Pump
--- The equipped shotgun's sprite; gunSprite is the revolver while Fan the Hammer is aimed or firing
+-- The equipped shotgun's sprite; gunSprite is the Gunslinger's sidearm while one is out
 local shotgunSprite = SpriteConfig.Guns.Pump
-local isRevolverAimed = false
+-- Gunslinger: the held revolver's or Winchester's sprite, nil while the shotgun is out
+local sidearmSprite = nil
 -- Hidden while something else is held in the King's hand (the Honored One's Repulsion orb)
 local isGunHidden = false
-local isRevolverFiring = false
-local revolverToken = 0
 local aimAngle = 0
 local mode = "Normal"
 -- Set while aiming a straight-line ability instead of the shotgun
@@ -146,7 +145,8 @@ local MUZZLES = {
     BuckBarrel = Vector2.new(42, 5),
     LongBarrel = Vector2.new(52, 6.5),
     KnifeShotty = Vector2.new(32, 5),
-    Revolver = Vector2.new(18, 3.5),
+    Revolver = Vector2.new(28, 5.5),
+    Winchester = Vector2.new(42, 5),
 }
 local spriteMuzzles = {}
 for name, sprite in pairs(SpriteConfig.Guns) do
@@ -408,7 +408,7 @@ function ShotgunController.SetWeapon(shotgunName, className, tuning)
 end
 
 function ShotgunController.UpdateGunSprite()
-    local newSprite = (isRevolverAimed or isRevolverFiring) and SpriteConfig.Guns.Revolver or shotgunSprite
+    local newSprite = sidearmSprite or shotgunSprite
     if newSprite == gunSprite then return end
 
     gunSprite = newSprite
@@ -425,26 +425,10 @@ function ShotgunController.SetAimWeapon(weaponName, tuning)
     ClearPreviewTiles()
 end
 
--- The Gunslinger holds a revolver while aiming Fan the Hammer
-function ShotgunController.SetRevolverAimed(isAimed)
-    isRevolverAimed = isAimed
+-- Gunslinger: spriteName is the held sidearm's gun sprite (Quickdraw's revolver, High Noon's Winchester), nil for the shotgun
+function ShotgunController.SetSidearm(spriteName)
+    sidearmSprite = spriteName and SpriteConfig.Guns[spriteName] or nil
     ShotgunController.UpdateGunSprite()
-end
-
--- Keeps the revolver out for duration seconds while Fan the Hammer fires
-function ShotgunController.ShowRevolver(duration)
-    revolverToken += 1
-    local token = revolverToken
-
-    isRevolverFiring = true
-    ShotgunController.UpdateGunSprite()
-
-    task.delay(duration, function()
-        if revolverToken ~= token then return end
-
-        isRevolverFiring = false
-        ShotgunController.UpdateGunSprite()
-    end)
 end
 
 -- Right click switches to the shotgun's alt mode, if it has one
@@ -615,6 +599,7 @@ end
 function ShotgunController.AttachEnemyGun(rig, column, row, shotgunName)
     local sprite = SpriteConfig.Guns[shotgunName] or SpriteConfig.Guns[ShotgunConfig.ENEMY_KING]
     local enemyGun = GunRigClass.new(rig, sprite)
+    enemyGun.ShotgunSprite = sprite
     enemyGuns[rig] = enemyGun
 
     local angle = math.pi
@@ -625,6 +610,14 @@ function ShotgunController.AttachEnemyGun(rig, column, row, shotgunName)
     end
 
     enemyGun:Pose(sprite, angle)
+end
+
+-- Another Gunslinger's revolver or Winchester in his hands (spriteName), nil for his shotgun
+function ShotgunController.SetEnemySidearm(rig, spriteName)
+    local enemyGun = enemyGuns[rig]
+    if not enemyGun then return end
+
+    enemyGun:Pose(SpriteConfig.Guns[spriteName] or enemyGun.ShotgunSprite, enemyGun.Angle or math.pi)
 end
 
 -- The player's own reload, paced by the reload's pumps: BeginReload, LoadShell per shell, then EndReload

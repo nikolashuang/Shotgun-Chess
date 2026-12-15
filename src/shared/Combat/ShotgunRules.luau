@@ -324,6 +324,26 @@ function ShotgunRules.GetPreciseShot(kingColumn, kingRow, targetX, targetY, rang
     return {{X = last.Column - 0.5, Y = last.Row - 0.5}}, hitTiles
 end
 
+-- Gunslinger's revolver and rifle: a straight line that hits every target on it, each one passed costing lossPerTarget damage
+-- Returns the hits ({Column, Row, Damage}) and the line's tiles, or nil when the aim is off the board
+function ShotgunRules.GetLineHits(kingColumn, kingRow, targetX, targetY, range, damage, lossPerTarget, isTarget)
+    local _, lineTiles = ShotgunRules.GetPreciseShot(kingColumn, kingRow, targetX, targetY, range)
+    if not lineTiles then return nil end
+
+    local hits = {}
+
+    for _, tile in ipairs(lineTiles) do
+        if isTarget(tile.Column, tile.Row) then
+            local hitDamage = damage - #hits * lossPerTarget
+            if hitDamage <= 0 then break end
+
+            table.insert(hits, {Column = tile.Column, Row = tile.Row, Damage = hitDamage})
+        end
+    end
+
+    return hits, lineTiles
+end
+
 -- The adjacent tile the swing points at, plus the neighbor it sweeps toward
 function ShotgunRules.GetKnifeTiles(kingColumn, kingRow, targetX, targetY)
     local originX, originY = ShotgunRules.GetKingOrigin(kingColumn, kingRow)

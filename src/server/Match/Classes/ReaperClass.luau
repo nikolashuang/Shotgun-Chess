@@ -90,7 +90,8 @@ function ReaperClass:Ultimate()
     self.Souls = {}
 
     side.King:Heal(math.min(high.HealPerSoul * count, high.MaxHeal))
-    side.NextShotBonus += high.DamagePerSoul * count
+    -- Damage upgrades add to every soul's bonus
+    side.NextShotBonus += (high.DamagePerSoul + side.King.DamageBonus) * count
 
     self:RemoveSouls(absorbed, true)
     self.Match:SendAll("AbilitySound", "ReapersHigh")

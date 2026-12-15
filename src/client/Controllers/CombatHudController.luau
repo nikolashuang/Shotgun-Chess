@@ -4,9 +4,12 @@ local TweenService = game:GetService("TweenService")
 local Players = game:GetService("Players")
 
 local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
+local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
 local AtlasImage = require(script.Parent.Parent.UI.AtlasImage)
 local ArtifactTooltip = require(script.Parent.Parent.UI.ArtifactTooltip)
+local RevolverCylinder = require(script.Parent.Parent.UI.RevolverCylinder)
+local UltimateGlow = require(script.Parent.Parent.UI.UltimateGlow)
 local ShotgunController = require(script.Parent.ShotgunController)
 local SummonPanelController = require(script.Parent.SummonPanelController)
 local PieceController = require(script.Parent.PieceController)
@@ -86,6 +89,10 @@ local ammo = 0
 local reload = nil
 local chargeFill = nil
 local chargeText = nil
+local ultimateGlow = nil
+local ultimateCostLabel = nil
+-- The Ultimate's cost text while a loaded Winchester shows Equip instead, put back once it's emptied
+local ultimateCostText = nil
 local energyFill = nil
 local energyBar = nil
 local energyCount = nil
@@ -96,6 +103,20 @@ local previewCost = 0
 local dividerCount = 0
 local shotgunName = nil
 local className = nil
+-- Gunslinger: the revolver's (Quickdraw) or Winchester's (High Noon) config while its ability is selected, else nil.
+-- The revolver's bullets show in its cylinder in place of the shells (a Reload pops them back in), the Winchester's as rifle rounds
+local drawnSidearm = nil
+local revolverCylinder = nil
+local isLoadingCylinder = false
+-- The gun the HUD icon shows (SpriteConfig.Guns name), and the last turn state, for redrawing when Quickdraw comes out
+local iconGun = nil
+local lastState = nil
+-- What each slot of the ammo row shows: shotgun shells, or rifle rounds while High Noon's Winchester is out
+local SHELL_RECTS = {Full = "ShellFull", Empty = "ShellEmpty"}
+local RIFLE_ROUND_RECTS = {Full = "RifleRoundFull", Empty = "RifleRoundEmpty"}
+local slugRects = SHELL_RECTS
+-- The rifle rounds are long, so their row stands taller than the shells' (share of the ammo bar's height)
+local RIFLE_ROUND_HEIGHT = 1.15
 local kingCard = nil
 local kingMaxHealth = 1
 local companionTemplate = nil
@@ -122,6 +143,13 @@ end
 
 -- Hovering the gun icon explains what the equipped shotgun does, with the same stats as the Armory
 local function ShowGunTooltip()
+    local shown = drawnSidearm
+    if shown then
+        local body = string.format("Fires down one of 8 directions, through every enemy (-2 damage for each one passed).\n\nAmmo %d   Range %d   Damage %g", shown.Bullets, shown.Range, shown.Damage)
+        ArtifactTooltip.ShowText(shown.DisplayName, body, gunIcon)
+        return
+    end
+
     local weapon = ShotgunRules.GetWeapon(shotgunName)
     if not weapon then return end
 
@@ -143,11 +171,12 @@ end
 
 -- Up to FULL_SIZE_SLUGS slugs (or orbs) keep the HUD's own row; past that they shrink into rows of SLUGS_PER_ROW
 -- that use the ammo bar's width up to its right edge
-local function LayoutAmmo(frame, list, grid, items)
+-- size overrides the row's usual size while it fits on one row (the taller rifle rounds)
+local function LayoutAmmo(frame, list, grid, items, size)
     if #items <= FULL_SIZE_SLUGS then
         grid.Parent = nil
         list.Parent = frame
-        frame.Size = slugFrameSize
+        frame.Size = size or slugFrameSize
         return
     end
 
@@ -177,7 +206,7 @@ local function LayoutAmmo(frame, list, grid, items)
 end
 
 local function LayoutSlugs()
-    LayoutAmmo(slugFrame, slugList, slugGrid, slugs)
+    LayoutAmmo(slugFrame, slugList, slugGrid, slugs, slugRects == RIFLE_ROUND_RECTS and UDim2.new(slugFrameSize.X.Scale, 0, RIFLE_ROUND_HEIGHT, 0) or nil)
 end
 
 local function LayoutOrbs()
@@ -224,7 +253,7 @@ local function DrawSlugs()
     local loaded = reload and reload.Loaded or ammo
 
     for i, slug in ipairs(slugs) do
-        AtlasImage.SetRect(slug, i <= loaded and "ShellFull" or "ShellEmpty")
+        AtlasImage.SetRect(slug, i <= loaded and slugRects.Full or slugRects.Empty)
     end
 end
 
@@ -251,6 +280,14 @@ local function OnReloaded()
     -- Channel has no shells to pump; the orbs light up with the new turn state
     if slashHand and slashHand.Visible then
         isChanneling = true
+        return
+    end
+
+    -- The revolver's bullets drop into the spinning cylinder with the new turn state: the cock, then the spin
+    if revolverCylinder:IsVisible() then
+        isLoadingCylinder = true
+        SoundController.Play("RevolverCock")
+        task.delay(RevolverCylinder.RELOAD_DELAY, SoundController.Play, "RevolverSpin")
         return
     end
 
@@ -316,7 +353,8 @@ local function UpdateAmmo(newAmmo, maxAmmo)
     end
     LayoutSlugs()
 
-    if reload and ammo < reload.Target then
+    -- The Winchester's rounds aren't the shotgun's shells, so they can't cut a reload short
+    if reload and ammo < reload.Target and slugRects == SHELL_RECTS then
         OnShotDuringReload()
     end
     DrawSlugs()
@@ -385,16 +423,40 @@ function CombatHudController.SetEnergyPreview(cost)
 end
 
 local function Update(state)
-    if state.Shotgun ~= shotgunName then
-        shotgunName = state.Shotgun
-        AtlasImage.SetRect(gunIcon, SpriteConfig.Guns[shotgunName].Rect)
+    lastState = state
+    shotgunName = state.Shotgun
+    local gunslinger = ClassConfig.Classes.Gunslinger
+    local drawn = state.Class == "Gunslinger" and state.Ability and drawnSidearm or nil
+
+    local newIconGun = drawn and drawn.Sprite or shotgunName
+    if newIconGun ~= iconGun then
+        iconGun = newIconGun
+        AtlasImage.SetRect(gunIcon, SpriteConfig.Guns[iconGun].Rect)
     end
 
     className = state.Class
     ShowSlashHud(ShotgunRules.GetWeapon(shotgunName, className))
 
     UpdateFireLabel(ShotgunController.GetMode())
-    UpdateAmmo(state.Ammo, state.MaxAmmo)
+
+    slugRects = drawn == gunslinger.HighNoon and RIFLE_ROUND_RECTS or SHELL_RECTS
+    revolverCylinder:SetVisible(drawn == gunslinger.Quickdraw)
+
+    if drawn == gunslinger.HighNoon then
+        -- An empty Winchester is loaded on its first shot
+        local bullets = state.Ability.RifleBullets
+        UpdateAmmo(bullets > 0 and bullets or drawn.Bullets, drawn.Bullets)
+    else
+        UpdateAmmo(state.Ammo, state.MaxAmmo)
+    end
+
+    if drawn == gunslinger.Quickdraw then
+        slugFrame.Visible = false
+    end
+    if state.Class == "Gunslinger" and state.Ability then
+        revolverCylinder:Set(state.Ability.RevolverBullets, isLoadingCylinder)
+    end
+    isLoadingCylinder = false
 
     if slashHand and slashHand.Visible then
         orbs = DisgracedEffectsController.SetHudOrbs(orbRow, state.Ammo, state.MaxAmmo, isChanneling)
@@ -406,11 +468,33 @@ local function Update(state)
     chargeFill.Size = UDim2.fromScale(state.UltimateCharge / state.MaxUltimateCharge, 1)
     chargeText.Text = string.format("%d/%d", state.UltimateCharge, state.MaxUltimateCharge)
 
+    -- High Noon (Gunslinger): while the Winchester has bullets it stays lit, and shows whether it's in his hands
+    local isRifleLoaded = state.Class == "Gunslinger" and state.Ability ~= nil and state.Ability.RifleBullets > 0
+    local isCharged = state.UltimateCharge >= state.MaxUltimateCharge
+    ultimateGlow:Set(state.Class ~= nil and (isCharged or isRifleLoaded), not isCharged)
+    if isRifleLoaded then
+        ultimateCostText = ultimateCostText or ultimateCostLabel.Text
+        ultimateCostLabel.Text = drawn == gunslinger.HighNoon and "Equipped" or "Equip"
+    elseif ultimateCostText then
+        ultimateCostLabel.Text = ultimateCostText
+        ultimateCostText = nil
+    end
+
     CombatHudController.SetKingHealth(state.KingHealth, state.KingMaxHealth)
 
     -- Duels are the matches with clocks
     if rivalCard then
         rivalCard.Frame.Visible = state.Clock ~= nil
+    end
+end
+
+-- Gunslinger: sidearm is Quickdraw's or High Noon's config while that ability is selected (its gun is out), else nil
+function CombatHudController.SetDrawnSidearm(sidearm)
+    if sidearm == drawnSidearm then return end
+
+    drawnSidearm = sidearm
+    if lastState then
+        Update(lastState)
     end
 end
 
@@ -559,6 +643,7 @@ function CombatHudController.Init()
     slugFrame = ammoBar:WaitForChild("Slugs")
     slugList = slugFrame:WaitForChild("UIListLayout")
     slugFrameSize = slugFrame.Size
+    revolverCylinder = RevolverCylinder.new(ammoBar, slugFrame.LayoutOrder)
     slugGrid = Instance.new("UIGridLayout")
     slugGrid.FillDirection = Enum.FillDirection.Horizontal
     slugGrid.FillDirectionMaxCells = SLUGS_PER_ROW
@@ -574,6 +659,8 @@ function CombatHudController.Init()
     end)
     chargeFill = ultimateButton:WaitForChild("ChargeBar"):WaitForChild("ChargeFill")
     chargeText = ultimateButton:WaitForChild("ChargeText")
+    ultimateCostLabel = ultimateButton:WaitForChild("CostLabel")
+    ultimateGlow = UltimateGlow.new(ultimateButton)
     energyBar = energyPanel:WaitForChild("EnergyBar")
     energyFill = energyBar:WaitForChild("Fill")
     energyCount = energyPanel:WaitForChild("EnergyCount")

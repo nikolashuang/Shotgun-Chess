@@ -33,6 +33,19 @@ local SNIPER_COLORS = {
     Color3.fromHex("FF5DA2"), Color3.fromHex("3D7BFF"), Color3.fromHex("8EE04A"), Color3.fromHex("F4F4F4"),
 }
 local STUNNED_COLOR = Color3.fromHex("8A8290")
+
+-- Boss attack indicators: tiles a boss attack will land on pulse red with the enemy turns left before it does, and a
+-- mark hangs over the player's King while he stands on one (shared by every boss)
+local BOSS_COLOR = Color3.fromHex("E23B3B")
+local BOSS_TEXT_COLOR = Color3.fromHex("F4F4F4")
+local BOSS_TEXT_STROKE = Color3.fromHex("332A35")
+local BOSS_FONT = Font.new("rbxasset://fonts/families/Fondamento.json", Enum.FontWeight.Bold)
+-- The danger mark: bright on a dark outline so it reads over any piece behind it, this many tiles above the King's
+-- tile center
+local DANGER_COLOR = Color3.fromHex("FFD23F")
+local DANGER_RISE = 0.95
+local DANGER_SIZE = 0.75
+local DANGER_BOB = TweenInfo.new(0.35, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
 local MARK_TRANSPARENCY = {0.15, 0.55}
 local MARK_PULSE = TweenInfo.new(0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
 local MARK_STROKE = 3
@@ -46,6 +59,8 @@ local DARK_TRANSPARENCY = 0
 local DARK_Z = 20
 -- Under the pieces' layer, so a piece stands on top of its mark
 local MARK_Z = 2
+-- Over the pieces, so the danger mark is seen above the King
+local DANGER_Z = 19
 
 local board = nil
 local terrain = {}
@@ -54,6 +69,9 @@ local tileKinds = {}
 local tileFrames = {}
 local markLayer = nil
 local darkLayer = nil
+local dangerLayer = nil
+-- Tile key -> true for every tile a boss attack will land on
+local bossTiles = {}
 local darkFrames = {}
 local kingColumn, kingRow = nil, nil
 -- Returns {column, row} for every other King that lights the dark (co-op teammates)
@@ -194,6 +212,71 @@ local function DrawMarks()
     end
 end
 
+-- Number of enemy turns left before the boss attack lands, in the tile's corner
+local function AddTurnsLabel(fill, turnsLeft)
+    local label = Instance.new("TextLabel")
+    label.AnchorPoint = Vector2.new(1, 0)
+    label.Position = UDim2.fromScale(0.95, 0.02)
+    label.Size = UDim2.fromScale(0.45, 0.45)
+    label.BackgroundTransparency = 1
+    label.FontFace = BOSS_FONT
+    label.Text = tostring(turnsLeft)
+    label.TextScaled = true
+    label.TextColor3 = BOSS_TEXT_COLOR
+    label.TextStrokeColor3 = BOSS_TEXT_STROKE
+    label.TextStrokeTransparency = 0
+    label.ZIndex = MARK_Z
+    label.Parent = fill
+end
+
+local function DrawBossMarks()
+    bossTiles = {}
+
+    for _, mark in ipairs(terrain.BossMarks or {}) do
+        local column, row, turnsLeft = mark[1], mark[2], mark[3]
+        local fill = NewTileFrame(markLayer, column, row, MARK_Z)
+        fill.BackgroundColor3 = BOSS_COLOR
+        fill.BackgroundTransparency = MARK_TRANSPARENCY[1]
+        AddStroke(fill, BOSS_COLOR)
+        TweenService:Create(fill, MARK_PULSE, {BackgroundTransparency = MARK_TRANSPARENCY[2]}):Play()
+        AddTurnsLabel(fill, turnsLeft)
+
+        bossTiles[GetKey(column, row)] = true
+    end
+end
+
+-- The Spider-Sense mark: shown over the King only while his tile is about to be hit
+local function UpdateDanger()
+    dangerLayer:ClearAllChildren()
+
+    if not kingColumn or not bossTiles[GetKey(kingColumn, kingRow)] then return end
+
+    local cell = 1 / BoardConfig.SIZE
+    local position = ToBoardPosition(kingColumn, kingRow) - UDim2.fromScale(0, DANGER_RISE * cell)
+
+    local label = Instance.new("TextLabel")
+    label.AnchorPoint = Vector2.new(0.5, 0.5)
+    label.Position = position
+    label.Size = UDim2.fromScale(DANGER_SIZE * cell, DANGER_SIZE * cell)
+    label.BackgroundTransparency = 1
+    label.FontFace = BOSS_FONT
+    label.Text = "!!"
+    label.TextScaled = true
+    label.TextColor3 = DANGER_COLOR
+    label.ZIndex = DANGER_Z
+    label.Interactable = false
+    label.Parent = dangerLayer
+
+    local outline = Instance.new("UIStroke")
+    outline.Color = BOSS_TEXT_STROKE
+    outline.Thickness = 3
+    outline.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+    outline.Parent = label
+
+    local bob = position - UDim2.fromScale(0, 0.15 * cell)
+    TweenService:Create(label, DANGER_BOB, {Position = bob}):Play()
+end
+
 local function UpdateDarkness()
     local range = terrain.LightRange
     local sources = {}
@@ -246,11 +329,14 @@ function TerrainController.Set(newTerrain)
     end
 
     DrawMarks()
+    DrawBossMarks()
+    UpdateDanger()
     UpdateDarkness()
 end
 
 function TerrainController.SetKingTile(column, row)
     kingColumn, kingRow = column, row
+    UpdateDanger()
     UpdateDarkness()
 end
 
@@ -322,6 +408,7 @@ function TerrainController.Init(boardFrame)
     board = boardFrame
     markLayer = NewLayer("Marks", MARK_Z)
     darkLayer = NewLayer("Darkness", DARK_Z)
+    dangerLayer = NewLayer("Danger", DANGER_Z)
 
     TerrainController.Resize()
 end

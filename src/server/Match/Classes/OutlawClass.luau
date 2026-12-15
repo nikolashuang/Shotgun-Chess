@@ -24,7 +24,7 @@ function OutlawClass.new(side)
     return self
 end
 
--- An enemy is isolated when no other enemy stands next to it
+-- An enemy is isolated when no other enemy stands next to it; damage upgrades raise the bonus too
 function OutlawClass:GetHitBonus(piece)
     for _, other in pairs(self.Match.Pieces) do
         if other ~= piece and other.Team == piece.Team and BoardRules.GetDistance(piece.Column, piece.Row, other.Column, other.Row) <= 1 then
@@ -32,7 +32,7 @@ function OutlawClass:GetHitBonus(piece)
         end
     end
 
-    return OutlawConfig.Opportunist.Damage
+    return OutlawConfig.Opportunist.Damage + self.Side.King.DamageBonus
 end
 
 -- payload.Column, payload.Row is the cloud's center

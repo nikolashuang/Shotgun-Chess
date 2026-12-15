@@ -12,8 +12,10 @@ local PIVOT_TILES = 2
 local REVOLVER_HOLD = Vector2.new(0.7, 0.53)
 -- Shotguns sit closer in against the King's body than the revolver
 local SHOTGUN_HOLD = Vector2.new(0.55, 0.55)
--- Held shotguns are drawn smaller than the sprite's pixel scale; the revolver keeps full size
+-- Held shotguns (and the Winchester) are drawn smaller than the sprite's pixel scale
 local SHOTGUN_SCALE = 0.8
+-- The Gunslinger's revolver is drawn in full detail, then shrunk to sit in proportion with the King
+local REVOLVER_SCALE = 0.55
 
 -- In tiles and seconds
 local KICK = 0.12
@@ -112,7 +114,7 @@ local GunRigClass = {}
 GunRigClass.__index = GunRigClass
 
 function GunRigClass.GetScale(sprite)
-    return sprite == SpriteConfig.Guns.Revolver and 1 or SHOTGUN_SCALE
+    return sprite == SpriteConfig.Guns.Revolver and REVOLVER_SCALE or SHOTGUN_SCALE
 end
 
 function GunRigClass.GetHold(sprite)
@@ -266,6 +268,7 @@ end
 
 function GunRigClass:Pose(sprite, angle)
     local isFlipped = math.cos(angle) < 0
+    self.Angle = angle
 
     if sprite ~= self.Sprite or isFlipped ~= self.isFlipped then
         -- A new gun (the revolver) starts out of any animation

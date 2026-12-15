@@ -117,8 +117,8 @@ function SiegeShop:GetMarkelStock(side)
     return stock
 end
 
--- Barriers and slugs go to the buyer's Inventory, medical items to Doctor Rook and materials to the plank pile; the
--- Vial works straight away
+-- Barriers go to Build Mode's shared stock, slugs to the buyer's Inventory, medical items to Doctor Rook and
+-- materials to the plank pile; the Vial works straight away
 function SiegeShop:BuyFromMarkel(rules, match, side, name)
     local state = rules:GetKing(side)
     local item = nil
@@ -144,7 +144,7 @@ function SiegeShop:BuyFromMarkel(rules, match, side, name)
     elseif name == "Shells" then
         rules.Shells += item.Stack
     elseif SiegeConfig.IsBarrier(name) then
-        state.Barriers[name] = (state.Barriers[name] or 0) + 1
+        rules.Barriers[name] = (rules.Barriers[name] or 0) + 1
     elseif SiegeConfig.Items[name] then
         rules.Stock[name] = (rules.Stock[name] or 0) + 1
     elseif SiegeConfig.Slugs[name] then

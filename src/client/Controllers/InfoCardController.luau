@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 
 local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local SiegeConfig = require(ReplicatedStorage.Shared.Siege.SiegeConfig)
+local BossConfig = require(ReplicatedStorage.Shared.Boss.BossConfig)
 local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local ExpeditionArt = require(ReplicatedStorage.Shared.Expedition.ExpeditionArt)
@@ -34,6 +35,8 @@ local MOVES = {
     Rook = "Slides in straight lines",
     Queen = "Slides in any direction",
     King = "Steps 1 tile, fires a shotgun",
+    -- Boss Events Kings that carry a scepter instead
+    ScepterKing = "Steps 1 tile, swings a scepter",
     FallenKnight = "Moves like a King and a Knight",
     FallenPawn = "Steps forward or 1 tile like a King",
     FallenBishop = "Slides diagonally or steps like a King",
@@ -153,7 +156,11 @@ end
 local function GetPieceProfile(piece)
     local damage
 
-    if piece.Type == "King" then
+    if piece.Type == "King" and piece.ShotgunName == "None" then
+        -- Boss Events Kings hit with their own weapon (the Monarch's Royal Scepter)
+        local boss = BossConfig[piece.ClassName]
+        damage = boss and boss.Scepter and string.format("Royal Scepter: %d dmg", boss.Scepter.DAMAGE) or ""
+    elseif piece.Type == "King" then
         damage = GetGunDamage(piece.ShotgunName or ShotgunConfig.ENEMY_KING, piece.ClassName, 0) .. " dmg"
     elseif SiegeConfig.IsBarrier(piece.Type) then
         damage = string.format("Repair in Build Mode: +%d%%", SiegeConfig.REPAIR_SHARE * 100)
@@ -173,7 +180,17 @@ local function GetPieceProfile(piece)
 
     local class = piece.Type == "King" and GetClassLine(piece.ClassName) or nil
 
-    return {Key = piece.Id, Rig = piece.Rig, Type = piece.Type, Name = name, Damage = damage, Class = class}
+    -- Boss Events Kings go by their boss name and show their weapon, not the playable class's passive
+    local boss = piece.Type == "King" and piece.ShotgunName == "None" and BossConfig[piece.ClassName]
+    local moves = nil
+
+    if boss then
+        name = boss.DisplayName
+        class = nil
+        moves = MOVES.ScepterKing
+    end
+
+    return {Key = piece.Id, Rig = piece.Rig, Type = piece.Type, Name = name, Damage = damage, Class = class, Moves = moves}
 end
 
 -- Any piece under the mouse, the player's King included
@@ -229,7 +246,7 @@ local function ShowProfile(profile)
         profileDamage.Text = ""
     else
         -- Without a moves line, the damage moves up into its spot
-        local moves = not profile.HideMoves and MOVES[profile.Type] or ""
+        local moves = profile.Moves or not profile.HideMoves and MOVES[profile.Type] or ""
         profileMoves.Text = moves ~= "" and moves or profile.Damage
         profileDamage.Text = moves ~= "" and profile.Damage or ""
     end

@@ -36,6 +36,8 @@ local SiegeConfig = {
     -- After an early clear and during the intermission only moving, reloading, repairing, reviving and the Inventory's
     -- items can be used
     FREE_PLAY_ACTIONS = {Move = true, Reload = true, Revive = true},
+    -- A King hops through up to this many Light Barriers stacked in a line in one move
+    PASS_GATES = 2,
 
     -- The intermission's camp on the 10x10 board, solid while it's up: the wagon tavern on D8-F9 (WAGON_TILE is the
     -- middle of its front) with the merchants standing in front of it
@@ -264,6 +266,34 @@ local SiegeConfig = {
         {Type = "HeavyBarrier", Row = 1, Columns = {3, 8}},
         {Type = "LightBarrier", Row = 3, Columns = {5, 6}},
     },
+
+    -- Practice's Base Builder starts from one of these, in this order; Custom is an empty board
+    TEMPLATE_ORDER = {"Classic", "Stronghold", "TwinGates", "Custom"},
+    TEMPLATE_NAMES = {Classic = "Classic", Stronghold = "Stronghold", TwinGates = "Twin Gates", Custom = "Custom"},
+}
+
+-- Base Builder templates on the 10x10 board. Build Mode's stock is always the Classic layout's barriers, less the
+-- ones a template puts up
+SiegeConfig.Templates = {
+    Classic = SiegeConfig.Layout,
+    -- The outer wall, then two pillars running down to the base with Light Barriers on row 2
+    Stronghold = {
+        {Type = "HeavyBarrier", Row = 5, Columns = {1, 2, 3, 4, 7, 8, 9, 10}},
+        {Type = "LightBarrier", Row = 5, Columns = {5, 6}},
+        {Type = "HeavyBarrier", Row = 4, Columns = {4, 7}},
+        {Type = "HeavyBarrier", Row = 3, Columns = {4, 7}},
+        {Type = "LightBarrier", Row = 2, Columns = {4, 7}},
+        {Type = "HeavyBarrier", Row = 1, Columns = {4, 7}},
+    },
+    -- A two-thick middle with a pair of Light gates on each side, and side walls bending in toward the base
+    TwinGates = {
+        {Type = "HeavyBarrier", Row = 5, Columns = {1, 4, 5, 6, 7, 10}},
+        {Type = "LightBarrier", Row = 5, Columns = {2, 3, 8, 9}},
+        {Type = "HeavyBarrier", Row = 4, Columns = {1, 4, 5, 6, 7, 10}},
+        {Type = "HeavyBarrier", Row = 3, Columns = {1, 10}},
+        {Type = "HeavyBarrier", Row = 2, Columns = {2, 9}},
+    },
+    Custom = {},
 }
 
 function SiegeConfig.IsBarrier(pieceType)
@@ -398,17 +428,96 @@ function SiegeConfig.GetLayout()
     return layout
 end
 
--- A King walks through a passable barrier: two tiles in a straight or diagonal line, the barrier in the middle
--- Returns the middle tile when the move is a pass-through
+-- A template's walls for the board in play. On co-op's bigger boards Classic is GetLayout, and the others are shifted
+-- to the middle with their outer wall carried on to both edges in Heavy Barriers
+function SiegeConfig.GetTemplateLayout(template)
+    if template == "Classic" then return SiegeConfig.GetLayout() end
+
+    local layers = SiegeConfig.Templates[template] or {}
+    local size = BoardConfig.SIZE
+    if size == BoardConfig.DEFAULT_SIZE then return layers end
+
+    local layout = {}
+    local first = BoardConfig.Shift(1, 1)
+    local last = BoardConfig.Shift(BoardConfig.DEFAULT_SIZE, 1)
+
+    for _, layer in ipairs(layers) do
+        local columns = {}
+        local row = layer.Row
+
+        for _, column in ipairs(layer.Columns) do
+            local shifted
+            shifted, row = BoardConfig.Shift(column, layer.Row)
+            table.insert(columns, shifted)
+        end
+
+        table.insert(layout, {Type = layer.Type, Row = row, Columns = columns})
+    end
+
+    -- Only when the template's outer wall reaches the edges, so it stays closed on the wider board
+    local edges = {}
+    for _, layer in ipairs(layers) do
+        if layer.Row == SiegeConfig.OUTER_ROW then
+            edges[1] = edges[1] or table.find(layer.Columns, 1) ~= nil
+            edges[2] = edges[2] or table.find(layer.Columns, BoardConfig.DEFAULT_SIZE) ~= nil
+        end
+    end
+
+    if edges[1] and edges[2] then
+        local columns = {}
+
+        for column = 1, size do
+            if column < first or column > last then
+                table.insert(columns, column)
+            end
+        end
+
+        table.insert(layout, 1, {Type = "HeavyBarrier", Row = SiegeConfig.OUTER_ROW, Columns = columns})
+    end
+
+    return layout
+end
+
+-- Build Mode's barriers at the start of a run: enough for any template on the board in play, the most of each type
+-- any of them uses
+function SiegeConfig.GetTemplateStock()
+    local stock = {}
+
+    for _, template in ipairs(SiegeConfig.TEMPLATE_ORDER) do
+        local counts = {}
+
+        for _, layer in ipairs(SiegeConfig.GetTemplateLayout(template)) do
+            counts[layer.Type] = (counts[layer.Type] or 0) + #layer.Columns
+        end
+
+        for name, count in pairs(counts) do
+            stock[name] = math.max(stock[name] or 0, count)
+        end
+    end
+
+    return stock
+end
+
+-- A King walks through passable barriers in a straight or diagonal line, up to PASS_GATES of them stacked, landing on
+-- the tile right behind the last. Returns the passed barriers' tiles ({column, row}) when the move is a pass-through
 function SiegeConfig.GetPassThrough(fromColumn, fromRow, toColumn, toRow, getTypeAt)
     local columnStep, rowStep = toColumn - fromColumn, toRow - fromRow
-    if math.max(math.abs(columnStep), math.abs(rowStep)) ~= 2 then return nil end
-    if columnStep % 2 ~= 0 or rowStep % 2 ~= 0 then return nil end
+    local reach = math.max(math.abs(columnStep), math.abs(rowStep))
+    if reach < 2 or reach > SiegeConfig.PASS_GATES + 1 then return nil end
+    if columnStep ~= 0 and math.abs(columnStep) ~= reach then return nil end
+    if rowStep ~= 0 and math.abs(rowStep) ~= reach then return nil end
 
-    local middleColumn, middleRow = fromColumn + columnStep / 2, fromRow + rowStep / 2
-    if not SiegeConfig.IsPassable(getTypeAt(middleColumn, middleRow)) then return nil end
+    local columnDirection, rowDirection = math.sign(columnStep), math.sign(rowStep)
+    local gates = {}
 
-    return middleColumn, middleRow
+    for step = 1, reach - 1 do
+        local column, row = fromColumn + columnDirection * step, fromRow + rowDirection * step
+        if not SiegeConfig.IsPassable(getTypeAt(column, row)) then return nil end
+
+        table.insert(gates, {column, row})
+    end
+
+    return gates
 end
 
 function SiegeConfig.IsBossWave(wave)

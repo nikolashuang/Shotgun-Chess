@@ -86,6 +86,25 @@ function SiegeService.CreateMatch(player)
     return match
 end
 
+-- Practice's Base Builder: the player's loadout on a Siege board set up from a template (Custom: empty), building
+-- with the standard walls' barriers. Nothing is paid, and it lasts until he leaves
+function SiegeService.CreateBuilderMatch(player, template)
+    BoardConfig.SIZE = BoardConfig.DEFAULT_SIZE
+
+    if not SiegeConfig.Templates[template] then
+        template = "Custom"
+    end
+
+    local rules = SiegeRules.new(true, template)
+    local shotgun, class = LoadoutService.GetLoadout(player)
+    local match = MatchClass.new(player, shotgun, class, {}, SiegeConfig.AI_RATING)
+
+    NewRules(match, rules)
+    match.King:SetTile(SiegeConfig.GetKingTile())
+
+    return match
+end
+
 -- Co-op: one board for the party, grown like co-op Expedition's, with the Kings side by side behind the doors and
 -- the first wave sized for everyone
 function SiegeService.CreateCoopMatch(players, onEnded)

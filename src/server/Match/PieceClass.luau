@@ -38,12 +38,14 @@ function PieceClass.new(id, pieceType, team, column, row)
     return self
 end
 
--- A Regent's Rally adds to its allies' damage until the next enemy turn
+-- A Regent's Rally adds to its allies' damage until the next enemy turn, and so do the Monarch boss's Morale and
+-- Unyielding
 function PieceClass:GetDamage()
     local base = PieceConfig.Damage[self.Type] or 0
+    local buffs = (self.RallyDamage or 0) + (self.MoraleDamage or 0) + (self.UnyieldingDamage or 0)
 
     -- A penalty (the Puppeteer Doll) never takes a piece that hits below 1
-    return math.max(base + self.DamageBonus + (self.RallyDamage or 0), math.min(base, 1))
+    return math.max(base + self.DamageBonus + buffs, math.min(base, 1))
 end
 
 -- Returns the health actually lost
