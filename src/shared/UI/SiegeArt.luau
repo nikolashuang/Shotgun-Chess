@@ -26,7 +26,7 @@ local SiegeArt = {
         Monarch = "rbxassetid://126606873891130",
         Hunter = "rbxassetid://122964361782854",
         Outlaw = "rbxassetid://72008393218930",
-        Gunslinger = "rbxassetid://132635413461032",
+        Gunslinger = "rbxassetid://93437608947543",
         Reaper = "rbxassetid://72034626405765",
         HonoredOne = "rbxassetid://100088684271121",
     },
