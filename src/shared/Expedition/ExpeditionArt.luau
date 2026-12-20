@@ -158,17 +158,20 @@ local ExpeditionArt = {
     EYE_RECT = {944 / 1672, 460 / 941, 48 / 1672, 40 / 941},
 
     -- Artifact icons: 32x32 Hi-Bit sprites drawn at 3x in ARTIFACT_TILE slots, ARTIFACT_COLUMNS to a row, each
-    -- ARTIFACT_PAD in from its slot's corner; built by art/tools/build_artifacts.py (Dec 1 2026)
-    ARTIFACT_ICONS = "rbxassetid://71383556667321",
+    -- ARTIFACT_PAD in from its slot's corner; built by art/tools/build_artifacts.py (Dec 1 2026). The Siege-only row
+    -- (24-29) and the redrawn Badge of Honor, Double Edged and Shackled Dolls come from art/tools/pixelate_siege_artifacts.py
+    -- (Dec 18 2026)
+    ARTIFACT_ICONS = "rbxassetid://94322455080423",
     ARTIFACT_TILE = 100,
     ARTIFACT_SPRITE = 96,
     ARTIFACT_PAD = 2,
     ARTIFACT_COLUMNS = 6,
     ArtifactOrder = {
-        EnchantedBead = 0, HornFlute = 1, GuardianToken = 2, GuardianTotem = 3, HandcraftedScope = 4, CalvaryDrape = 5,
+        EnchantedBead = 0, HornFlute = 1, GuardianToken = 2, GuardianTotem = 3, HandcraftedScope = 4, CavalryDrape = 5,
         Bandolier = 6, MagicEmblem = 7, StealthCloth = 8, KingsPillow = 9, BellowingTrumpet = 10, BadgeOfHonor = 11,
         WingedBoots = 12, SilverHorseshoe = 13, GoldenToad = 14, PristinePocketWatch = 15, RoyalBloodVial = 16, WornCleats = 17,
         DoubleEdgedDoll = 18, FlameDoll = 19, StrawDoll = 20, GluttonousDoll = 21, ShackledDoll = 22, PuppeteerDoll = 23,
+        InfantryBadge = 24, RoyalInfantryPendant = 25, HardHat = 26, SluggishDoll = 27, ResourceDoll = 28, LiegeDoll = 29,
     },
 }
 

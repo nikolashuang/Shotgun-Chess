@@ -7,6 +7,8 @@ local PieceRules = require(ReplicatedStorage.Shared.Board.PieceRules)
 local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
+local ExpeditionArt = require(ReplicatedStorage.Shared.Expedition.ExpeditionArt)
+local SiegeConfig = require(ReplicatedStorage.Shared.Siege.SiegeConfig)
 local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
 local AnimatedSpriteClass = require(script.Parent.Parent.UI.AnimatedSpriteClass)
 local ProfileController = require(script.Parent.ProfileController)
@@ -23,6 +25,14 @@ local GRID_SIZE = 7
 local CENTER = 5
 -- Sliding pieces capture along the same rays they move on
 local SLIDERS = {Rook = true, Bishop = true, Queen = true, FallenRook = true, FallenBishop = true, Necromancer = true}
+local TAB_ON_COLOR = Color3.fromHex("9C574B")
+local TAB_OFF_COLOR = Color3.fromHex("332A35")
+local MODE_TEXT = {
+    Enemies = {Title = "Enemy Index", Hint = "Pick an enemy to learn how it fights", Empty = "Kill an enemy to add it to your Index."},
+    Items = {Title = "Item Index", Hint = "Pick an Artifact to see what it does", Empty = "Pick up an Artifact to add it to your Index."},
+}
+-- Enemy-only parts of the info panel, hidden on the Items page
+local ENEMY_PARTS = {"Stats", "MovesTitle", "MoveGrid", "Legend"}
 
 local cards = {}
 -- Entry id -> its card's sprite, hidden until the enemy has been killed
@@ -33,6 +43,16 @@ local isShowingAll = false
 local info = nil
 local portrait = nil
 local gridTiles = {}
+-- "Enemies" or "Items": which list the Index shows
+local mode = "Enemies"
+local indexBox = nil
+-- Artifact name -> its card, and the names in card order
+local itemCards = {}
+local itemNames = {}
+local selectedItem = nil
+-- Where the Notes sit on the Enemies page; the Items page stretches them under the name
+local notesPosition = nil
+local notesSize = nil
 
 -- Turns the Index card grid and info panel into the enemy encyclopedia in the Armory
 local IndexController = {}
@@ -147,6 +167,14 @@ end
 -- Nothing picked yet: every field waits for a kill
 local function ClearInfo()
     selectedId = nil
+    selectedItem = nil
+
+    for _, itemCard in pairs(itemCards) do
+        itemCard.UIStroke.Color = CARD_STROKE_COLOR
+        itemCard.UIStroke.Thickness = 2
+    end
+
+    ExpeditionArt.SetArtifactIcon(info.Portrait.Stage, nil)
 
     for _, card in pairs(cards) do
         card.UIStroke.Color = CARD_STROKE_COLOR
@@ -157,7 +185,7 @@ local function ClearInfo()
     info.Where.Text = ""
     info.Stats.Health.Text = "Health: ???"
     info.Stats.Damage.Text = "Damage: ???"
-    info.Notes.Text = "Kill an enemy to add it to your Index."
+    info.Notes.Text = MODE_TEXT[mode].Empty
 
     if portrait then
         portrait:Destroy()
@@ -194,6 +222,94 @@ local function Select(entry)
     portrait.Image.ZIndex = info.Portrait.Stage.ZIndex + 1
 
     DrawGrid(entry)
+end
+
+--ITEMS--
+
+local function IsItemFound(name)
+    return isShowingAll or (ProfileController.Data.IndexItems or {})[name] == true
+end
+
+-- Expedition Artifacts in their icon order, then the Siege-only ones by name
+local function GetItemNames()
+    local names = {}
+
+    for name in pairs(ExpeditionConfig.Artifacts.Pool) do
+        table.insert(names, name)
+    end
+
+    table.sort(names, function(a, b)
+        local orderA = ExpeditionArt.ArtifactOrder[a] or math.huge
+        local orderB = ExpeditionArt.ArtifactOrder[b] or math.huge
+        if orderA ~= orderB then return orderA < orderB end
+
+        return a < b
+    end)
+
+    return names
+end
+
+local function GetItemWhere(name)
+    local artifact = ExpeditionConfig.Artifacts.Pool[name]
+    local places = {}
+
+    if not artifact.SiegeOnly then
+        table.insert(places, artifact.Cursed and "Expedition (Minsky's Market)" or "Expedition")
+    end
+
+    if SiegeConfig.Minsky.Artifacts[name] or SiegeConfig.Minsky.Dolls[name] then
+        table.insert(places, "Siege (Minsky)")
+    end
+
+    return "Found in: " .. table.concat(places, ", ")
+end
+
+local function SelectItem(name)
+    if not IsItemFound(name) then return end
+
+    local artifact = ExpeditionConfig.Artifacts.Pool[name]
+    selectedItem = name
+
+    for itemName, itemCard in pairs(itemCards) do
+        itemCard.UIStroke.Color = itemName == name and SELECTED_COLOR or CARD_STROKE_COLOR
+        itemCard.UIStroke.Thickness = itemName == name and 3 or 2
+    end
+
+    if portrait then
+        portrait:Destroy()
+        portrait = nil
+    end
+
+    info.EnemyName.Text = artifact.DisplayName
+    info.Where.Text = GetItemWhere(name)
+    info.Notes.Text = artifact.Description
+    ExpeditionArt.SetArtifactIcon(info.Portrait.Stage, name, 1)
+end
+
+local function RefreshItems()
+    local firstFound = nil
+
+    for _, name in ipairs(itemNames) do
+        local itemCard = itemCards[name]
+        local isFound = IsItemFound(name)
+
+        itemCard.EnemyName.Text = isFound and ExpeditionConfig.Artifacts.Pool[name].DisplayName or "???"
+        itemCard.Unknown.Visible = not isFound
+        itemCard.AutoButtonColor = isFound
+        ExpeditionArt.SetArtifactIcon(itemCard.Stage, isFound and name or nil, 1)
+
+        if isFound and not firstFound then
+            firstFound = name
+        end
+    end
+
+    if selectedItem and IsItemFound(selectedItem) then
+        SelectItem(selectedItem)
+    elseif firstFound then
+        SelectItem(firstFound)
+    else
+        ClearInfo()
+    end
 end
 
 local function BuildGrid(gridFrame)
@@ -251,6 +367,22 @@ function IndexController.Build(box)
         card.Parent = list
     end
 
+    itemNames = GetItemNames()
+
+    for itemOrder, itemName in ipairs(itemNames) do
+        local itemCard = template:Clone()
+        itemCard.Name = itemName
+        itemCard.LayoutOrder = itemOrder
+        itemCard.Visible = false
+
+        itemCard.Activated:Connect(function()
+            SelectItem(itemName)
+        end)
+
+        itemCards[itemName] = itemCard
+        itemCard.Parent = list
+    end
+
     -- Square cards at any screen size
     local function Resize()
         local width = list.AbsoluteSize.X * layout.CellSize.X.Scale
@@ -259,6 +391,18 @@ function IndexController.Build(box)
 
     list:GetPropertyChangedSignal("AbsoluteSize"):Connect(Resize)
     Resize()
+
+    indexBox = box
+    notesPosition = info.Notes.Position
+    notesSize = info.Notes.Size
+
+    local tabs = box:WaitForChild("ModeTabs")
+    tabs.EnemiesButton.Activated:Connect(function()
+        IndexController.SetMode("Enemies")
+    end)
+    tabs.ItemsButton.Activated:Connect(function()
+        IndexController.SetMode("Items")
+    end)
 
     local devButton = box:WaitForChild("DevButton")
     devButton.Visible = DevConfig.IsDev(Players.LocalPlayer)
@@ -272,8 +416,51 @@ function IndexController.Build(box)
     IndexController.Refresh()
 end
 
+-- Swaps the card grid and info panel between enemies and Artifacts
+function IndexController.SetMode(newMode)
+    mode = newMode
+
+    local isItems = mode == "Items"
+    local tabs = indexBox.ModeTabs
+
+    tabs.EnemiesButton.BackgroundColor3 = isItems and TAB_OFF_COLOR or TAB_ON_COLOR
+    tabs.ItemsButton.BackgroundColor3 = isItems and TAB_ON_COLOR or TAB_OFF_COLOR
+    indexBox.Title.Text = MODE_TEXT[mode].Title
+    indexBox.Hint.Text = MODE_TEXT[mode].Hint
+    indexBox.List.CanvasPosition = Vector2.zero
+
+    for _, card in pairs(cards) do
+        card.Visible = not isItems
+    end
+
+    for _, child in ipairs(indexBox.List:GetChildren()) do
+        if child:IsA("GuiButton") and child.Name:sub(1, 5) == "Empty" then
+            child.Visible = not isItems
+        end
+    end
+
+    for _, itemCard in pairs(itemCards) do
+        itemCard.Visible = isItems
+    end
+
+    for _, partName in ipairs(ENEMY_PARTS) do
+        info[partName].Visible = not isItems
+    end
+
+    info.Notes.Position = isItems and UDim2.fromScale(0.04, 0.37) or notesPosition
+    info.Notes.Size = isItems and UDim2.fromScale(0.92, 0.4) or notesSize
+
+    IndexController.Refresh()
+end
+
 -- Killed enemies show their card; the rest stay a question mark until the first kill
 function IndexController.Refresh()
+    if mode == "Items" then
+        RefreshItems()
+        return
+    end
+
+    ExpeditionArt.SetArtifactIcon(info.Portrait.Stage, nil)
     local firstUnlocked = nil
 
     for _, entry in ipairs(IndexConfig.Entries) do

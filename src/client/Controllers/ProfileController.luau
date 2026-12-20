@@ -15,6 +15,8 @@ ProfileController.Data = {
     Skins = {Board = {}, Shotgun = {}, Piece = {}},
     -- Index entry id -> true for every enemy kind the player has killed
     IndexKills = {},
+    -- Artifact name -> true for every Artifact the player has held
+    IndexItems = {},
 }
 
 function ProfileController.OnChanged(callback)

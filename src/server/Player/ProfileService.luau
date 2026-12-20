@@ -70,6 +70,8 @@ local function NewData()
         Receipts = {},
         -- Index entry id -> true for every kind of enemy the player has killed; the Index only shows these
         IndexKills = {},
+        -- Artifact name -> true for every Artifact the player has held; the Index's Items page only shows these
+        IndexItems = {},
         -- The version of the tutorial last finished or skipped; anything below TutorialConfig.VERSION plays it again
         TutorialVersion = 0,
         -- Played on a phone or tablet before; the first mobile visit offers the tutorial again with touch controls
@@ -78,6 +80,20 @@ local function NewData()
 end
 
 -- Fills in fields added after a profile was first saved
+-- Artifacts renamed since a profile was saved: old name -> new name
+local RENAMED_ARTIFACTS = {CalvaryDrape = "CavalryDrape"}
+
+-- Swaps old Artifact names anywhere in a saved run (its Artifacts, checkpoint and shop stock)
+local function RenameArtifacts(value)
+    for key, item in pairs(value) do
+        if typeof(item) == "table" then
+            RenameArtifacts(item)
+        elseif RENAMED_ARTIFACTS[item] then
+            value[key] = RENAMED_ARTIFACTS[item]
+        end
+    end
+end
+
 local function Reconcile(data)
     -- Replaced by TutorialVersion, so every player (testers included) goes through the tutorial once
     data.TutorialDone = nil
@@ -126,6 +142,17 @@ local function Reconcile(data)
     -- The old Campaign's progress and runs, replaced by the Expedition
     data.Nodes = nil
     data.Runs = nil
+
+    for oldName, newName in pairs(RENAMED_ARTIFACTS) do
+        if data.IndexItems[oldName] then
+            data.IndexItems[oldName] = nil
+            data.IndexItems[newName] = true
+        end
+    end
+
+    if data.Expedition then
+        RenameArtifacts(data.Expedition)
+    end
 
     -- A run through a region that no longer exists (renamed during playtesting) can't be played, so it's dropped
     local run = data.Expedition
@@ -220,6 +247,7 @@ function ProfileService.Sync(player)
         Keybinds = data.Keybinds,
         Skins = data.Skins,
         IndexKills = data.IndexKills,
+        IndexItems = data.IndexItems,
         TutorialDone = data.TutorialVersion >= TutorialConfig.VERSION,
         MobileSeen = data.MobileSeen,
     })
@@ -240,6 +268,23 @@ function ProfileService.RecordKill(player, entryId)
 
     profile.Data.IndexKills[entryId] = true
     ProfileService.Sync(player)
+end
+
+-- Marks Artifacts as found for the Index; returns whether any were new so the caller can sync
+function ProfileService.RecordItems(player, names)
+    local profile = Profiles[player]
+    if not profile then return false end
+
+    local isNew = false
+
+    for _, name in pairs(names) do
+        if not profile.Data.IndexItems[name] then
+            profile.Data.IndexItems[name] = true
+            isNew = true
+        end
+    end
+
+    return isNew
 end
 
 function ProfileService.AddGold(player, amount)

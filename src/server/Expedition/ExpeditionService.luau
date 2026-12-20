@@ -106,6 +106,12 @@ local function SaveSoon(player)
 end
 
 local function Changed(player)
+    local run = GetRun(player)
+
+    if run and run.Artifacts then
+        ProfileService.RecordItems(player, run.Artifacts)
+    end
+
     ProfileService.Sync(player)
     SaveSoon(player)
 end

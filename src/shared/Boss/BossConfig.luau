@@ -75,7 +75,9 @@ local BossConfig = {
             FIRST_TURN = 2,
             EVERY = 2,
             RANGE = 2,
-            SHIELD = 1,
+            -- Flat SHIELD plus SHIELD_PERCENT of the piece's max health (rounded up)
+            SHIELD = 2,
+            SHIELD_PERCENT = 0.2,
             DAMAGE = 1,
         },
 

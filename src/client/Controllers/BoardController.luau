@@ -348,6 +348,11 @@ local function GetMoveCost()
     return turnState and turnState.MoveCost or ActionCost.Move
 end
 
+-- The Silver Stock (Siege) makes the turn's first shot free
+local function GetFireCost()
+    return turnState and turnState.FireCost or ActionCost.Fire
+end
+
 local function GetCommandCost(fromColumn, fromRow, toColumn, toRow)
     return BoardRules.GetCommandCost(fromColumn, fromRow, toColumn, toRow, turnState and turnState.CommandTilesPerEnergy)
 end
@@ -784,7 +789,7 @@ local function DrawPreview()
     local honoredAim, honoredCharge = AbilityController.GetHonoredAim()
     -- Disgraced One: Global Slash and Flame Arrow preview the tiles they hit
     local disgracedAim = AbilityController.GetDisgracedAim()
-    local isFiring = selectedAction == "Fire" and CanAct(ActionCost.Fire, "Fire")
+    local isFiring = selectedAction == "Fire" and CanAct(GetFireCost(), "Fire")
 
     ShotgunController.SetLineAim(isDrawnReady and drawn.Range or nil)
     ShotgunController.SetTileAim(disgracedAim or honoredAim)
@@ -915,7 +920,7 @@ local function OnTileClicked(column, row)
     local selectedAction = actionPanel.SelectedAction
 
     if selectedAction == "Fire" then
-        if not TryAct(ActionCost.Fire, "Fire") then return end
+        if not TryAct(GetFireCost(), "Fire") then return end
 
         local weapon = ShotgunController.GetWeapon()
         local mode = ShotgunController.GetMode()
@@ -1742,7 +1747,7 @@ function BoardController.Init(actionPanelController)
             turnState = ...
             ShotgunController.SetWeapon(turnState.Shotgun, turnState.Class, turnState.ShotgunTuning)
             -- Assimilate's bonus move is free
-            actionPanel.SetCosts(IsAssimilating() and 0 or turnState.MoveCost, turnState.CommandTilesPerEnergy)
+            actionPanel.SetCosts(IsAssimilating() and 0 or turnState.MoveCost, turnState.CommandTilesPerEnergy, turnState.FireCost)
 
             -- The Pawn waiting to promote may have been killed
             local promotingId = PromotionController.GetPieceId()

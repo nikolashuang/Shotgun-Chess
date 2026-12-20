@@ -50,8 +50,16 @@ local SNIPERS = {ArcherBishop = true, SharpshooterKnight = true}
 local SCOUT_TRAP_ID_START = 200000
 local ArtifactPool = ExpeditionConfig.Artifacts.Pool
 
--- Horn Flute and Calvary Drape let these actions be used more than once a turn
-local REPEAT_ARTIFACTS = {Command = "HornFlute", Summon = "CalvaryDrape"}
+-- Horn Flute and Cavalry Drape let these actions be used more than once a turn
+local REPEAT_ARTIFACTS = {Command = "HornFlute", Summon = "CavalryDrape"}
+
+-- Siege's dolls scale a hit by a share (side.ShotScale, SummonScale, TakenScale), rounded to the nearest point and
+-- never below 1
+local function ScaleDamage(amount, scale)
+    if not scale or scale == 1 or amount <= 0 then return amount end
+
+    return math.max(math.floor(amount * scale + 0.5), 1)
+end
 
 local EnergyConfig = CombatConfig.Energy
 local UltimateConfig = CombatConfig.Ultimate
@@ -444,6 +452,7 @@ function MatchClass:GetTurnState(side)
         HasMoved = side.HasMoved,
         UsedActions = side.UsedActions,
         MoveCost = self:GetMoveCost(side),
+        FireCost = self:GetFireCost(side),
         CommandTilesPerEnergy = self:GetCommandTilesPerEnergy(side),
         ShotgunTuning = side.King.Tuning,
         Class = side.ClassName,
@@ -1272,6 +1281,12 @@ function MatchClass:SpendEnergy(side, cost, action)
 
     side.Energy -= cost
 
+    -- The Golden Stock lets the King shoot more than once a turn
+    if action == "Fire" then
+        side.ShotsFired += 1
+        if side.ShotsFired < self:GetMaxShots(side) then return end
+    end
+
     if not self:IsRepeatable(action, side) then
         side.UsedActions[action] = true
     end
@@ -1482,6 +1497,11 @@ end
 function MatchClass:ApplyTurnArtifacts(side)
     side.TurnsTaken += 1
 
+    -- Siege's Worn Cleats free the first move of every turn, not just the first of the fight
+    if self.Rules and self.Rules.FreeMoveEveryTurn and self:HasArtifact("WornCleats", side) then
+        side.FreeMoves = 1
+    end
+
     if side.BonusEnergy > 0 then
         side:AddEnergy(side.BonusEnergy)
         side.BonusEnergy = 0
@@ -1534,6 +1554,17 @@ function MatchClass:GetSummonCosts(side)
     end
 
     return costs
+end
+
+function MatchClass:GetMaxShots(side)
+    return self:HasArtifact("GoldenStock", side) and ArtifactPool.GoldenStock.SHOTS or 1
+end
+
+-- The Silver Stock makes the turn's first shot free (only the first, with the Golden Stock too)
+function MatchClass:GetFireCost(side)
+    if side.ShotsFired == 0 and self:HasArtifact("SilverStock", side) then return 0 end
+
+    return ActionCost.Fire
 end
 
 function MatchClass:GetMaxMoves(side)
@@ -1961,7 +1992,8 @@ end
 --ACTION EVENTS--
 
 function MatchClass:Fire(side, targetX, targetY, mode)
-    if not self:CanAct(side, ActionCost.Fire, "Fire") then return end
+    local fireCost = self:GetFireCost(side)
+    if not self:CanAct(side, fireCost, "Fire") then return end
 
     local king = side.King
     if not king:CanFire(mode) then return end
@@ -1971,7 +2003,7 @@ function MatchClass:Fire(side, targetX, targetY, mode)
         if not self:CallAbility(side, "Singularity", targetX, targetY) then return end
 
         king:SpendAmmo(mode)
-        self:SpendEnergy(side, ActionCost.Fire, "Fire")
+        self:SpendEnergy(side, fireCost, "Fire")
         self:CallAbility(side, "OnAllyAttacked", king)
         self:FinishEvent()
         return
@@ -2060,6 +2092,8 @@ function MatchClass:Fire(side, targetX, targetY, mode)
             hitDamage += self.Rules:GetSlugDamage(slugs, hitDamage, shotShells)
         end
 
+        hitDamage = ScaleDamage(hitDamage, side.ShotScale)
+
         -- A hit on a Guard Pawn's shield leaves no bleed, burn, slug effect or knockback
         local isGuarded = self:IsShieldBlocked(piece, king.Row)
         self:DamagePiece(piece, hitDamage, side, true, king.Row)
@@ -2094,7 +2128,7 @@ function MatchClass:Fire(side, targetX, targetY, mode)
 
     king:SpendAmmo(mode)
     self:AddHeat(side, shotType)
-    self:SpendEnergy(side, ActionCost.Fire, "Fire")
+    self:SpendEnergy(side, fireCost, "Fire")
     self:CallAbility(side, "OnAllyAttacked", king)
 
     side:Send("ShotFired", pellets, hitTiles, damaged, shotType)
@@ -2331,8 +2365,14 @@ function MatchClass:Command(side, pieceId, column, row)
         end
 
         -- A Guard Pawn's shield takes a hit from in front of it
-        local damage = piece:GetDamage() + allyBonus
-        local isCapture = self:DamagePiece(target, damage, side, true, piece.Row) and not PieceRules.IsWide(target.Type)
+        local damage = ScaleDamage(piece:GetDamage() + allyBonus, side.SummonScale)
+        local isKill = self:DamagePiece(target, damage, side, true, piece.Row)
+        local isCapture = isKill and not PieceRules.IsWide(target.Type)
+
+        if isKill and not self.isFreePlay and self:HasArtifact("HuntersSouvenir", side) then
+            side:AddEnergy(ArtifactPool.HuntersSouvenir.ENERGY)
+            self:ShowArtifact("HuntersSouvenir", side)
+        end
 
         if isCapture then
             piece.Column = column
@@ -2467,6 +2507,7 @@ function MatchClass:StartTeamTurn(team)
     for _, side in ipairs(sides) do
         side.HasMoved = false
         side.MovesMade = 0
+        side.ShotsFired = 0
         side.UsedActions = {}
         side.hasEndedTurn = false
         side.canResume = false
@@ -2688,6 +2729,7 @@ function MatchClass:SandboxRefill(side)
     side.UsedActions = {}
     side.HasMoved = false
     side.MovesMade = 0
+    side.ShotsFired = 0
 
     side:Send("KingHealed", king.Health)
     self:SendTurnState()
@@ -3308,7 +3350,9 @@ function MatchClass:HurtKing(side, amount)
     -- Absolute Barrier (Honored One)
     if king.isImmune then return end
 
-    if amount > 0 and self:HasArtifact("DoubleEdgedDoll", side) then
+    if side.TakenScale then
+        amount = ScaleDamage(amount, side.TakenScale)
+    elseif amount > 0 and self:HasArtifact("DoubleEdgedDoll", side) then
         amount += ArtifactPool.DoubleEdgedDoll.TAKEN
     end
 
@@ -3491,6 +3535,7 @@ function MatchClass:StartPlayerTurn()
     for _, white in ipairs(whites) do
         white.HasMoved = false
         white.MovesMade = 0
+        white.ShotsFired = 0
         white.UsedActions = {}
         white.isSkipping = false
         white.hasEndedTurn = false

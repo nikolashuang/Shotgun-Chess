@@ -1,8 +1,10 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
 
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 local SiegeConfig = require(ReplicatedStorage.Shared.Siege.SiegeConfig)
 local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
+local ProfileService = require(ServerScriptService.Player.ProfileService)
 
 local ArtifactConfig = ExpeditionConfig.Artifacts
 local ArtifactPool = ArtifactConfig.Pool
@@ -212,27 +214,37 @@ function SiegeShop.GiveArtifact(match, side, name)
     side.ArtifactList = side.ArtifactList or {}
     table.insert(side.ArtifactList, name)
 
+    if side.Player and ProfileService.RecordItems(side.Player, {name}) then
+        ProfileService.Sync(side.Player)
+    end
+
     if name == "HandcraftedScope" or name == "SluggishDoll" then
         local scope = match:HasArtifact("HandcraftedScope", side) and ArtifactPool.HandcraftedScope
         local range = (scope and scope.RANGE or 0) + (match:HasArtifact("SluggishDoll", side) and ArtifactPool.SluggishDoll.RANGE or 0)
         king:SetTuning({Range = range, Width = scope and scope.WIDTH or 0})
-    elseif name == "DoubleEdgedDoll" then
-        local dealt = ArtifactPool.DoubleEdgedDoll.DEALT
-        king.DamageBonus += dealt
-        side.SummonBonus = side.SummonBonus or {Health = 0, Damage = 0}
-        side.SummonBonus.Damage += dealt
-
-        -- The ones already on the board hit harder too
-        for _, piece in pairs(match.Pieces) do
-            if piece.Owner == side then
-                piece.DamageBonus += dealt
-            end
-        end
-    elseif name == "LiegeDoll" then
-        king.DamageBonus -= ArtifactPool.LiegeDoll.DAMAGE
+    elseif Minsky.Scales[name] then
+        SiegeShop.ApplyScales(match, side)
     elseif name == "GuardianToken" then
         side.ArtifactLog.GuardianReady = true
     end
+end
+
+-- The Double Edged, Liege and Puppeteer Dolls scale damage by a share; they multiply together. Summons on the
+-- board are covered too, since a summon's attack is scaled by its King's SummonScale when it hits
+function SiegeShop.ApplyScales(match, side)
+    local scales = {Shot = 1, Summon = 1, Taken = 1}
+
+    for name, doll in pairs(Minsky.Scales) do
+        if match:HasArtifact(name, side) then
+            for kind, scale in pairs(doll) do
+                scales[kind] *= scale
+            end
+        end
+    end
+
+    side.ShotScale = scales.Shot ~= 1 and scales.Shot or nil
+    side.SummonScale = scales.Summon ~= 1 and scales.Summon or nil
+    side.TakenScale = scales.Taken ~= 1 and scales.Taken or nil
 end
 
 -- Minsky buys an artifact back for part of his price, freeing its slot
@@ -256,21 +268,8 @@ function SiegeShop.TakeArtifact(match, side, name)
         local scope = match:HasArtifact("HandcraftedScope", side) and ArtifactPool.HandcraftedScope
         local range = (scope and scope.RANGE or 0) + (match:HasArtifact("SluggishDoll", side) and ArtifactPool.SluggishDoll.RANGE or 0)
         king:SetTuning({Range = range, Width = scope and scope.WIDTH or 0})
-    elseif name == "DoubleEdgedDoll" then
-        local dealt = ArtifactPool.DoubleEdgedDoll.DEALT
-        king.DamageBonus -= dealt
-
-        if side.SummonBonus then
-            side.SummonBonus.Damage -= dealt
-        end
-
-        for _, piece in pairs(match.Pieces) do
-            if piece.Owner == side then
-                piece.DamageBonus -= dealt
-            end
-        end
-    elseif name == "LiegeDoll" then
-        king.DamageBonus += ArtifactPool.LiegeDoll.DAMAGE
+    elseif Minsky.Scales[name] then
+        SiegeShop.ApplyScales(match, side)
     elseif name == "GuardianToken" then
         side.ArtifactLog.GuardianReady = false
     end

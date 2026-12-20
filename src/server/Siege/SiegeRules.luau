@@ -27,6 +27,8 @@ SiegeRules.__index = SiegeRules
 SiegeRules.AdvanceRow = SiegeConfig.BASE_ROW
 -- The Guardian Token's shield is bigger here than in Expeditions
 SiegeRules.GuardianShield = SiegeConfig.Minsky.GUARDIAN_SHIELD
+-- Worn Cleats free the first move of every turn here
+SiegeRules.FreeMoveEveryTurn = true
 
 -- isBuilder makes Practice's Base Builder: the template's walls (SiegeConfig.Templates) and the rest of the standard
 -- walls' barriers in Build Mode's stock, held in the opening intermission for good (no Ready, no waves, no rewards)
@@ -411,6 +413,7 @@ function SiegeRules:SetFreePlay(match, isOn, isQuiet)
             side.UsedActions = {}
             side.HasMoved = false
             side.MovesMade = 0
+            side.ShotsFired = 0
         else
             side.FrozenEnergy = nil
         end

@@ -237,8 +237,9 @@ function MonarchBoss:CastMorale()
 
     for _, piece in ipairs(self:GetAllies()) do
         if BoardRules.GetDistance(king.Column, king.Row, piece.Column, piece.Row) <= morale.RANGE then
-            piece.Shield = (piece.Shield or 0) + morale.SHIELD
-            piece.MoraleShield = morale.SHIELD
+            local moraleShield = morale.SHIELD + math.ceil(piece.MaxHealth * morale.SHIELD_PERCENT)
+            piece.Shield = (piece.Shield or 0) + moraleShield
+            piece.MoraleShield = moraleShield
             piece.MoraleDamage = morale.DAMAGE
             match:SendShield(piece)
             table.insert(self.MoraleIds, piece.Id)

@@ -208,7 +208,7 @@ local SiegeConfig = {
         },
         MEDICAL_MIN = 2,
         MEDICAL_MAX = 5,
-        Vial = {Price = 75, Chance = 0.15},
+        Vial = {Price = 75, Chance = 1},
         Slugs = {Price = 40, Chance = 0.1, COUNT = 20},
         -- Always stocked, as many as the team can pay for; each buy adds COUNT to the team's shells
         Shells = {Price = 30, COUNT = 20, DisplayName = "Shells", Description = "20 shells for the team's Ammo Cabinet."},
@@ -228,15 +228,28 @@ local SiegeConfig = {
         SLOT_PRICE = 150,
         SLOT_MAX_PRICE = 2000,
         DOLL_CHANCE = 0.25,
+        -- Prices set by Nikolas, Dec 18 2026
         Artifacts = {
-            StealthCloth = 90, WingedBoots = 105, GuardianTotem = 120, GuardianToken = 120, HandcraftedScope = 90,
-            SilverHorseshoe = 75, PristinePocketWatch = 90, InfantryBadge = 100, RoyalInfantryPendant = 150, HardHat = 90,
+            StealthCloth = 200, WingedBoots = 180, GuardianTotem = 250, GuardianToken = 120, HandcraftedScope = 150,
+            SilverHorseshoe = 75, PristinePocketWatch = 100, InfantryBadge = 100, RoyalInfantryPendant = 150, HardHat = 90,
+            SilverStock = 90, GoldenStock = 250, WornCleats = 120, PowerClasps = 400, CavalryDrape = 500, HornFlute = 500,
+            HuntersSouvenir = 300,
         },
-        Dolls = {DoubleEdgedDoll = 75, SluggishDoll = 75, ResourceDoll = 75, LiegeDoll = 90},
+        Dolls = {DoubleEdgedDoll = 150, SluggishDoll = 120, ResourceDoll = 120, LiegeDoll = 90, PuppeteerDoll = 90},
         -- Where Siege's version differs from Expedition's
         GUARDIAN_SHIELD = 10,
+        -- Dolls that scale damage by a share instead of a flat amount: Shot (the King's own hits), Summon (his summons'
+        -- attacks) and Taken (every hit on him). Hits are rounded to the nearest point and never drop below 1
+        Scales = {
+            DoubleEdgedDoll = {Shot = 1.1, Summon = 1.1, Taken = 1.1},
+            LiegeDoll = {Shot = 0.95},
+            PuppeteerDoll = {Shot = 0.95, Summon = 0.9},
+        },
         Descriptions = {
             GuardianToken = "When a hit would kill you, gain a 10 health shield first. Recharges every intermission.",
+            WornCleats = "Your first move each turn is free.",
+            DoubleEdgedDoll = "Deal and take 10% more damage from every source.",
+            PuppeteerDoll = "Every Command costs 1 energy. Summons deal 10% less damage and your shotgun 5% less.",
         },
     },
     -- Seconds per tile as a King walks through the camp by himself during the intermission

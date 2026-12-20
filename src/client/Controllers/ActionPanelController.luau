@@ -171,10 +171,15 @@ function ActionPanelController.SetSpecialCost(cost)
 end
 
 -- Artifacts change what the King's step and commands cost
-function ActionPanelController.SetCosts(moveCost, commandTilesPerEnergy)
+function ActionPanelController.SetCosts(moveCost, commandTilesPerEnergy, fireCost)
     local moveLabel = buttonsByAction.Move and buttonsByAction.Move:FindFirstChild("CostLabel")
     if moveLabel and moveCost then
         moveLabel.Text = moveCost == 0 and "Free" or moveCost .. " Energy"
+    end
+
+    local fireLabel = buttonsByAction.Fire and buttonsByAction.Fire:FindFirstChild("CostLabel")
+    if fireLabel and fireCost then
+        fireLabel.Text = fireCost == 0 and "Free" or fireCost .. " Energy"
     end
 
     local commandLabel = buttonsByAction.Command and buttonsByAction.Command:FindFirstChild("CostLabel")

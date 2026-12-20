@@ -1,6 +1,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local CombatConfig = require(ReplicatedStorage.Shared.Combat.CombatConfig)
+local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 
 local EnergyConfig = CombatConfig.Energy
 
@@ -31,6 +32,8 @@ function SideClass.new(match, player, team, king, className)
     -- Steps taken this turn (Winged Boots allow two), and free ones left (Worn Cleats)
     self.MovesMade = 0
     self.FreeMoves = 0
+    -- Shots this turn, for the Silver and Golden Stocks
+    self.ShotsFired = 0
     -- Each action can be used once per turn
     self.UsedActions = {}
 
@@ -74,8 +77,10 @@ function SideClass:AddEnergy(amount)
     self.Energy = math.min(self.Energy + amount, self.MaxEnergy)
 end
 
+-- Power Clasps (Siege) replace the turn's usual gain
 function SideClass:GainEnergy()
-    self:AddEnergy(EnergyConfig.ENERGY_PER_TURN)
+    local clasps = self.Artifacts.PowerClasps and ExpeditionConfig.Artifacts.Pool.PowerClasps
+    self:AddEnergy(clasps and clasps.ENERGY or EnergyConfig.ENERGY_PER_TURN)
 end
 
 -- Sends to this side's player only
