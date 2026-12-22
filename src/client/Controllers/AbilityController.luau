@@ -371,10 +371,8 @@ local function ClickSpecial(className, column, row)
     end
 end
 
--- Bolas only go out when the Hunting Strike spread would catch an enemy they can stun
--- (not campaign Kings; duels, which have a clock, let them stun the rival King)
+-- Bolas only go out when the Hunting Strike spread would catch an enemy, Kings included
 local function ClickHuntingStrike()
-    local canStunKing = board.GetTurnState().Clock ~= nil
     local kingColumn, kingRow = board.GetKingTile()
     local targetX, targetY = board.GetAimPosition()
     local weapon = ShotgunRules.GetWeapon(Classes.Hunter.HuntingStrike.Weapon)
@@ -383,7 +381,7 @@ local function ClickHuntingStrike()
     for _, tile in pairs(hitTiles or {}) do
         local enemy = PieceController.GetAt(tile.Column, tile.Row)
 
-        if enemy and enemy.Team == "Black" and (enemy.Type ~= "King" or canStunKing) then
+        if enemy and enemy.Team == "Black" then
             Send("Ultimate", {X = targetX, Y = targetY})
             return
         end

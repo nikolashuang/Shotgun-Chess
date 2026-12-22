@@ -180,7 +180,15 @@ function AnimatedSpriteClass:SetFrame(frame)
 end
 
 function AnimatedSpriteClass:Play(anim, onFinished)
-    if not self.Rows[anim] then return end
+    -- Nothing interrupts a death: a late hop or hit would drop its onFinished, leaving the dead piece on the board
+    if self.Anim == "Death" then return end
+
+    if not self.Rows[anim] then
+        if onFinished then
+            onFinished()
+        end
+        return
+    end
 
     self.Anim = anim
     self.OnFinished = onFinished

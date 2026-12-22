@@ -4,7 +4,7 @@ Hold the base against waves of pieces. Spec: Nikolas's Siege Mode notes plus his
 
 Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `src/server/Siege/SiegeService.luau`, `src/client/Controllers/SiegeController.luau`, `SupplyRoomController.luau`. Solo Siege is on **Singleplayer → Siege**; the co-op card stays locked.
 
-**Status:** a first solo build is in the game (Dec 8). Done since (Dec 9): the new layout, the door button, all 5 barriers (Spiked, Detonate and Ballista included) with their redrawn sprites and damage stages, repair materials with the plank pile, and the Siege HUD (`SiegeHudController.luau`: action grid, quick select, Inventory, bag count, Summon/Command locked). Also done: door attacks on the base, respawns (75%, skipped turn), boss order and health, Elite Queens, wave holds, region pieces after a boss, wave-11 scaling, the bag on top of the team's shells, Doctor Rook's stock per player, and a placeholder intermission (a Ready button; Minsky and Markel come in Phase 2). Still to build: supply drops and supply room walking.
+**Status:** a first solo build is in the game (Dec 8). Done since (Dec 9): the new layout, the door button, all 5 barriers (Spiked, Detonate and Ballista included) with their redrawn sprites and damage stages, repair materials with the plank pile, and the Siege HUD (`SiegeHudController.luau`: action grid, quick select, Inventory, bag count, Summon/Command locked). Also done: door attacks on the base, respawns (75%), boss order and health, Elite Queens, wave holds, region pieces after a boss, wave-11 scaling, the bag on top of the team's shells, Doctor Rook's stock per player, and a placeholder intermission (a Ready button; Minsky and Markel come in Phase 2). Still to build: supply drops and supply room walking.
 
 ---
 
@@ -48,7 +48,7 @@ Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `
 - Enemy Pawns that reach row 1 (D1, G1 or outside the walls) promote as normal.
 
 ## Kings
-- **Solo respawns:** 3. The King comes back on E2 at **75%** health and **skips his next turn**: it ends at once and the enemies move again.
+- **Solo respawns:** 3. The King comes back on E2 at **75%** health and takes his next turn as normal (Dec 21; it used to be skipped).
 - **Co-op revive (Phase 3):**
   - A fallen King stays standing on his tile, see-through, with his gun dropped. He can't be hit, can't act, and enemies ignore him.
   - Hovering him shows **Revive** over his body during a wave, so players know he can be revived (Dec 11).

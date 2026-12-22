@@ -19,6 +19,7 @@ local BoardEffectsController = require(script.Parent.BoardEffectsController)
 local HonoredEffectsController = require(script.Parent.HonoredEffectsController)
 local DisgracedEffectsController = require(script.Parent.DisgracedEffectsController)
 local MonarchEffectsController = require(script.Parent.MonarchEffectsController)
+local GraveEffectsController = require(script.Parent.GraveEffectsController)
 local BoardSkinController = require(script.Parent.BoardSkinController)
 local LegendaryBoardController = require(script.Parent.LegendaryBoardController)
 local ShotgunController = require(script.Parent.ShotgunController)
@@ -514,7 +515,13 @@ local function GetCommandMoves(piece)
     -- Too close to a rival Disgraced One to move
     if DisgracedEffectsController.IsIntimidated(piece.Team, piece.Rig.Column, piece.Rig.Row) then return {} end
 
-    return FilterAffordable(piece, PieceRules.GetMoves(piece.Type, piece.Team, piece.Rig.Column, piece.Rig.Row, IsOccupied))
+    -- Siege: summons walk through Light Barriers like the King
+    local function GetTypeAt(typeColumn, typeRow)
+        local blocker = PieceController.GetAt(typeColumn, typeRow)
+        return blocker and blocker.Type
+    end
+
+    return FilterAffordable(piece, SiegeConfig.GetSummonMoves(piece.Type, piece.Team, piece.Rig.Column, piece.Rig.Row, IsOccupied, GetTypeAt))
 end
 
 local function GetCommandAttacks(piece)
@@ -608,6 +615,13 @@ local function IsIsolated(piece)
     return true
 end
 
+-- Mirrors MatchClass's ScaleDamage: Siege's dolls scale a hit, rounded to the nearest point and never below 1
+local function ScaleDamage(amount, scale)
+    if not scale or scale == 1 or amount <= 0 then return amount end
+
+    return math.max(math.floor(amount * scale + 0.5), 1)
+end
+
 -- Mirrors MatchClass:Fire's damage; smoke's hit roll isn't shown
 local function GetShotDamage(piece, weapon, shotType)
     local column, row = piece.Rig.Column, piece.Rig.Row
@@ -636,10 +650,14 @@ local function GetShotDamage(piece, weapon, shotType)
         damage += math.ceil(damage * (turnState.Siege.NextSlugShare or 0))
     end
 
-    return damage
+    return ScaleDamage(damage, turnState.ShotScale)
 end
 
+-- The last aim, so the marks can be worked out again when the King's damage changes
+local lastHitTiles, lastShotType = nil, nil
+
 local function OnShotPreviewChanged(hitTiles, shotType)
+    lastHitTiles, lastShotType = hitTiles, shotType
     shotDamage = {}
     shotGuardDamage = {}
 
@@ -685,7 +703,7 @@ local function UpdateCommandDamage()
                     local bonus = empowered and table.find(empowered, selectedPiece.Id) and ClassConfig.Classes.Monarch.Unyielding.Damage or 0
                     -- Expedition summon upgrades
                     bonus += turnState.SummonDamageBonus or 0
-                    previews[target.Id] = (PieceConfig.Damage[selectedPiece.Type] or 0) + bonus
+                    previews[target.Id] = ScaleDamage((PieceConfig.Damage[selectedPiece.Type] or 0) + bonus, turnState.SummonScale)
                 end
             end
         end
@@ -1324,6 +1342,28 @@ local function OnKingAmbushed(column, row)
     BoardController.RefreshPreview()
 end
 
+-- Death's Grasp: a Grave Knight drags the player's King, or a teammate's, to a new tile
+local function OnKingGrasped(grasp)
+    local knight = PieceController.Get(grasp.KnightId)
+    local graspedKing = PieceController.Get(grasp.KingId)
+    local graspedRig = graspedKing and graspedKing.Rig or kingRig
+
+    if not graspedKing then
+        kingColumn = grasp.Column
+        kingRow = grasp.Row
+        TerrainController.SetKingTile(kingColumn, kingRow)
+    end
+
+    if knight and graspedRig then
+        GraveEffectsController.Play(knight.Rig, graspedRig, grasp.Column, grasp.Row)
+    elseif graspedRig then
+        graspedRig:HopTo(grasp.Column, grasp.Row)
+    end
+
+    TerrainController.UpdateLight()
+    BoardController.RefreshPreview()
+end
+
 local function OnBossAbility(_, abilityName)
     ShowBoardCall(abilityName .. "!")
 end
@@ -1529,6 +1569,7 @@ function BoardController.Init(actionPanelController)
         return turnState ~= nil and turnState.Phase == "Over"
     end)
     MonarchEffectsController.Init(board)
+    GraveEffectsController.Init(board)
     BoardGridController.Init(board, BindTile)
     BoardSkinController.Init(board)
     SandboxController.Init(actionPanel)
@@ -1597,6 +1638,7 @@ function BoardController.Init(actionPanelController)
             HonoredEffectsController.Clear()
             DisgracedEffectsController.Clear()
             MonarchEffectsController.Clear()
+            GraveEffectsController.Clear()
             TerrainController.Clear()
             SummonPanelController.SetAllowed(nil)
 
@@ -1624,6 +1666,24 @@ function BoardController.Init(actionPanelController)
             OnPieceAdded(...)
             BoardController.RefreshPreview()
         elseif action == "PieceMoved" then
+            -- Siege: gates a summon walks through swing open like the King's
+            local movedId, movedColumn, movedRow = ...
+            local movedPiece = PieceController.Get(movedId)
+
+            if movedPiece and movedPiece.Team == "White" then
+                local columnStep, rowStep = movedColumn - movedPiece.Rig.Column, movedRow - movedPiece.Rig.Row
+                local reach = math.max(math.abs(columnStep), math.abs(rowStep))
+                local isLine = (columnStep == 0 or math.abs(columnStep) == reach) and (rowStep == 0 or math.abs(rowStep) == reach)
+
+                for step = 1, isLine and reach - 1 or 0 do
+                    local gatePiece = PieceController.GetAt(movedPiece.Rig.Column + math.sign(columnStep) * step, movedPiece.Rig.Row + math.sign(rowStep) * step)
+
+                    if gatePiece and SiegeConfig.IsPassable(gatePiece.Type) then
+                        gatePiece.Rig.Sprite:Play("Swing")
+                    end
+                end
+            end
+
             PieceController.Move(...)
             TerrainController.UpdateLight()
             BoardController.RefreshPreview()
@@ -1665,6 +1725,8 @@ function BoardController.Init(actionPanelController)
             if kingRig then
                 kingRig:SetShield(...)
             end
+        elseif action == "KingGrasped" then
+            OnKingGrasped(...)
         elseif action == "BossAbility" then
             OnBossAbility(...)
         elseif action == "AbilitySound" then
@@ -1729,6 +1791,8 @@ function BoardController.Init(actionPanelController)
             OnKingAmbushed(...)
         elseif action == "PieceDamaged" then
             PieceController.ApplyDamage(...)
+        elseif action == "BoardSwept" then
+            PieceController.Sweep((...), kingRig)
         elseif action == "PieceAttacked" then
             PieceController.Attack(...)
             BoardController.RefreshPreview()
@@ -1781,6 +1845,9 @@ function BoardController.Init(actionPanelController)
             end
             LegendaryBoardController.SetTurn(IsMyTurn())
 
+            -- Upgrades, slugs and buffs change the damage, so the health bar marks are worked out again
+            OnShotPreviewChanged(lastHitTiles, lastShotType)
+            UpdateCommandDamage()
             BoardController.RefreshPreview()
         end
     end)
@@ -1807,6 +1874,7 @@ function BoardController.LeaveMatch()
     HonoredEffectsController.Clear()
     DisgracedEffectsController.Clear()
     MonarchEffectsController.Clear()
+    GraveEffectsController.Clear()
     TerrainController.Clear()
     SummonPanelController.SetAllowed(nil)
     BoardController.RefreshPreview()

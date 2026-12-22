@@ -56,6 +56,8 @@ function SideClass.new(match, player, team, king, className)
     -- 2v2: the player ended their part of the team's turn, is out (king dead, clock out or left), left the match,
     -- or voted to surrender
     self.hasEndedTurn = false
+    -- Siege co-op: the turn his King last fell on
+    self.DownedTurn = nil
     self.isOut = false
     self.isDisconnected = false
     self.wantsSurrender = false

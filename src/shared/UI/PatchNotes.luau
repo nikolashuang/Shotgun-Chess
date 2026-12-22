@@ -1,10 +1,55 @@
 -- Game version shown in the corner of every screen, and the patch notes on the main menu
 -- Bump the last number for each release (a day can have several), and the middle one (resetting the last) only for a huge update
 local PatchNotes = {
-    VERSION = "0.9.5",
+    VERSION = "0.9.8",
 
     -- Newest first
     Releases = {
+        {
+            Version = "0.9.8",
+            Date = "Dec 20",
+            Title = "Siege Fixes",
+            Notes = {
+                "Siege: your summons can now walk through Light Barriers like your King. Rooks, Bishops and Queens slide straight past them, and a one-tile step onto a gate carries on over up to 2 of them, landing right behind. Nothing can stop on a gate.",
+                "Siege: gates swing open when a summon walks through them.",
+                "The white damage marks on enemy health bars now update straight away when your damage changes (upgrades, slugs, buffs), instead of waiting for you to move your aim.",
+                "Damage marks now include Minsky's percentage dolls for both your shots and your summons' attacks, so they match the damage you actually deal.",
+                "Siege: when a Reaper boss dies, his souls dissolve at once. A Reaper on your team keeps the ones he can still take.",
+            },
+        },
+        {
+            Version = "0.9.7",
+            Date = "Dec 19",
+            Title = "Minsky's New Wares",
+            Notes = {
+                "Siege: Minsky has new Artifacts. Silver Stock (90): your first shot each turn is free. Golden Stock (250): shoot twice per turn. Power Clasps (400): gain 3 energy per turn instead of 2. Hunter's Souvenir (300): your summons' kills give you back 1 energy.",
+                "Siege: Worn Cleats (120) now free your first move every turn, not just the first of the fight. Cavalry Drape (500) and Horn Flute (500) let you Summon and Command more than once a turn.",
+                "Siege: with both the Silver and Golden Stock, only the first shot of the turn is free.",
+                "Siege: Minsky's prices have been reworked. Stealth Cloth 200, Winged Boots 180, Guardian Totem 250, Handcrafted Scope 150, Pristine Pocket Watch 100.",
+                "Siege: Minsky's Puppeteer Doll (90) is now sold in Siege: every Command costs 1 energy, your summons deal 10% less damage and your shotgun 5% less.",
+                "Siege: Double Edged Doll now makes you deal and take 10% more damage from every source (150). Liege Doll now lowers your shotgun damage by 5% instead of 2 (90). Sluggish and Resource Dolls cost 120.",
+                "Siege: percentage damage changes round to the nearest point, and a hit never drops below 1.",
+                "Siege: Markel's Royal Blood Vial now shows up every visit.",
+                "The Calvary Drape is now spelled Cavalry Drape.",
+                "Shooting now shows its energy cost on the Shoot button, and reads Free when it costs nothing.",
+                "New icons for the Silver Stock, Golden Stock, Power Clasps and Hunter's Souvenir.",
+                "The Index has a new Items page listing every Artifact you've held, with its description.",
+            },
+        },
+        {
+            Version = "0.9.6",
+            Date = "Dec 15",
+            Title = "Siege Layouts",
+            Notes = {
+                "Siege: a Layout screen opens at the start of every run so you can pick how your base is built: Classic, Stronghold, Twin Gates or Custom (an empty board). Each card shows a preview of the layout.",
+                "Siege: picking a layout puts every barrier back into Build Mode's stock and builds the new one from it. Build Mode has a Layouts button to open the screen again during the opening intermission.",
+                "Siege: Build Mode starts each run with enough barriers for any layout, so every one fits.",
+                "Co-op Siege: the layout is picked by vote. Click a card to vote for it; it goes up once more than half the Kings back it. Each card shows its voters and the votes needed.",
+                "Co-op Siege: Ready and Start Early show the avatars of everyone who has pressed them along the bottom of the button.",
+                "Base Builder: pick a layout to start from on the Practice screen.",
+                "A King standing where a wall goes up is moved to the nearest free tile.",
+            },
+        },
         {
             Version = "0.9.5",
             Date = "Dec 14",

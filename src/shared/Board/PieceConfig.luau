@@ -130,6 +130,8 @@ local PieceConfig = {
     GraveKnight = {
         RANGE = 3,
         COOLDOWN = 3,
+        -- Seconds the claw takes to grab the King and drag him in; the other enemies wait for it
+        GRASP_TIME = 2.2,
     },
 
     -- Prowler Rooks turn invisible for STEALTH_TURNS of the player's turns, then stay visible for COOLDOWN turns

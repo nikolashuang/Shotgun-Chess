@@ -483,6 +483,9 @@ function MatchClass:GetTurnState(side)
         NextShotBonus = side.NextShotBonus,
         DamageBonus = side.King.DamageBonus,
         SummonDamageBonus = side.SummonBonus and side.SummonBonus.Damage or 0,
+        -- Siege's dolls scale the King's and summons' hits, so the damage previews do too
+        ShotScale = side.ShotScale,
+        SummonScale = side.SummonScale,
         SummonHealthBonus = side.SummonBonus and side.SummonBonus.Health or 0,
         SummonCosts = self:GetSummonCosts(side),
         BoardSize = self.Size,
@@ -2389,7 +2392,21 @@ function MatchClass:Command(side, pieceId, column, row)
         return
     end
 
-    if not PieceRules.IsValidMove(piece.Type, piece.Team, piece.Column, piece.Row, column, row, IsBlocked) then return end
+    -- Siege: summons walk through Light Barriers like the King
+    local function GetTypeAt(typeColumn, typeRow)
+        local blocker = self:GetPieceAt(typeColumn, typeRow)
+        return blocker and blocker.Type
+    end
+
+    local isValidMove = false
+    for _, move in ipairs(SiegeConfig.GetSummonMoves(piece.Type, piece.Team, piece.Column, piece.Row, IsBlocked, GetTypeAt)) do
+        if move.Column == column and move.Row == row then
+            isValidMove = true
+            break
+        end
+    end
+
+    if not isValidMove then return end
     if self:IsMoveBlocked(piece) then return end
     if side.Energy < cost then return end
 
@@ -2629,12 +2646,15 @@ function MatchClass:StartEnemyTurn()
     self:UpdateStealth()
 
     -- Grave Knights drag the King in before the rest plan, so they plan around where he lands
-    self:GraveGrasp()
+    local graspCount = self:GraveGrasp()
     if self:CheckDefeat() then return end
 
     local plans = EnemyAIService.PlanTurn(self)
 
-    task.delay(MatchConfig.ENEMY_THINK_TIME, function()
+    -- The rest wait until the King has been dragged in; like the other animations, that follows the player's speed setting
+    local graspTime = graspCount * GraveConfig.GRASP_TIME / (self.Player:GetAttribute("GameSpeed") or 1)
+
+    task.delay(MatchConfig.ENEMY_THINK_TIME + graspTime, function()
         if not self.isActive then return end
         if self.Turn ~= turn then return end
 
@@ -3038,9 +3058,13 @@ function MatchClass:GetGraspTile(knight, side)
     return column, row
 end
 
--- Whether another enemy piece could strike the tile next turn
-function MatchClass:IsCoveredByAllies(knight, column, row)
+-- Whether another enemy piece could strike the King once he's been dragged from his tile to (column, row)
+function MatchClass:IsCoveredByAllies(knight, king, column, row)
+    -- He'll be standing on the new tile, where a Rook, Bishop or Queen's slide has to stop, and gone from the old one
     local function IsBlocked(blockColumn, blockRow)
+        if blockColumn == column and blockRow == row then return true end
+        if blockColumn == king.Column and blockRow == king.Row then return false end
+
         return self:IsOccupied(blockColumn, blockRow)
     end
 
@@ -3059,8 +3083,10 @@ function MatchClass:IsCoveredByAllies(knight, column, row)
 end
 
 -- Before the enemies plan, a ready Grave Knight grabs the nearest King within RANGE and drags him in, when that lands
--- him where another enemy can strike. The grab is the Knight's whole turn
+-- him where another enemy can strike. The grab is the Knight's whole turn. Returns how many Knights grabbed
 function MatchClass:GraveGrasp()
+    local graspCount = 0
+
     for _, knight in pairs(self.Pieces) do
         if knight.Type ~= "GraveKnight" or knight.Team ~= "Black" then continue end
         if knight:IsStunned() or knight.isResting or not self:CanGrasp(knight) then continue end
@@ -3081,16 +3107,19 @@ function MatchClass:GraveGrasp()
         local king = best.King
         local column, row = self:GetGraspTile(knight, best)
 
-        if (column ~= king.Column or row ~= king.Row) and self:IsCoveredByAllies(knight, column, row) then
+        if (column ~= king.Column or row ~= king.Row) and self:IsCoveredByAllies(knight, king, column, row) then
             king:SetTile(column, row)
             knight.GraspTurn = self.Turn
             knight.isResting = true
 
             self:SendAll("BossAbility", knight.Id, "Death's Grasp")
-            self:SendKingMoved(best, "KingMoved")
+            self:SendAll("KingGrasped", {KnightId = knight.Id, KingId = king.Id, Column = column, Row = row})
             self:OnUnitMoved(king)
+            graspCount += 1
         end
     end
+
+    return graspCount
 end
 
 --PROWLERS--
@@ -3521,6 +3550,22 @@ function MatchClass:TickBleed(team)
     end
 end
 
+-- A fresh turn for one King: at the start of the team's turn, or when a teammate gets him back up in the middle of it
+function MatchClass:StartSideTurn(side)
+    side.HasMoved = false
+    side.MovesMade = 0
+    side.ShotsFired = 0
+    side.UsedActions = {}
+    side.isSkipping = false
+    side.hasEndedTurn = false
+    side.canResume = false
+
+    self:CallAbility(side, "OnPlayerTurnStart")
+
+    side:GainEnergy()
+    self:ApplyTurnArtifacts(side)
+end
+
 -- Every King still standing starts his turn together (co-op has several)
 function MatchClass:StartPlayerTurn()
     local whites = self:GetStandingSides()
@@ -3533,18 +3578,7 @@ function MatchClass:StartPlayerTurn()
     self.Turn += 1
 
     for _, white in ipairs(whites) do
-        white.HasMoved = false
-        white.MovesMade = 0
-        white.ShotsFired = 0
-        white.UsedActions = {}
-        white.isSkipping = false
-        white.hasEndedTurn = false
-        white.canResume = false
-
-        self:CallAbility(white, "OnPlayerTurnStart")
-
-        white:GainEnergy()
-        self:ApplyTurnArtifacts(white)
+        self:StartSideTurn(white)
     end
 
     if self.Rules and self.Rules.OnPlayerTurn then

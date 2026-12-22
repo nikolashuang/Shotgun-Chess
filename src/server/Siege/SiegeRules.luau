@@ -73,8 +73,7 @@ function SiegeRules.new(isBuilder, template)
     -- The intermission's camp tiles ({column, row}) while the wagon tavern is on the board, and its stock (SiegeShop)
     self.Camp = nil
     self.Shop = nil
-    -- By side: shells in the King's bag, Silver earned, respawns left, repair materials, his own healing items, and
-    -- whether his next turn is skipped after a respawn
+    -- By side: shells in the King's bag, Silver earned, respawns left, repair materials and his own healing items
     self.Kings = {}
 
     return self
@@ -85,7 +84,7 @@ function SiegeRules:GetKing(side)
 
     if not king then
         -- Each King starts with a full bag on top of the team's shells
-        king = {Bag = SiegeConfig.BAG_SIZE, Silver = 0, EarlyGold = 0, Respawns = SiegeConfig.RESPAWNS, Inventory = {}, isSkipping = false,
+        king = {Bag = SiegeConfig.BAG_SIZE, Silver = 0, EarlyGold = 0, Respawns = SiegeConfig.RESPAWNS, Inventory = {},
             Upgrades = {Damage = 0, Ammo = 0, Bag = 0, Slots = 0}, BagSize = SiegeConfig.BAG_SIZE, isInRoom = false, hasSatOut = false, RoomSpot = nil, LastRoomWalk = 0,
             -- Bought slugs he carries (name -> count), the slug Reload loads (nil for the bag's shells), and the special
             -- slugs in the gun: shell number (1 is at the bottom, the last one fires first) -> slug name
@@ -240,6 +239,17 @@ function SiegeRules:RollWave(wave, match, players)
     return enemies
 end
 
+-- Tells the clients which pieces are really on the board, so they clear away any sprite left over from the last wave
+function SiegeRules:SweepBoard(match)
+    local aliveIds = {}
+
+    for id in pairs(match.Pieces) do
+        table.insert(aliveIds, id)
+    end
+
+    match:SendAll("BoardSwept", aliveIds)
+end
+
 function SiegeRules:SendWave(match)
     self.Wave += 1
     self.NextWaveAt = time() + SiegeConfig.GetWaveTime(self.Wave)
@@ -272,6 +282,8 @@ function SiegeRules:SendWave(match)
             self.isHolding = true
         end
     end
+
+    self:SweepBoard(match)
 
     -- A boss King brings his class's abilities with him
     if SiegeConfig.IsBossWave(self.Wave) then
@@ -376,22 +388,11 @@ function SiegeRules:OnPlayerTurn(match)
 
     self:CheckClear(match)
 
-    -- Kings in the supply room sit the turn out, and a King who just respawned is still getting up: their turns end
-    -- straight away
+    -- Kings in the supply room sit the turn out: their turns end straight away
     for _, side in ipairs(match:GetTeamSides("White")) do
-        local king = self:GetKing(side)
-
-        if king.isInRoom then
+        if self:GetKing(side).isInRoom then
             task.defer(function()
                 self:SitOutTurn(match, side)
-            end)
-        elseif king.isSkipping then
-            king.isSkipping = false
-            side:Send("SiegeCall", "Getting back up - turn skipped")
-            task.defer(function()
-                if match.isActive and match.Phase == "PlayerTurn" then
-                    match:EndTurn(side)
-                end
             end)
         end
     end
@@ -536,6 +537,7 @@ function SiegeRules:StartIntermission(match, isOpening)
     -- The opening intermission's own message stays on screen on the client instead (isOpening in the state)
     if not isOpening then
         match:SendAll("SiegeCall", "Intermission")
+        self:SweepBoard(match)
     end
     match:SendTurnState()
 
@@ -561,6 +563,7 @@ function SiegeRules:DevIntermission(match)
         end
     end
 
+    self:ClearBossSouls(match)
     match.Boss = nil
     self.isHolding = true
     self:CheckCleared(match)
@@ -873,6 +876,7 @@ function SiegeRules:DownKing(match, side)
 
     side.isOut = true
     side.isDowned = true
+    side.DownedTurn = match.Turn
     king.Health = 0
     match.Pieces[king.Id] = nil
     self.Downed[side] = true
@@ -900,17 +904,17 @@ function SiegeRules:Revive(match, side, kingId)
     if not match:CanAct(side, SiegeConfig.REVIVE_COST, "Revive") then return end
 
     match:SpendEnergy(side, SiegeConfig.REVIVE_COST, "Revive")
-
-    -- During a wave he's back for the next turn; this one is over for him
-    if not match.isFreePlay then
-        target.hasEndedTurn = true
-    end
-
     self:RaiseKing(match, target)
     match:SendTurnState()
 end
 
--- Gets a downed King back up with REVIVE_HEALTH of his health
+-- A King getting back up isn't held by a stun from before he fell, so he can use his turn
+function SiegeRules:ShakeOffStun(match, king)
+    king.StunTurns = 0
+    match:ClearEndedStuns()
+end
+
+-- Gets a downed King back up with REVIVE_HEALTH of his health, ready to take his turn
 function SiegeRules:RaiseKing(match, target)
     local downedKing = target.King
 
@@ -920,6 +924,18 @@ function SiegeRules:RaiseKing(match, target)
     target.isDowned = false
     downedKing.Health = math.ceil(downedKing.MaxHealth * SiegeConfig.REVIVE_HEALTH)
     match.Pieces[downedKing.Id] = downedKing
+    self:ShakeOffStun(match, downedKing)
+
+    -- He was down when the team's turn started, so his starts now. One who fell earlier in this same turn only carries
+    -- on with what's left of it, or dying would hand out a second turn
+    if match.Phase == "PlayerTurn" and target.DownedTurn ~= match.Turn then
+        match:StartSideTurn(target)
+
+        -- Nobody gains energy while the board is clear
+        if match.isFreePlay then
+            target.Energy = target.FrozenEnergy or target.Energy
+        end
+    end
 
     match:SendAll("KingRevived", downedKing.Id, downedKing.Health)
     target:Send("KingHealed", downedKing.Health)
@@ -973,13 +989,13 @@ function SiegeRules:Respawn(match, side)
     if king.Respawns <= 0 then return false end
 
     king.Respawns -= 1
-    king.isSkipping = true
 
     -- Off the board while the free tile is found, so his own body doesn't block his start tile
     side.King:SetTile(0, 0)
     local column, row = match:GetNearestFreeTile(SiegeConfig.GetKingTile())
     side.King.Health = math.ceil(side.King.MaxHealth * SiegeConfig.RESPAWN_HEALTH)
     side.King:SetTile(column, row)
+    self:ShakeOffStun(match, side.King)
 
     match:SendKingMoved(side, "KingMoved")
     side:Send("KingHealed", side.King.Health)
@@ -1032,11 +1048,42 @@ function SiegeRules:OnPieceKilled(match, piece, attacker)
     end
 
     if match.Boss and match.Boss.King == piece then
+        self:ClearBossSouls(match)
         match.Boss = nil
         self:AddBossRegion(piece.ClassName)
     end
 
     self:CheckCleared(match)
+end
+
+-- A boss Reaper's souls dissolve with him, except the ones a player's Reaper can still take
+function SiegeRules:ClearBossSouls(match)
+    local boss = match.Boss
+    if not boss or not boss.Souls then return end
+
+    local dissolved = {}
+
+    for soulId in pairs(boss.Souls) do
+        local isClaimed = false
+
+        for _, side in ipairs(match:GetTeamSides("White")) do
+            local souls = side.ClassName == "Reaper" and not side.isOut and side.Ability and side.Ability.Souls
+            if souls and souls[soulId] then
+                isClaimed = true
+                break
+            end
+        end
+
+        if not isClaimed then
+            table.insert(dissolved, soulId)
+        end
+    end
+
+    boss.Souls = {}
+    if #dissolved == 0 then return end
+
+    match:TakeSouls(dissolved)
+    match:SendAll("SoulsRemoved", dissolved)
 end
 
 -- A beaten boss brings all of his region's pieces into the waves for the rest of the run

@@ -2,6 +2,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local PieceRules = require(ReplicatedStorage.Shared.Board.PieceRules)
 local PieceRigClass = require(script.Parent.Parent.UI.PieceRigClass)
+local SpeedController = require(script.Parent.SpeedController)
+
+-- Seconds a sweep waits, so deaths and shots still playing get to finish
+local SWEEP_DELAY = 2
 
 local board = nil
 local pieces = {}
@@ -265,6 +269,38 @@ function PieceController.GetTeamPieces(team)
     end
 
     return teamPieces
+end
+
+-- Takes every leftover rig off the board: any that isn't the player's own King or a piece the server still has
+-- (aliveIds). Co-op Kings are left alone, since a downed one isn't among the server's pieces
+function PieceController.Sweep(aliveIds, kingRig)
+    local leftovers = PieceRigClass.GetRigs()
+    local gone = {}
+
+    if kingRig then
+        leftovers[kingRig] = nil
+    end
+
+    for id, piece in pairs(pieces) do
+        if table.find(aliveIds, id) or (piece.Type == "King" and piece.Team == "White") then
+            leftovers[piece.Rig] = nil
+        else
+            gone[id] = piece
+        end
+    end
+
+    task.delay(SpeedController.Scale(SWEEP_DELAY), function()
+        for id, piece in pairs(gone) do
+            if pieces[id] == piece then
+                pieces[id] = nil
+            end
+        end
+
+        for rig in pairs(leftovers) do
+            dyingRigs[rig] = nil
+            rig:Destroy()
+        end
+    end)
 end
 
 function PieceController.Clear()

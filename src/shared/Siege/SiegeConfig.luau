@@ -3,6 +3,8 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
+local BoardRules = require(ReplicatedStorage.Shared.Board.BoardRules)
+local PieceRules = require(ReplicatedStorage.Shared.Board.PieceRules)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 
 local SiegeConfig = {
@@ -136,7 +138,7 @@ local SiegeConfig = {
     -- Each step also makes every piece worth this many more points (a Pawn 1, 2, 3...): they take more of the wave's
     -- budget, so fewer come, and their kills pay more Silver
     SCALE_POINTS = 1,
-    -- A respawned King comes back with this share of his health and skips his next turn
+    -- A respawned King comes back with this share of his health
     RESPAWN_HEALTH = 0.75,
     AI_RATING = 1000,
     -- The army marches on the base far harder than Expedition armies chase the King
@@ -531,6 +533,47 @@ function SiegeConfig.GetPassThrough(fromColumn, fromRow, toColumn, toRow, getTyp
     end
 
     return gates
+end
+
+-- A summon's moves, carried through Light Barriers like the King: slides keep going past them, and a 1-tile step onto
+-- one carries on in that line over up to PASS_GATES of them, landing right behind. It never stops on one
+function SiegeConfig.GetSummonMoves(pieceType, team, column, row, isOccupied, getTypeAt)
+    local function IsBlocked(blockColumn, blockRow)
+        if SiegeConfig.IsPassable(getTypeAt(blockColumn, blockRow)) then return false end
+
+        return isOccupied(blockColumn, blockRow)
+    end
+
+    local moves = {}
+    local listed = {}
+
+    local function Add(addColumn, addRow)
+        local key = addColumn .. "," .. addRow
+        if listed[key] or isOccupied(addColumn, addRow) then return end
+
+        listed[key] = true
+        table.insert(moves, {Column = addColumn, Row = addRow})
+    end
+
+    for _, move in ipairs(PieceRules.GetMoves(pieceType, team, column, row, IsBlocked)) do
+        local columnStep, rowStep = move.Column - column, move.Row - row
+
+        if not SiegeConfig.IsPassable(getTypeAt(move.Column, move.Row)) then
+            Add(move.Column, move.Row)
+        elseif math.max(math.abs(columnStep), math.abs(rowStep)) == 1 then
+            for step = 2, SiegeConfig.PASS_GATES + 1 do
+                local landColumn, landRow = column + columnStep * step, row + rowStep * step
+                if not BoardRules.IsOnBoard(landColumn, landRow) then break end
+
+                if not SiegeConfig.IsPassable(getTypeAt(landColumn, landRow)) then
+                    Add(landColumn, landRow)
+                    break
+                end
+            end
+        end
+    end
+
+    return moves
 end
 
 function SiegeConfig.IsBossWave(wave)

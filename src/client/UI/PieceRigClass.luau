@@ -85,6 +85,9 @@ local HEALTH_COLORS = {
     Black = Color3.fromHex("C8644F"),
 }
 
+-- Every rig on the board, dying ones included, until it's destroyed
+local activeRigs = {}
+
 local PieceRigClass = {}
 
 PieceRigClass.__index = PieceRigClass
@@ -214,7 +217,13 @@ function PieceRigClass.new(board, pieceType, team, outfit)
     self:CreateHealthBar(board, pieceType, team)
     self:CreateArrow()
 
+    activeRigs[self] = true
+
     return self
+end
+
+function PieceRigClass.GetRigs()
+    return table.clone(activeRigs)
 end
 
 function PieceRigClass:CreateHealthBar(board, pieceType, team)
@@ -689,6 +698,11 @@ local function FlushPending(callback)
     end
 end
 
+-- Draws the rig between tiles without changing its own (a Grave Knight's claw dragging the King)
+function PieceRigClass:PlaceAt(column, row)
+    PlaceRig(self.Rig, column, row)
+end
+
 -- Animates a hop between two board positions without changing the rig's tile
 function PieceRigClass:Hop(fromColumn, fromRow, toColumn, toRow, onLanded)
     if self.HopConnection then
@@ -800,7 +814,7 @@ function PieceRigClass:Lunge(column, row, onHit)
         onHit()
 
         task.delay(SpeedController.Scale(LUNGE_PAUSE), function()
-            if not self.Rig.Parent then return end
+            if not self.Rig.Parent or self.Sprite.Anim == "Death" then return end
 
             self:Hop(strikeColumn, strikeRow, self.Column, self.Row)
         end)
@@ -992,6 +1006,7 @@ end
 function PieceRigClass:Destroy()
     if self.Destroyed then return end
     self.Destroyed = true
+    activeRigs[self] = nil
 
     self:SetStunned(false)
     self:SetMarked(false)
