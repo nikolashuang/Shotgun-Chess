@@ -121,15 +121,12 @@ local SiegeConfig = {
     -- then each is a random one of the five
     BOSS_ORDER = {{"Monarch", "Hunter"}, {"Outlaw", "Gunslinger"}, {"Reaper"}},
     BOSS_CLASSES = {"Monarch", "Hunter", "Outlaw", "Gunslinger", "Reaper"},
-    -- The first boss has BOSS_HEALTH; each later one has BOSS_GROWTH more than the last, adding at most
-    -- BOSS_GROWTH_CAP, rounded up (15, 19, 24, 30...)
-    BOSS_HEALTH = 15,
-    BOSS_GROWTH = 0.25,
-    BOSS_GROWTH_CAP = 15,
+    -- Bosses' base health; it scales with the waves like every other enemy's (50, 78, 108, 138...)
+    BOSS_HEALTH = 50,
     -- The enemies every wave starts from; beating a boss adds all of his region's pieces for the rest of the run
     POOL = {"Pawn", "Knight", "Bishop", "Rook"},
     -- From wave SCALE_FROM, every SCALE_EVERY waves (11, 21, 31...) enemies get SCALE_HEALTH more health (each step
-    -- adding at most SCALE_HEALTH_CAP) and SCALE_DAMAGE more damage. Bosses only follow their own health
+    -- adding at most SCALE_HEALTH_CAP) and SCALE_DAMAGE more damage. Bosses get the health only
     SCALE_FROM = 11,
     SCALE_EVERY = 10,
     SCALE_HEALTH = 0.25,

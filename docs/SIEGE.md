@@ -72,13 +72,13 @@ Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `
     - Wave 30: Bandit (Cliffside) or Gunslinger (Outskirts).
     - Wave 50: Reaper (Gravehollow).
   - From wave 70 on, a random one of the 5. Nikolas will add custom bosses later.
-  - **Boss health:** the first starts at 15. Each later boss has +25% of the previous one's health, adding at most +15, rounded up (15, 19, 24, 30…).
+  - **Boss health:** every boss has 50 base health (Dec 22) and scales with the waves like every other enemy: 50 on wave 10, 78 on wave 30, 108 on wave 50, 138 on wave 70.
 - **Elite waves: 20, 40, 60…** add a Queen on top of the wave's points, and 2 Queens from wave 40.
 - **No new waves while a boss or an Elite wave's Queens are alive.**
 - **Opening intermission (Dec 14):** the run starts in an intermission with no enemies, so the Kings can set up; Ready brings wave 1. It has no wagon camp: Minsky and Markel don't show up and there's no restock (shells and bandages). Kings can still walk around freely. The HUD reads "Setting up" instead of a wave number, "Set up your defenses - press Ready to start wave 1" stays on the board until wave 1 comes, and the Ready button's outline pulses gold until pressed.
 - **Intermission:** starts once every enemy is dead after a boss or Elite wave. No new waves come at all between the boss or Elite wave and the intermission.
 - **New enemies:** beating a boss brings in **all of his region's pieces** for the rest of the run. Example: Monarch adds Regents and Guard Pawns. There's no fixed Regent/Necromancer order.
-- **Scaling from wave 11:** every 10 waves (11, 21, 31…) enemies gain +25% health (each step adding at most +15) and +2 damage. Each step also makes every piece worth +1 point (waves 11–20: Pawn 2, Knight/Bishop 4, Rook 6, Queen 10), so the wave's budget buys fewer of them and the board doesn't overcrowd. Elite Queens are still added on top of the budget. Bosses don't get this; they only follow their own health.
+- **Scaling from wave 11:** every 10 waves (11, 21, 31…) enemies gain +25% health (each step adding at most +15) and +2 damage. Each step also makes every piece worth +1 point (waves 11–20: Pawn 2, Knight/Bishop 4, Rook 6, Queen 10), so the wave's budget buys fewer of them and the board doesn't overcrowd. Elite Queens are still added on top of the budget. Bosses get the health but not the damage (Dec 22).
 
 ## Shells
 - The team pool starts at **200**. Each King also starts with a full bag of **20 extra on top**.

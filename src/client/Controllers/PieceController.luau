@@ -159,6 +159,10 @@ function PieceController.Promote(id, pieceType, health, maxHealth, damage)
             rig:SetStunned(true, piece.StunKind)
         end
 
+        if piece.isUndead then
+            rig:SetUndead()
+        end
+
         piece.Rig = rig
         oldRig:Destroy()
     end)
@@ -211,6 +215,23 @@ function PieceController.SetStealthed(id, isStealthed)
     if not piece then return end
 
     piece.Rig:SetStealthed(isStealthed)
+end
+
+-- Raised by the Reaper boss
+function PieceController.SetUndead(id)
+    local piece = pieces[id]
+    if not piece then return end
+
+    piece.isUndead = true
+    piece.Rig:SetUndead()
+end
+
+-- The Reaper boss's Soul Bar, over his health bar
+function PieceController.SetSoulBar(id, points, maxPoints)
+    local piece = pieces[id]
+    if not piece then return end
+
+    piece.Rig:SetSoulBar(points, maxPoints)
 end
 
 function PieceController.SetMarked(id, isMarked)

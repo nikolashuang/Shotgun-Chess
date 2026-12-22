@@ -45,8 +45,6 @@ function SiegeRules.new(isBuilder, template)
     -- 0 until the opening intermission's Ready brings wave 1
     self.Wave = 0
     self.Bosses = 0
-    -- The last boss's health, for the next one's
-    self.BossHealth = nil
     -- What waves are rolled from; beaten bosses' regions add their pieces
     self.Pool = table.clone(SiegeConfig.POOL)
     -- After a boss or Elite wave no new waves come until every enemy is dead, then the intermission waits for Ready
@@ -160,13 +158,6 @@ function SiegeRules:RollBossClass()
     return classes[self.Random:NextInteger(1, #classes)]
 end
 
-function SiegeRules:NextBossHealth()
-    self.BossHealth = self.BossHealth and SiegeConfig.Grow(self.BossHealth, 1, SiegeConfig.BOSS_GROWTH, SiegeConfig.BOSS_GROWTH_CAP)
-        or SiegeConfig.BOSS_HEALTH
-
-    return self.BossHealth
-end
-
 -- Players still in the run (co-op waves are sized for them)
 function SiegeRules:CountPlayers(match)
     local count = 0
@@ -195,7 +186,7 @@ function SiegeRules:RollWave(wave, match, players)
                 Column = column,
                 Row = row,
                 Class = self:RollBossClass(),
-                MaxHealth = self:NextBossHealth(),
+                MaxHealth = SiegeConfig.BOSS_HEALTH,
                 isBig = true,
             })
             self.Bosses += 1
@@ -223,14 +214,15 @@ function SiegeRules:RollWave(wave, match, players)
 
     table.move(extras, 1, #extras, #enemies + 1, enemies)
 
-    -- Late waves hit harder: everything but the boss gains health and damage
+    -- Late waves hit harder: everything gains health, and everything but the boss gains damage
     local steps = SiegeConfig.GetScaleSteps(wave)
 
     if steps > 0 then
         for _, enemy in ipairs(enemies) do
+            local health = enemy.MaxHealth or PieceConfig.Health[enemy.Type] or 1
+            enemy.MaxHealth = SiegeConfig.Grow(health, steps, SiegeConfig.SCALE_HEALTH, SiegeConfig.SCALE_HEALTH_CAP)
+
             if enemy.Type ~= "King" then
-                local health = enemy.MaxHealth or PieceConfig.Health[enemy.Type] or 1
-                enemy.MaxHealth = SiegeConfig.Grow(health, steps, SiegeConfig.SCALE_HEALTH, SiegeConfig.SCALE_HEALTH_CAP)
                 enemy.DamageBonus = SiegeConfig.SCALE_DAMAGE * steps
             end
         end

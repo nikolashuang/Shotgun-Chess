@@ -15,14 +15,15 @@ local FORWARD = PieceRules.GetForward("Black")
 local MonarchBoss = {}
 MonarchBoss.__index = MonarchBoss
 
-function MonarchBoss.GetEnemies()
+-- scale grows with the party (BossConfig.GetScale)
+function MonarchBoss.GetEnemies(scale)
     return {
         {
             Type = "King",
             Column = Config.TILE[1],
             Row = Config.TILE[2],
             Class = Config.Class,
-            MaxHealth = Config.HEALTH,
+            MaxHealth = BossConfig.Scale(Config.HEALTH, scale),
             DamageBonus = 0,
             -- A scepter, not a shotgun: drawn empty-handed, and the enemy AI never plans a shot for him
             NoGun = true,
@@ -30,11 +31,12 @@ function MonarchBoss.GetEnemies()
     }
 end
 
-function MonarchBoss.new()
+function MonarchBoss.new(scale)
     local self = setmetatable({}, MonarchBoss)
 
     self.Match = nil
     self.King = nil
+    self.PlayerScale = scale
 
     self.isPhaseTwo = false
     -- Enemy turn Maiden's Plan's shield runs out on
@@ -68,6 +70,10 @@ function MonarchBoss:Setup(match)
             self.King = piece
         end
     end
+end
+
+function MonarchBoss:Scale(value)
+    return BossConfig.Scale(value, self.PlayerScale)
 end
 
 function MonarchBoss:IsKingAlive()
@@ -136,7 +142,7 @@ function MonarchBoss:SpawnFormation(name)
         end
 
         if column then
-            local piece = match:AddPiece(entry[1], "Black", column, row)
+            local piece = match:AddPiece(entry[1], "Black", column, row, nil, nil, nil, BossConfig.GetPieceStats(entry[1], self.PlayerScale))
 
             if isEnemyTurn then
                 piece.isResting = true
@@ -154,7 +160,7 @@ function MonarchBoss:CastDecree()
 
     if self.isPhaseTwo or not IsDue(match.Turn, decree.FIRST_TURN, decree.EVERY) then return end
 
-    local room = Config.ARMY_LIMIT - self:GetArmyPoints()
+    local room = self:Scale(Config.ARMY_LIMIT) - self:GetArmyPoints()
     local options = {}
 
     for _, name in ipairs(decree.FORMATIONS) do
@@ -176,7 +182,7 @@ function MonarchBoss:StartPhaseTwo()
     self.isPhaseTwo = true
     self:SpawnFormation("MaidensPlan")
 
-    king.Shield = (king.Shield or 0) + plan.SHIELD
+    king.Shield = (king.Shield or 0) + self:Scale(plan.SHIELD)
     -- Through this player turn and the next, then gone at the start of that enemy turn
     self.ShieldEndTurn = self.Match.Turn + plan.SHIELD_TURNS - 1
     self.Match:SendShield(king)
@@ -237,10 +243,10 @@ function MonarchBoss:CastMorale()
 
     for _, piece in ipairs(self:GetAllies()) do
         if BoardRules.GetDistance(king.Column, king.Row, piece.Column, piece.Row) <= morale.RANGE then
-            local moraleShield = morale.SHIELD + math.ceil(piece.MaxHealth * morale.SHIELD_PERCENT)
+            local moraleShield = self:Scale(morale.SHIELD) + math.ceil(piece.MaxHealth * morale.SHIELD_PERCENT)
             piece.Shield = (piece.Shield or 0) + moraleShield
             piece.MoraleShield = moraleShield
-            piece.MoraleDamage = morale.DAMAGE
+            piece.MoraleDamage = self:Scale(morale.DAMAGE)
             match:SendShield(piece)
             table.insert(self.MoraleIds, piece.Id)
         end
@@ -275,7 +281,7 @@ function MonarchBoss:CastUnyielding()
         local heal = math.max(math.ceil(piece.MaxHealth * unyielding.HEAL), 1)
 
         piece.Health = math.min(piece.Health + heal, piece.MaxHealth)
-        piece.UnyieldingDamage = unyielding.DAMAGE
+        piece.UnyieldingDamage = self:Scale(unyielding.DAMAGE)
         table.insert(self.UnyieldingIds, piece.Id)
         match:SendAll("PieceHealed", piece.Id, piece.Health, piece.MaxHealth)
     end
@@ -334,7 +340,7 @@ function MonarchBoss:ResolveHorn()
     if self.Horn.TurnsLeft > 0 then return end
 
     local horn = Config.Horn
-    local damage = self.isPhaseTwo and horn.PHASE_TWO_DAMAGE or horn.DAMAGE
+    local damage = self:Scale(self.isPhaseTwo and horn.PHASE_TWO_DAMAGE or horn.DAMAGE)
     local struck = {}
 
     local tiles = self:GetHornTiles()
@@ -361,7 +367,7 @@ function MonarchBoss:ResolveScepter()
     if #marks == 0 or self.King:IsStunned() then return end
 
     local scepter = Config.Scepter
-    local damage = self.isPhaseTwo and scepter.PHASE_TWO_DAMAGE or scepter.DAMAGE
+    local damage = self:Scale(self.isPhaseTwo and scepter.PHASE_TWO_DAMAGE or scepter.DAMAGE)
     local struck = {}
 
     self.Match:SendAll("MonarchFx", {Kind = "Scepter", Column = self.ScepterFrom[1], Row = self.ScepterFrom[2], KingId = self.King.Id})

@@ -10,22 +10,25 @@ local ClassConfig = {
     Classes = {
         Monarch = {
             DisplayName = "Monarch",
-            Passive = "Loyalty: Your first Queen each match costs 4 energy.",
-            Special = "Morale: Your King and all your pieces gain a 2 health shield for 2 turns.",
-            Ultimate = "Unyielding: Your King and all your pieces deal +2 damage on their next attack.",
+            Passive = "Loyalty: Queens always cost you 4 energy.",
+            Special = "Morale: Your King and all your pieces gain a shield of 2 + 20% of their max health for 2 turns.",
+            Ultimate = "Unyielding: Your King and all your pieces deal bonus damage equal to 50% of your shotgun's damage on their next attack.",
 
             Loyalty = {
                 QueenCost = 4,
             },
 
             -- The shield soaks up damage before health and is gone at the start of your Turns-th turn after casting
+            -- Each unit gets Shield plus ShieldShare of its max health (rounded up)
             Morale = {
                 Shield = 2,
+                ShieldShare = 0.2,
                 Turns = 2,
             },
 
+            -- Share of the King's current shotgun damage (point blank, upgrades included) every attack gains, rounded up
             Unyielding = {
-                Damage = 2,
+                DamageShare = 0.5,
             },
         },
 

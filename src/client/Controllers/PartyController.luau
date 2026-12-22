@@ -2,8 +2,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local PartyRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("PartyRemote")
 
--- The player's co-op party as the server last sent it: {Members, Kind ("Expedition" or "Siege"), Mode, Started,
--- Votes, VoteEnds}. Shared by the Multiplayer lobby and the Expedition map's vote bar
+-- The player's co-op party as the server last sent it: {Members, Kind ("Expedition", "Siege" or "Boss"), Mode, Boss,
+-- Started, Votes, VoteEnds}. Shared by the Multiplayer lobby and the Expedition map's vote bar
 local PartyController = {}
 
 PartyController.State = nil

@@ -35,7 +35,8 @@ local SNIPER_COLORS = {
 local STUNNED_COLOR = Color3.fromHex("8A8290")
 
 -- Boss attack indicators: tiles a boss attack will land on pulse red with the enemy turns left before it does, and a
--- mark hangs over the player's King while he stands on one (shared by every boss)
+-- mark hangs over the player's King while he stands on one, or over the boss himself if he warns of his attacks that
+-- way (terrain.BossWarning, the Reaper)
 local BOSS_COLOR = Color3.fromHex("E23B3B")
 local BOSS_TEXT_COLOR = Color3.fromHex("F4F4F4")
 local BOSS_TEXT_STROKE = Color3.fromHex("332A35")
@@ -45,6 +46,8 @@ local BOSS_FONT = Font.new("rbxasset://fonts/families/Fondamento.json", Enum.Fon
 local DANGER_COLOR = Color3.fromHex("FFD23F")
 local DANGER_RISE = 0.95
 local DANGER_SIZE = 0.75
+-- Clear of the boss's health and soul bars
+local BOSS_DANGER_RISE = 1.6
 local DANGER_BOB = TweenInfo.new(0.35, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
 local MARK_TRANSPARENCY = {0.15, 0.55}
 local MARK_PULSE = TweenInfo.new(0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
@@ -245,14 +248,9 @@ local function DrawBossMarks()
     end
 end
 
--- The Spider-Sense mark: shown over the King only while his tile is about to be hit
-local function UpdateDanger()
-    dangerLayer:ClearAllChildren()
-
-    if not kingColumn or not bossTiles[GetKey(kingColumn, kingRow)] then return end
-
+local function DrawDanger(column, row, rise)
     local cell = 1 / BoardConfig.SIZE
-    local position = ToBoardPosition(kingColumn, kingRow) - UDim2.fromScale(0, DANGER_RISE * cell)
+    local position = ToBoardPosition(column, row) - UDim2.fromScale(0, rise * cell)
 
     local label = Instance.new("TextLabel")
     label.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -275,6 +273,19 @@ local function UpdateDanger()
 
     local bob = position - UDim2.fromScale(0, 0.15 * cell)
     TweenService:Create(label, DANGER_BOB, {Position = bob}):Play()
+end
+
+-- The Spider-Sense mark: shown over the King only while his tile is about to be hit
+local function UpdateDanger()
+    dangerLayer:ClearAllChildren()
+
+    local warning = terrain.BossWarning
+
+    if warning then
+        DrawDanger(warning[1], warning[2], BOSS_DANGER_RISE)
+    elseif kingColumn and bossTiles[GetKey(kingColumn, kingRow)] then
+        DrawDanger(kingColumn, kingRow, DANGER_RISE)
+    end
 end
 
 local function UpdateDarkness()

@@ -42,6 +42,7 @@ function KingClass.new(player, column, row, shotgunName, className, team)
     -- Minsky's Flame Doll burns Kings too (duels and co-op)
     self.BurnDamage = 0
     self.BurnTurns = 0
+    self.CrippleTurns = 0
 
     self.StunTurns = 0
     self.isStunShown = false
@@ -49,9 +50,11 @@ function KingClass.new(player, column, row, shotgunName, className, team)
     return self
 end
 
--- Bleed and stun work the same as on pieces
+-- Bleed, Cripple and stun work the same as on pieces
 KingClass.ApplyBleed = PieceClass.ApplyBleed
 KingClass.ApplyBurn = PieceClass.ApplyBurn
+KingClass.Cripple = PieceClass.Cripple
+KingClass.IsCrippled = PieceClass.IsCrippled
 KingClass.IsBleeding = PieceClass.IsBleeding
 KingClass.TickBleed = PieceClass.TickBleed
 KingClass.Stun = PieceClass.Stun

@@ -10,6 +10,7 @@ local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
 local AIConfig = require(ServerScriptService.AI.AIConfig)
 local MatchClass = require(ServerScriptService.Match.MatchClass)
 local LoadoutService = require(ServerScriptService.Player.LoadoutService)
+local ExpeditionParty = require(ServerScriptService.Expedition.ExpeditionParty)
 local GlobalQueueService = require(script.Parent.GlobalQueueService)
 local DuelRewards = require(script.Parent.DuelRewards)
 
@@ -31,6 +32,8 @@ local random = Random.new()
 
 -- Set by main to register each player's match
 local onMatchCreated = nil
+-- Set by main: takes a player out of their party, lobby, queue and match before they join another lobby
+local leaveCurrent = nil
 
 local function IsUnlocked(player)
     return (player:GetAttribute("Level") or ProgressionConfig.START_LEVEL) >= ProgressionConfig.DUELS_UNLOCK_LEVEL
@@ -50,6 +53,12 @@ local function RemoveFromQueue(player)
 end
 
 --LOBBIES--
+
+-- The InLobby attribute lets every client show who is in a 2v2 party
+local function SetLobby(player, lobby)
+    lobbyOf[player] = lobby
+    player:SetAttribute("InLobby", lobby and true or nil)
+end
 
 local function GetLobbyMembers(lobby)
     local members = {lobby.Host}
@@ -82,7 +91,7 @@ local function LeaveLobby(player)
     local lobby = lobbyOf[player]
     if not lobby then return end
 
-    lobbyOf[player] = nil
+    SetLobby(player, nil)
 
     if lobby.Host == player then
         lobbies[player] = nil
@@ -90,7 +99,7 @@ local function LeaveLobby(player)
         for _, member in ipairs(GetLobbyMembers(lobby)) do
             if member == player then continue end
 
-            lobbyOf[member] = nil
+            SetLobby(member, nil)
             DuelRemote:FireClient(member, "LobbyState", nil)
         end
 
@@ -116,19 +125,21 @@ local function CreateLobby(player)
 
     local lobby = {Host = player}
     lobbies[player] = lobby
-    lobbyOf[player] = lobby
+    SetLobby(player, lobby)
 
     SendLobby(lobby)
 end
 
+-- Anyone past the Duels level who isn't in a multiplayer game can be invited; accepting takes them out of their game
+-- or party
 local function InviteToLobby(player, target, position)
     local lobby = lobbies[player]
     if not lobby then return end
     if not table.find(DuelConfig.LOBBY_POSITIONS, position) then return end
     if lobby[position] then return end
     if typeof(target) ~= "Instance" or not target:IsA("Player") then return end
-    if target == player or lobbyOf[target] then return end
-    if not IsAvailable(target) then return end
+    if target == player or lobbyOf[target] == lobby or not target.Parent then return end
+    if not IsUnlocked(target) or ExpeditionParty.IsBusy(target) then return end
 
     lobbyInvites[target] = {Host = player, Position = position, Time = time()}
     DuelRemote:FireClient(target, "LobbyInvited", player, position)
@@ -144,7 +155,7 @@ local function StartTeamDuel(lobby)
     lobbies[lobby.Host] = nil
 
     for _, member in ipairs(members) do
-        lobbyOf[member] = nil
+        SetLobby(member, nil)
         lobbyInvites[member] = nil
         challenges[member] = nil
         RemoveFromQueue(member)
@@ -210,12 +221,13 @@ local function RespondToLobby(player, host, isAccepted)
         return
     end
 
-    if lobby[invite.Position] or lobbyOf[player] then return end
-    if not IsAvailable(player) then return end
+    if lobby[invite.Position] or lobbyOf[player] == lobby then return end
+    if not IsUnlocked(player) or ExpeditionParty.IsBusy(player) then return end
 
-    RemoveFromQueue(player)
+    leaveCurrent(player)
+
     lobby[invite.Position] = player
-    lobbyOf[player] = lobby
+    SetLobby(player, lobby)
     SendLobby(lobby)
 
     for _, position in ipairs(DuelConfig.LOBBY_POSITIONS) do
@@ -376,12 +388,19 @@ local function Respond(player, challenger, isAccepted)
     StartDuel(challenger, player)
 end
 
+-- Out of the 2v2 lobby and the global queue
+function DuelService.Leave(player)
+    LeaveLobby(player)
+    RemoveFromQueue(player)
+end
+
 local init = false
-function DuelService.Init(matchCreatedCallback)
+function DuelService.Init(matchCreatedCallback, leaveCurrentCallback)
     if init then return end
     init = true
 
     onMatchCreated = matchCreatedCallback
+    leaveCurrent = leaveCurrentCallback
     GlobalQueueService.Init()
 
     DuelRemote.OnServerEvent:Connect(function(player, action, first, second, third)

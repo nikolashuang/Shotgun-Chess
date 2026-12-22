@@ -26,6 +26,8 @@ function PieceClass.new(id, pieceType, team, column, row)
     -- Minsky's Flame Doll; a new burn restarts rather than stacks
     self.BurnDamage = 0
     self.BurnTurns = 0
+    -- Can't move, but can still do everything else (the Bandit boss's Cripple)
+    self.CrippleTurns = 0
 
     self.StunTurns = 0
     self.isStunShown = false
@@ -60,10 +62,18 @@ function PieceClass:IsAlive()
     return self.Health > 0
 end
 
--- Reapplying refreshes the bleed instead of stacking it
+-- Reapplying refreshes the bleed instead of stacking it; a shorter one never cuts a longer one off
 function PieceClass:ApplyBleed(damage, turns)
-    self.BleedDamage = damage
-    self.BleedTurns = turns
+    self.BleedDamage = self.BleedTurns > 0 and math.max(self.BleedDamage, damage) or damage
+    self.BleedTurns = math.max(self.BleedTurns, turns)
+end
+
+function PieceClass:Cripple(turns)
+    self.CrippleTurns = math.max(self.CrippleTurns, turns)
+end
+
+function PieceClass:IsCrippled()
+    return self.CrippleTurns > 0
 end
 
 function PieceClass:ApplyBurn(damage, turns)

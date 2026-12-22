@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local ProfileService = require(ServerScriptService.Player.ProfileService)
 local LoadoutService = require(ServerScriptService.Player.LoadoutService)
 local ExpeditionService = require(ServerScriptService.Expedition.ExpeditionService)
+local ExpeditionParty = require(ServerScriptService.Expedition.ExpeditionParty)
 local DuelService = require(ServerScriptService.Duel.DuelService)
 local DuelPlaceService = require(ServerScriptService.Duel.DuelPlaceService)
 local DuelConfig = require(ReplicatedStorage.Shared.Duel.DuelConfig)
@@ -30,15 +31,39 @@ local function LeaveMatch(player)
 
     Matches[player] = nil
     player:SetAttribute("InMatch", nil)
+    player:SetAttribute("InMultiplayer", nil)
 end
 
 ProfileService.OnLeaving = LeaveMatch
+
+-- Practice is a duel too, but its rival has no player
+local function IsMultiplayer(match)
+    local count = 0
+
+    for _, side in pairs(match.Sides) do
+        if side.Player then
+            count += 1
+        end
+    end
+
+    return count > 1
+end
 
 local function StartMatch(player, match)
     LeaveMatch(player)
 
     Matches[player] = match
     player:SetAttribute("InMatch", true)
+    -- Players in a multiplayer match are Busy and can't be invited to a party
+    player:SetAttribute("InMultiplayer", IsMultiplayer(match) or nil)
+end
+
+-- Accepting a party invite takes the player out of whatever they were in. The party goes first, so a co-op run is
+-- already without them when their King falls
+local function LeaveCurrent(player)
+    ExpeditionParty.Leave(player)
+    DuelService.Leave(player)
+    LeaveMatch(player)
 end
 
 -- The duel place shares this code but only runs the global duel it was reserved for
@@ -58,7 +83,8 @@ if isDuelPlace then
 else
     ExpeditionService.Init(StartMatch)
     SiegeService.Init(StartMatch)
-    DuelService.Init(StartMatch)
+    DuelService.Init(StartMatch, LeaveCurrent)
+    ExpeditionParty.SetLeaveCurrent(LeaveCurrent)
     BossEventService.Init(StartMatch)
     TutorialService.Init(StartMatch)
     DevService.Init()

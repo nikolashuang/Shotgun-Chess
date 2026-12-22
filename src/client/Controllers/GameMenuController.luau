@@ -17,6 +17,10 @@ local function Open()
     overlay.Visible = true
 end
 
+function GameMenuController.Close()
+    Close()
+end
+
 local init = false
 -- onReturn runs after the main menu is shown again; passing surrender (duel place) swaps Back to Menu for Surrender
 function GameMenuController.Init(leaveMatch, onReturn, openSettings, closeSettings, surrender)

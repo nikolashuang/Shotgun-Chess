@@ -42,11 +42,9 @@ local VIEWS = {
     TeamView = {Title = "2v2", Parent = "ModeView"},
     ChallengeView = {Title = "Challenge", Parent = "DuelsView"},
     LobbyView = {Title = "2v2 Challenge", Parent = "TeamView"},
-    PartyView = {Title = "Co-op Expedition", Parent = "Hub"},
+    PartyView = {Title = "Expedition", Parent = "Hub"},
     BossEventsView = {Title = "Boss Events", Parent = "Hub"},
 }
--- The party view's header for each kind of party
-local PARTY_TITLES = {Expedition = "Co-op Expedition", Siege = "Co-op Siege"}
 
 local screen = nil
 local root = nil
@@ -81,8 +79,10 @@ local isQueued = false
 local queueNote = nil
 -- Player -> note text shown on their button for a moment
 local notes = {}
--- The open invite: {Kind = "Challenge", From} or {Kind = "Lobby", From, Position}
+-- The open invite: {Kind = "Challenge", From}, {Kind = "Lobby", From, Position} or {Kind = "Party", From, PartyKind}
 local pendingInvite = nil
+-- Set by Init: closes the match and anything else the player had open when they join a party
+local closeCurrent = nil
 -- Latest 2v2 lobby from the server ({Host, Teammate, Rival1, Rival2}), nil when not in one
 local lobbyState = nil
 -- The empty position the host's next invite fills
@@ -95,6 +95,33 @@ local function IsUnlocked(player)
     return (player:GetAttribute("Level") or ProgressionConfig.START_LEVEL) >= ProgressionConfig.DUELS_UNLOCK_LEVEL
 end
 
+-- "Siege Party", "Expedition Party" and so on, for any kind of party
+local function GetPartyTitle(kind)
+    return kind .. " Party"
+end
+
+local function GetPartyHeader(state)
+    return state.Kind == "Boss" and VIEWS.BossEventsView.Title or state.Kind
+end
+
+-- The kind of party a player is in, from what the server put on them; nil when in none
+local function GetPartyKind(player)
+    return player:GetAttribute("PartyKind") or player:GetAttribute("InLobby") and "2v2" or nil
+end
+
+-- In a multiplayer match or co-op run; single player games can be left for a party, so they don't count
+local function IsBusy(player)
+    return player:GetAttribute("InMultiplayer") == true or player:GetAttribute("InCoopRun") == true
+end
+
+-- "Lv 12", and the party they're in, if any
+local function GetPlayerInfo(player)
+    local level = "Lv " .. (player:GetAttribute("Level") or ProgressionConfig.START_LEVEL)
+    local kind = GetPartyKind(player)
+
+    return kind and level .. " - " .. GetPartyTitle(kind) or level
+end
+
 local function ShowView(name)
     currentView = name
 
@@ -103,7 +130,7 @@ local function ShowView(name)
     end
 
     local party = PartyController.State
-    root.Header.Text = name == "PartyView" and party and PARTY_TITLES[party.Kind] or VIEWS[name].Title
+    root.Header.Text = name == "PartyView" and party and GetPartyHeader(party) or VIEWS[name].Title
 end
 
 local function BindHover(card)
@@ -154,7 +181,8 @@ local function SetBossArt(image)
     image.ResampleMode = Enum.ResamplerMode.Pixelated
 end
 
--- Bosses whose event is running, plus every boss for developers to test
+-- Bosses whose event is running, plus every boss for developers to test. Picking one opens its party lobby, where the
+-- host picks Normal or Elite and starts, alone or with whoever joins
 local function RefreshBossEvents()
     for _, child in ipairs(bossList:GetChildren()) do
         if child:IsA("GuiButton") then
@@ -179,7 +207,12 @@ local function RefreshBossEvents()
 
             BindHover(button)
             button.Activated:Connect(function()
-                BossRemote:FireServer("Fight", name)
+                -- The lobby opens once the server answers; one already open just switches boss
+                BossRemote:FireServer("Pick", name)
+
+                if PartyController.State then
+                    ShowView("PartyView")
+                end
             end)
 
             shown += 1
@@ -227,7 +260,7 @@ local function GetLobbyButtonText(player)
     if lobbyState.Host ~= Players.LocalPlayer then return "Host invites", false end
     if lobbyState[selectedPosition] then return "Pick a slot", false end
     if not IsUnlocked(player) then return "Lv " .. ProgressionConfig.DUELS_UNLOCK_LEVEL, false end
-    if player:GetAttribute("InMatch") then return "Busy", false end
+    if IsBusy(player) then return "Busy", false end
 
     return "Invite", true
 end
@@ -269,7 +302,7 @@ local function RefreshLobby()
         row.Name = player.Name
         row.LayoutOrder = count
         row.NameLabel.Text = player.DisplayName
-        row.LevelLabel.Text = "Lv " .. (player:GetAttribute("Level") or ProgressionConfig.START_LEVEL)
+        row.LevelLabel.Text = GetPlayerInfo(player)
 
         local text, canInvite = GetLobbyButtonText(player)
         local button = row.ChallengeButton
@@ -299,6 +332,7 @@ local function RefreshLobby()
 end
 
 local function OnLobbyState(state)
+    local isJoining = state ~= nil and lobbyState == nil
     lobbyState = state
 
     if not state then
@@ -318,14 +352,20 @@ local function OnLobbyState(state)
         end
     end
 
-    if screen.Enabled and currentView ~= "LobbyView" then
+    -- Making a lobby or accepting an invite to one takes the player to its screen from wherever they are
+    if isJoining then
+        closeCurrent()
+        hud.Enabled = false
+        ScreenPages.Show("MultiplayerScreen")
+        ShowView("LobbyView")
+    elseif screen.Enabled and currentView ~= "LobbyView" then
         ShowView("LobbyView")
     end
 
     RefreshLobby()
 end
 
---CO-OP EXPEDITION PARTY--
+--CO-OP PARTY--
 
 local function IsInParty(player)
     local state = PartyController.State
@@ -345,7 +385,7 @@ local function GetPartyButtonText(player)
     if IsInParty(player) then return "In Party", false end
     if not PartyController.IsHost() then return "Host invites", false end
     if #state.Members >= ExpeditionConfig.Coop.MAX_PLAYERS then return "Party full", false end
-    if player:GetAttribute("InMatch") then return "Busy", false end
+    if IsBusy(player) then return "Busy", false end
 
     return "Invite", true
 end
@@ -365,21 +405,23 @@ local function RefreshParty()
         slot.Label.TextTransparency = member and 0 or 0.5
     end
 
-    -- Normal or Elite is an Expedition choice; Siege has none
+    slots.Title.Text = state.Kind == "Boss" and BossConfig[state.Boss].DisplayName or GetPartyTitle(state.Kind)
+    -- Expeditions and bosses can be Normal or Elite; Siege has neither
     slots.ModeButton.Visible = state.Kind ~= "Siege"
     slots.ModeButton.Label.Text = "Mode: " .. state.Mode
     slots.ModeButton.Label.TextColor3 = isHost and TEXT_COLOR or MUTED_COLOR
     if currentView == "PartyView" then
-        root.Header.Text = PARTY_TITLES[state.Kind] or VIEWS.PartyView.Title
+        root.Header.Text = GetPartyHeader(state)
     end
-    -- The host starts once a second player has joined; once under way, Start takes anyone back to the run
-    local hasPlayers = #state.Members >= ExpeditionConfig.Coop.MIN_PLAYERS
+    -- The host starts once a second player has joined (a boss can be fought alone); once under way, Start takes anyone back to the run
+    local minPlayers = state.Kind == "Boss" and BossConfig.MIN_PLAYERS or ExpeditionConfig.Coop.MIN_PLAYERS
+    local hasPlayers = #state.Members >= minPlayers
     local canStart = state.Started or (isHost and hasPlayers)
 
     if state.Started or canStart then
         slots.StartButton.Label.Text = "Start"
     elseif isHost then
-        slots.StartButton.Label.Text = string.format("Start (needs %d players)", ExpeditionConfig.Coop.MIN_PLAYERS)
+        slots.StartButton.Label.Text = string.format("Start (needs %d players)", minPlayers)
     else
         slots.StartButton.Label.Text = "Waiting for the host"
     end
@@ -405,7 +447,7 @@ local function RefreshParty()
         row.Name = player.Name
         row.LayoutOrder = count
         row.NameLabel.Text = player.DisplayName
-        row.LevelLabel.Text = "Lv " .. (player:GetAttribute("Level") or ProgressionConfig.START_LEVEL)
+        row.LevelLabel.Text = GetPlayerInfo(player)
 
         local text, canInvite = GetPartyButtonText(player)
         local button = row.ChallengeButton
@@ -434,20 +476,21 @@ local function RefreshParty()
     partyEmptyLabel.Visible = count == 0
 end
 
--- The run starting takes every member to the Expedition map, wherever they were (outside a match); a Siege party's
--- run goes straight to the board (SiegeController)
+-- The run starting takes every member to the Expedition map, wherever they were (outside a match); a Siege or Boss
+-- party goes straight to the board (SiegeController, OnDuelStarted)
 local function OpenPartyRun()
     if hud.Enabled then return end
     local state = PartyController.State
-    if state and state.Kind == "Siege" then return end
+    if state and state.Kind ~= "Expedition" then return end
 
     ScreenPages.Show("ExpeditionScreen")
 end
 
--- Joining a party (making one, or accepting an invite) takes the player to its screen from wherever they are
+-- Joining a party (making one, or accepting an invite) takes the player to its screen from wherever they are,
+-- a match included
 local function OpenPartyView()
-    if hud.Enabled then return end
-
+    closeCurrent()
+    hud.Enabled = false
     ScreenPages.Show("MultiplayerScreen")
     ShowView("PartyView")
 end
@@ -524,7 +567,7 @@ function MultiplayerController.Refresh()
         row.Name = player.Name
         row.LayoutOrder = count
         row.NameLabel.Text = player.DisplayName
-        row.LevelLabel.Text = "Lv " .. (player:GetAttribute("Level") or ProgressionConfig.START_LEVEL)
+        row.LevelLabel.Text = GetPlayerInfo(player)
 
         local text, canChallenge = GetButtonText(player)
         local button = row.ChallengeButton
@@ -550,16 +593,25 @@ local function HideInvite()
     invitePanel.Visible = false
 end
 
--- Invites only pop up outside of matches; a newer one replaces the last
+-- Accepting a party invite takes the player out of their match or party, so the invite says so
+local function GetLeaveWarning()
+    if hud.Enabled then return "\nAccepting leaves your current game." end
+    if GetPartyKind(Players.LocalPlayer) then return "\nAccepting leaves your current party." end
+
+    return ""
+end
+
+-- Party invites pop up anywhere but multiplayer games (the server checks), duel challenges only outside of matches;
+-- a newer one replaces the last
 local function ShowInvite(invite)
-    if hud.Enabled then return end
+    if invite.Kind == "Challenge" and hud.Enabled then return end
 
     pendingInvite = invite
 
     if invite.Kind == "Lobby" then
-        invitePanel.Message.Text = string.format("%s invites you to a 2v2 as %s!", invite.From.DisplayName, POSITION_TEXT[invite.Position])
+        invitePanel.Message.Text = string.format("%s invited you to their %s as %s!", invite.From.DisplayName, GetPartyTitle("2v2"), POSITION_TEXT[invite.Position]) .. GetLeaveWarning()
     elseif invite.Kind == "Party" then
-        invitePanel.Message.Text = string.format("%s invites you to a co-op %s!", invite.From, invite.PartyKind or "Expedition")
+        invitePanel.Message.Text = string.format("%s invited you to their %s!", invite.From, GetPartyTitle(invite.PartyKind)) .. GetLeaveWarning()
     else
         invitePanel.Message.Text = invite.From.DisplayName .. " challenges you to a duel!"
     end
@@ -644,9 +696,11 @@ local function Back()
 end
 
 local init = false
-function MultiplayerController.Init()
+function MultiplayerController.Init(closeCurrentCallback)
     if init then return end
     init = true
+
+    closeCurrent = closeCurrentCallback
 
     local playerGui = Players.LocalPlayer.PlayerGui
     menu = playerGui:WaitForChild("MainMenu")
@@ -846,7 +900,7 @@ function MultiplayerController.Init()
     screen:GetPropertyChangedSignal("Enabled"):Connect(function()
         if screen.Enabled then
             local party = PartyController.State
-            ShowView(party and not party.Started and "PartyView" or "Hub")
+            ShowView(lobbyState and "LobbyView" or party and not party.Started and "PartyView" or "Hub")
 
             if party then
                 RefreshParty()
@@ -865,6 +919,10 @@ function MultiplayerController.Init()
     local function WatchPlayer(player)
         player:GetAttributeChangedSignal("Level"):Connect(MultiplayerController.Refresh)
         player:GetAttributeChangedSignal("InMatch"):Connect(MultiplayerController.Refresh)
+        player:GetAttributeChangedSignal("PartyKind"):Connect(MultiplayerController.Refresh)
+        player:GetAttributeChangedSignal("InLobby"):Connect(MultiplayerController.Refresh)
+        player:GetAttributeChangedSignal("InMultiplayer"):Connect(MultiplayerController.Refresh)
+        player:GetAttributeChangedSignal("InCoopRun"):Connect(MultiplayerController.Refresh)
         MultiplayerController.Refresh()
     end
 
@@ -882,6 +940,16 @@ function MultiplayerController.Init()
     for _, player in ipairs(Players:GetPlayers()) do
         WatchPlayer(player)
     end
+
+    -- An invite still up when a multiplayer game starts can't be accepted any more
+    local function HideInviteIfBusy()
+        if IsBusy(Players.LocalPlayer) then
+            HideInvite()
+        end
+    end
+
+    Players.LocalPlayer:GetAttributeChangedSignal("InMultiplayer"):Connect(HideInviteIfBusy)
+    Players.LocalPlayer:GetAttributeChangedSignal("InCoopRun"):Connect(HideInviteIfBusy)
 
     DuelRemote.OnClientEvent:Connect(function(action, ...)
         if action == "QueueState" then

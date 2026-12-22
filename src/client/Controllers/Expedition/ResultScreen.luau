@@ -104,6 +104,23 @@ function ResultScreen.ShowNotice(title, body)
     noticePanel.Visible = true
 end
 
+local function HideResult()
+    -- Going on without taking the Elite's drop leaves it behind
+    if resultLoot.Visible and not isLootTaken then
+        ExpeditionRemote:FireServer("Loot", "Leave")
+    end
+
+    resultLoot.Visible = false
+    resultOverlay.Visible = false
+end
+
+-- Puts any result away without going on from it (the player left for a party)
+function ResultScreen.Dismiss()
+    HideResult()
+    isPartyRunOver = false
+    noticePanel.Visible = false
+end
+
 -- onContinue(isPartyRunOver) runs when the battle result is dismissed, once the Elite's drop has been taken or left
 function ResultScreen.Init(root, hud, onContinue)
     noticePanel = root:WaitForChild("NoticePanel")
@@ -131,13 +148,7 @@ function ResultScreen.Init(root, hud, onContinue)
     ExpeditionUI.AddHover(resultLoot.TakeButton)
 
     resultPanel:WaitForChild("ContinueButton").Activated:Connect(function()
-        -- Continuing without taking the Elite's drop leaves it behind
-        if resultLoot.Visible and not isLootTaken then
-            ExpeditionRemote:FireServer("Loot", "Leave")
-        end
-
-        resultLoot.Visible = false
-        resultOverlay.Visible = false
+        HideResult()
 
         local wasPartyRunOver = isPartyRunOver
         isPartyRunOver = false

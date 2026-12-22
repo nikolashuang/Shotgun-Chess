@@ -421,6 +421,11 @@ function ShotgunRules.GetFireResult(kingColumn, kingRow, targetX, targetY, weapo
     return pellets, hitTiles, weapon.IsSlash and "Slash" or "Spread"
 end
 
+-- A normal shot's damage at point blank; damageBonus is the King's upgrades, which add to each blast
+function ShotgunRules.GetFullDamage(weapon, damageBonus)
+    return (weapon.MaxDamage + damageBonus) * weapon.Blasts
+end
+
 function ShotgunRules.GetHitDamage(weapon, shotType, tileDistance)
     if shotType == "Knife" then return weapon.Knife.Damage end
 

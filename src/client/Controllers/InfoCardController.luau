@@ -37,6 +37,7 @@ local MOVES = {
     King = "Steps 1 tile, fires a shotgun",
     -- Boss Events Kings that carry a scepter instead
     ScepterKing = "Steps 1 tile, swings a scepter",
+    ScytheKing = "Steps 1 tile, swings a scythe",
     FallenKnight = "Moves like a King and a Knight",
     FallenPawn = "Steps forward or 1 tile like a King",
     FallenBishop = "Slides diagonally or steps like a King",
@@ -159,7 +160,12 @@ local function GetPieceProfile(piece)
     if piece.Type == "King" and piece.ShotgunName == "None" then
         -- Boss Events Kings hit with their own weapon (the Monarch's Royal Scepter)
         local boss = BossConfig[piece.ClassName]
-        damage = boss and boss.Scepter and string.format("Royal Scepter: %d dmg", boss.Scepter.DAMAGE) or ""
+        -- His attacks grow with the party like his health does
+        local scale = boss and (piece.Rig.MaxHealth or boss.HEALTH) / boss.HEALTH
+
+        damage = boss and boss.Scepter and string.format("Royal Scepter: %d dmg", BossConfig.Scale(boss.Scepter.DAMAGE, scale))
+            or boss and boss.Slash and string.format("Slash %d dmg, Cleave %d dmg", BossConfig.Scale(boss.Slash.DAMAGE, scale), BossConfig.Scale(boss.Cleave.DAMAGE, scale))
+            or ""
     elseif piece.Type == "King" then
         damage = GetGunDamage(piece.ShotgunName or ShotgunConfig.ENEMY_KING, piece.ClassName, 0) .. " dmg"
     elseif SiegeConfig.IsBarrier(piece.Type) then
@@ -187,7 +193,7 @@ local function GetPieceProfile(piece)
     if boss then
         name = boss.DisplayName
         class = nil
-        moves = MOVES.ScepterKing
+        moves = boss.Slash and MOVES.ScytheKing or MOVES.ScepterKing
     end
 
     return {Key = piece.Id, Rig = piece.Rig, Type = piece.Type, Name = name, Damage = damage, Class = class, Moves = moves}

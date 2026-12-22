@@ -697,12 +697,16 @@ local function ShowResult(summary)
     end
 end
 
--- The party's fight was decided: the board opens for everyone, from wherever they are
-local function OnPartyFight()
+local function HideEncounters()
     MysteryPanel.Hide()
     RestSite.Hide()
     TreasureHunt.Hide()
     ShopPanel.Hide()
+end
+
+-- The party's fight was decided: the board opens for everyone, from wherever they are
+local function OnPartyFight()
+    HideEncounters()
 
     ScreenPages.Show(nil)
 
@@ -734,6 +738,13 @@ end
 -- Leaving a battle through the in-game Menu goes to the main menu; the run stays saved for later
 function ExpeditionController.LeaveBattle()
     isInBattle = false
+end
+
+-- The player accepted a party invite: whatever the run or the last fight had open is put away
+function ExpeditionController.LeaveForParty()
+    isInBattle = false
+    HideEncounters()
+    ResultScreen.Dismiss()
 end
 
 -- Brings the player back to the map after a battle from it

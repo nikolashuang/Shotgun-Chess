@@ -249,8 +249,21 @@ local function PlayQueue()
     isPlaying = true
 
     task.spawn(function()
+        -- Grabs sent together arrive in the same frame
+        task.wait()
+
         while #queue > 0 do
             local grasp = table.remove(queue, 1)
+
+            -- The Reaper boss rakes two Kings in at once
+            while queue[1] and queue[1].KnightRig == grasp.KnightRig and queue[1].KingRig ~= grasp.KingRig do
+                local paired = table.remove(queue, 1)
+
+                task.spawn(function()
+                    PlayGrasp(paired, matchToken)
+                    Settle(paired)
+                end)
+            end
 
             PlayGrasp(grasp, matchToken)
             Settle(grasp)

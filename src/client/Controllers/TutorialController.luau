@@ -8,6 +8,7 @@ local TutorialConfig = require(ReplicatedStorage.Shared:WaitForChild("Tutorial")
 local ProfileController = require(script.Parent.ProfileController)
 local InputController = require(script.Parent.InputController)
 local ActionPanelController = require(script.Parent.ActionPanelController)
+local PartyController = require(script.Parent.PartyController)
 local SummonPanelController = require(script.Parent.SummonPanelController)
 local ScreenPages = require(script.Parent.Parent.UI.ScreenPages)
 local AdvisorDialogueClass = require(script.Parent.Parent.UI.AdvisorDialogueClass)
@@ -687,6 +688,12 @@ local function ReturnToMenu()
 
     PlayCurtains(showCurtainFrame, last, 0)
 
+    -- Left for a party while the curtains were closing
+    if not isRunning then
+        gui:Destroy()
+        return
+    end
+
     Cleanup()
     leaveMatch()
 
@@ -815,8 +822,15 @@ local function BeginTutorial()
     renderConnection = RunService.RenderStepped:Connect(UpdateMarks)
 end
 
+-- The player accepted a party invite: the tutorial stops unfinished, so it comes back next session
+function TutorialController.Stop()
+    if isRunning then
+        Cleanup()
+    end
+end
+
 local function IsTutorialDue()
-    if player:GetAttribute("InMatch") then return false end
+    if player:GetAttribute("InMatch") or PartyController.State then return false end
 
     local isForced = TutorialConfig.ALWAYS_IN_STUDIO and RunService:IsStudio()
     return ProfileController.Data.TutorialDone == false or isForced

@@ -19,6 +19,7 @@ local BoardEffectsController = require(script.Parent.BoardEffectsController)
 local HonoredEffectsController = require(script.Parent.HonoredEffectsController)
 local DisgracedEffectsController = require(script.Parent.DisgracedEffectsController)
 local MonarchEffectsController = require(script.Parent.MonarchEffectsController)
+local ReaperEffectsController = require(script.Parent.ReaperEffectsController)
 local GraveEffectsController = require(script.Parent.GraveEffectsController)
 local BoardSkinController = require(script.Parent.BoardSkinController)
 local LegendaryBoardController = require(script.Parent.LegendaryBoardController)
@@ -700,7 +701,7 @@ local function UpdateCommandDamage()
                 if attack.Column == column and attack.Row == row then
                     -- Unyielding (Monarch) adds to each empowered piece's next attack
                     local empowered = turnState.Ability and turnState.Ability.EmpoweredPieces
-                    local bonus = empowered and table.find(empowered, selectedPiece.Id) and ClassConfig.Classes.Monarch.Unyielding.Damage or 0
+                    local bonus = empowered and table.find(empowered, selectedPiece.Id) and turnState.Ability.EmpoweredDamage or 0
                     -- Expedition summon upgrades
                     bonus += turnState.SummonDamageBonus or 0
                     previews[target.Id] = ScaleDamage((PieceConfig.Damage[selectedPiece.Type] or 0) + bonus, turnState.SummonScale)
@@ -1404,6 +1405,9 @@ local function OnPieceAdded(id, pieceType, team, column, row, _health, _maxHealt
 
     -- Boss Events Kings carry their own weapon (the Monarch's scepter) in place of a shotgun
     if shotgunName == "None" then
+        -- The Reaper's scythe is part of his outfit
+        if className ~= "Monarch" then return end
+
         MonarchEffectsController.AttachScepter(PieceController.Get(id).Rig.Rig)
         return
     end
@@ -1569,6 +1573,7 @@ function BoardController.Init(actionPanelController)
         return turnState ~= nil and turnState.Phase == "Over"
     end)
     MonarchEffectsController.Init(board)
+    ReaperEffectsController.Init(board)
     GraveEffectsController.Init(board)
     BoardGridController.Init(board, BindTile)
     BoardSkinController.Init(board)
@@ -1638,6 +1643,7 @@ function BoardController.Init(actionPanelController)
             HonoredEffectsController.Clear()
             DisgracedEffectsController.Clear()
             MonarchEffectsController.Clear()
+            ReaperEffectsController.Clear()
             GraveEffectsController.Clear()
             TerrainController.Clear()
             SummonPanelController.SetAllowed(nil)
@@ -1768,6 +1774,14 @@ function BoardController.Init(actionPanelController)
             DisgracedEffectsController.Play(...)
         elseif action == "MonarchFx" then
             MonarchEffectsController.Play(...)
+        elseif action == "ReaperFx" then
+            ReaperEffectsController.Play(...)
+        elseif action == "SoulBarChanged" then
+            PieceController.SetSoulBar(...)
+        elseif action == "PiecesUndead" then
+            for _, undeadId in ipairs((...)) do
+                PieceController.SetUndead(undeadId)
+            end
         elseif action == "EnergyDropped" then
             BoardEffectsController.ShowEnergy(...)
         elseif action == "KingHealed" then
@@ -1818,7 +1832,7 @@ function BoardController.Init(actionPanelController)
             if promotingId and not PieceController.Get(promotingId) then
                 PromotionController.Hide()
             end
-            -- Loyalty (Monarch) makes the first Queen cheaper until one is summoned
+            -- Loyalty (Monarch) makes Queens cheaper
             local queenCost = turnState.Ability and turnState.Ability.QueenCost
             SummonPanelController.SetCostOverrides(turnState.SummonCosts or queenCost and {Queen = queenCost} or {})
             SummonPanelController.SetBonuses(turnState.SummonHealthBonus, turnState.SummonDamageBonus)
@@ -1858,10 +1872,8 @@ function BoardController.GetCommandPieceId()
     return commandPieceId
 end
 
--- Ends the match on the server and clears the board for the next one
-function BoardController.LeaveMatch()
-    BoardRemote:FireServer("LeaveMatch")
-
+-- Clears the board for the next match
+function BoardController.ClearMatch()
     turnState = nil
     commandPieceId = nil
     LegendaryBoardController.SetTurn(false)
@@ -1874,10 +1886,17 @@ function BoardController.LeaveMatch()
     HonoredEffectsController.Clear()
     DisgracedEffectsController.Clear()
     MonarchEffectsController.Clear()
+    ReaperEffectsController.Clear()
     GraveEffectsController.Clear()
     TerrainController.Clear()
     SummonPanelController.SetAllowed(nil)
     BoardController.RefreshPreview()
+end
+
+-- Ends the match on the server and clears the board
+function BoardController.LeaveMatch()
+    BoardRemote:FireServer("LeaveMatch")
+    BoardController.ClearMatch()
 end
 
 -- mode is "Expedition" (with the node id); duels are started by the server

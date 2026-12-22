@@ -1,16 +1,17 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 
+local BossConfig = require(ReplicatedStorage.Shared.Boss.BossConfig)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 
 local PartyRemote = ReplicatedStorage.Remotes.PartyRemote
 
 local CoopConfig = ExpeditionConfig.Coop
 
--- Co-op parties from the Multiplayer screen: the lobby (invites, mode, start) for both co-op Expedition and co-op
--- Siege (the party's Kind), and for Expedition the votes on where the party goes and whether it fights, and who is
--- still making their own choice on the node. The runs are played by ExpeditionService and SiegeService, which hand in
--- how a party starts (and, for Expedition, how a vote that has won is carried out)
+-- Co-op parties from the Multiplayer screen: the lobby (invites, mode, start) for co-op Expedition, co-op Siege and
+-- Boss Events (the party's Kind), and for Expedition the votes on where the party goes and whether it fights, and who
+-- is still making their own choice on the node. The runs are played by ExpeditionService, SiegeService and
+-- BossEventService, which hand in how a party starts (and, for Expedition, how a vote that has won is carried out)
 local ExpeditionParty = {}
 
 -- Player -> the party they are in
@@ -22,6 +23,13 @@ local nextId = 1
 -- Set by SiegeService.Init: starting a Siege party's run, and a member leaving it
 local onSiegeStart = nil
 local onSiegeLeft = nil
+
+-- Set by BossEventService.Init: starting a Boss party's fight, and whether a player can host one for that boss
+local onBossStart = nil
+local canHostBoss = nil
+
+-- Set by main: takes a player out of their party, 2v2 lobby, queue and match before they join another party
+local leaveCurrent = nil
 
 -- Set by ExpeditionService.Init
 local onStart = nil
@@ -41,6 +49,19 @@ function ExpeditionParty.GetStarted(player)
 end
 
 --LOBBY--
+
+-- The PartyKind attribute lets every client show which kind of party a player is in. InCoopRun marks a co-op
+-- Expedition under way, between its fights too (a Siege run is one match, which InMultiplayer covers)
+local function SetParty(player, party)
+    partyOf[player] = party
+    player:SetAttribute("PartyKind", party and party.Kind or nil)
+    player:SetAttribute("InCoopRun", party and party.isStarted and party.Kind == "Expedition" or nil)
+end
+
+-- In a multiplayer match or co-op run, which other players are counting on, so no party can take them out of it
+function ExpeditionParty.IsBusy(player)
+    return player:GetAttribute("InMultiplayer") == true or player:GetAttribute("InCoopRun") == true
+end
 
 local function GetState(party)
     local members = {}
@@ -72,6 +93,7 @@ local function GetState(party)
         Members = members,
         Kind = party.Kind,
         Mode = party.Mode,
+        Boss = party.Boss,
         Started = party.isStarted,
         Votes = votes,
         VoteEnds = party.VoteEnds,
@@ -87,13 +109,14 @@ function ExpeditionParty.Send(party)
     end
 end
 
--- kind is "Expedition" or "Siege"
-local function Create(player, kind)
+-- kind is "Expedition", "Siege" or "Boss" (with which boss it fights)
+local function Create(player, kind, bossName)
     if partyOf[player] then return end
 
     local party = {
         Id = nextId,
-        Kind = kind == "Siege" and "Siege" or "Expedition",
+        Kind = kind,
+        Boss = bossName,
         Host = player,
         Members = {player},
         Mode = ExpeditionConfig.MODES[1],
@@ -113,15 +136,28 @@ local function Create(player, kind)
     }
     nextId += 1
 
-    partyOf[player] = party
+    SetParty(player, party)
     ExpeditionParty.Send(party)
 end
 
+-- Picking a boss makes a party for it, or switches the one the player is hosting to it
+function ExpeditionParty.PickBoss(player, bossName)
+    local party = partyOf[player]
+
+    if not party then
+        Create(player, "Boss", bossName)
+    elseif party.Kind == "Boss" and party.Host == player and not party.isStarted then
+        party.Boss = bossName
+        ExpeditionParty.Send(party)
+    end
+end
+
+-- Anyone who isn't in a multiplayer game can be invited; accepting takes them out of their game or party
 local function Invite(player, target)
     local party = partyOf[player]
     if not party or party.Host ~= player or party.isStarted then return end
     if typeof(target) ~= "Instance" or not target:IsA("Player") or target == player or not target.Parent then return end
-    if partyOf[target] then return end
+    if partyOf[target] == party or ExpeditionParty.IsBusy(target) then return end
     if #party.Members >= CoopConfig.MAX_PLAYERS then return end
 
     invites[target] = party
@@ -133,11 +169,13 @@ local function Accept(player)
     invites[player] = nil
 
     if not party or not table.find(party.Members, party.Host) then return end
-    if partyOf[player] or party.isStarted then return end
+    if partyOf[player] == party or party.isStarted or ExpeditionParty.IsBusy(player) then return end
     if #party.Members >= CoopConfig.MAX_PLAYERS then return end
 
+    leaveCurrent(player)
+
     table.insert(party.Members, player)
-    partyOf[player] = party
+    SetParty(player, party)
     ExpeditionParty.Send(party)
 end
 
@@ -147,7 +185,7 @@ function ExpeditionParty.Leave(player)
     local party = partyOf[player]
     if not party then return end
 
-    partyOf[player] = nil
+    SetParty(player, nil)
     table.remove(party.Members, table.find(party.Members, player))
     party.Votes[player] = nil
     party.Done[player] = nil
@@ -155,9 +193,10 @@ function ExpeditionParty.Leave(player)
     PartyRemote:FireClient(player, "Party", nil)
 
     -- The run goes on without them; their share of it is dropped
-    local left = party.Kind == "Siege" and onSiegeLeft or onLeft
-    if party.isStarted and left then
-        left(party, player)
+    if party.isStarted and party.Kind == "Siege" then
+        onSiegeLeft(party, player)
+    elseif party.isStarted and party.Kind == "Expedition" then
+        onLeft(party, player)
     end
 
     if #party.Members == 0 then return end
@@ -182,12 +221,23 @@ end
 local function Start(player)
     local party = partyOf[player]
     if not party or party.Host ~= player or party.isStarted then return end
-    if #party.Members < CoopConfig.MIN_PLAYERS then return end
+
+    if party.Kind == "Boss" then
+        if #party.Members < BossConfig.MIN_PLAYERS or not canHostBoss(player, party.Boss) then return end
+    elseif #party.Members < CoopConfig.MIN_PLAYERS then
+        return
+    end
 
     party.isStarted = true
+    for _, member in ipairs(party.Members) do
+        SetParty(member, party)
+    end
+
     ExpeditionParty.ClearVotes(party)
     if party.Kind == "Siege" then
         onSiegeStart(party)
+    elseif party.Kind == "Boss" then
+        onBossStart(party)
     else
         onStart(party)
     end
@@ -197,6 +247,10 @@ end
 -- The run is over (won or lost); the party stays together in the lobby
 function ExpeditionParty.EndRun(party)
     party.isStarted = false
+    for _, member in ipairs(party.Members) do
+        SetParty(member, party)
+    end
+
     party.isFighting = false
     party.Done = {}
     ExpeditionParty.ClearVotes(party)
@@ -351,6 +405,15 @@ function ExpeditionParty.SetSiege(startCallback, leftCallback)
     onSiegeLeft = leftCallback
 end
 
+function ExpeditionParty.SetBossEvents(startCallback, canHostCallback)
+    onBossStart = startCallback
+    canHostBoss = canHostCallback
+end
+
+function ExpeditionParty.SetLeaveCurrent(callback)
+    leaveCurrent = callback
+end
+
 local init = false
 -- canVoteCallback(party, action, ...) says whether a vote is still possible on the run as it is now
 function ExpeditionParty.Init(startCallback, voteWonCallback, leftCallback, canVoteCallback)
@@ -364,7 +427,7 @@ function ExpeditionParty.Init(startCallback, voteWonCallback, leftCallback, canV
 
     PartyRemote.OnServerEvent:Connect(function(player, action, first)
         if action == "Create" then
-            Create(player, first)
+            Create(player, first == "Siege" and "Siege" or "Expedition")
         elseif action == "Invite" then
             Invite(player, first)
         elseif action == "Accept" then

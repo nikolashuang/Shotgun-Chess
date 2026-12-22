@@ -106,6 +106,8 @@ local ExpeditionConfig = {
     Scaling = {
         -- Share of base health added in each Act, rounded up
         HealthByAct = {0, 0.2, 0.4},
+        -- Boss Kings' base health (50, 60, 70 by Act)
+        BOSS_HEALTH = 50,
         -- Damage added in each Act; Kings get the health only
         DamageByAct = {0, 1, 2},
         NO_DAMAGE = {King = true},

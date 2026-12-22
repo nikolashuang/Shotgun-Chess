@@ -96,13 +96,14 @@ function Classes.Monarch.Use(boss, kind)
         table.insert(units, boss.King)
 
         for _, piece in ipairs(units) do
-            piece.Shield = MonarchConfig.Morale.Shield
+            piece.Shield = MonarchConfig.Morale.Shield + math.ceil(piece.MaxHealth * MonarchConfig.Morale.ShieldShare)
             boss.Shielded[piece.Id] = MonarchConfig.Morale.Turns
             match:SendShield(piece)
         end
         match:SendAll("AbilitySound", "Morale")
     else
-        boss.DamageBonus = MonarchConfig.Unyielding.Damage
+        local weapon = ShotgunRules.GetWeapon(ShotgunConfig.ENEMY_KING, boss.ClassName)
+        boss.DamageBonus = math.ceil(ShotgunRules.GetFullDamage(weapon, 0) * MonarchConfig.Unyielding.DamageShare)
         match:SendAll("AbilitySound", "Unyielding")
     end
 

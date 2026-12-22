@@ -103,7 +103,8 @@ function MatchClass.new(player, shotgunName, className, enemies, aiRating)
     -- Setup(match), OnKingMoved(match), OnEnemyTurn(match) before the enemies plan, CheckResult(match) returning
     -- "Victory", "Failed" or nil in place of the usual win check, and GetTerrain() for the client's board
     -- Siege co-op adds DownKing(match, side) in place of knocking a fallen King out, and OnSideLeft(match, side)
-    -- Boss Events add OnPieceDamaged(match, piece) for a piece hurt but still standing
+    -- Boss Events add OnPieceDamaged(match, piece) for a piece hurt but still standing, OnPieceHit(piece, amount,
+    -- isTick) to change a hit before it lands, and BreakClone(piece, amount) for the Bandit's clones
     -- Siege adds: BlocksShot(match, column, row), OnBarrierAttacked(match, barrier, attacker), OnPlayerTurn(match), IsDoor(column, row) and AttackBase(match, piece, column, row) for enemies striking the base, Respawn(match,
     -- side), TakeShells(side, missing) for reloads, CanPassThrough(match, king, column, row), OnPieceKilled(match, piece,
     -- attacker) and GetState(match, side) for the turn state
@@ -474,6 +475,7 @@ function MatchClass:GetTurnState(side)
         -- Elite Expeditions don't show which King moves an enemy could attack
         HideThreats = self.HideThreats or nil,
         KingStunned = side.King:IsStunned(),
+        KingCrippled = side.King:IsCrippled(),
         -- Ended, but the team is still going, so the End Turn can be taken back
         CanResume = self:CanResumeTurn(side),
         -- Co-op and 2v2: who on this side's team has ended their turn, shown under End Turn
@@ -539,7 +541,42 @@ function MatchClass:GetRivalClock(side)
     return lowest or last
 end
 
+-- Bleed and Cripple turns left, for the symbols over health bars; only units whose turns changed are sent. A player
+-- sees their own King's through its own event, since it isn't one of their pieces
+function MatchClass:SyncStatus()
+    local units = {}
+
+    for _, piece in pairs(self.Pieces) do
+        table.insert(units, piece)
+    end
+
+    -- The campaign King isn't one of the pieces
+    if not self.King.Id then
+        table.insert(units, self.King)
+    end
+
+    for _, unit in ipairs(units) do
+        -- The Bandit boss's clones show his
+        local source = unit.StatusSource or unit
+        local bleed, cripple = source.BleedTurns, source.CrippleTurns
+
+        if (unit.ShownBleed or 0) ~= bleed or (unit.ShownCripple or 0) ~= cripple then
+            unit.ShownBleed, unit.ShownCripple = bleed, cripple
+
+            for _, side in pairs(self.Sides) do
+                if unit == side.King then
+                    side:Send("KingStatus", {Bleed = bleed, Cripple = cripple})
+                elseif unit.Id then
+                    self:SendTo(side, "PieceStatus", unit.Id, {Bleed = bleed, Cripple = cripple})
+                end
+            end
+        end
+    end
+end
+
 function MatchClass:SendTurnState()
+    self:SyncStatus()
+
     for _, side in pairs(self.Sides) do
         side:Send("TurnState", self:GetTurnState(side))
     end
@@ -584,6 +621,7 @@ local function ApplySavedStatus(unit, saved)
     unit.BleedTurns = saved.BleedTurns or 0
     unit.BurnDamage = saved.BurnDamage or 0
     unit.BurnTurns = saved.BurnTurns or 0
+    unit.CrippleTurns = saved.CrippleTurns or 0
     -- Regional pieces' cooldowns and the half of the board a Regent watches
     unit.SnipeTurn = saved.SnipeTurn
     unit.TrapTurn = saved.TrapTurn
@@ -609,6 +647,7 @@ local function GetSavedStatus(unit, saved)
     saved.BleedTurns = unit.BleedTurns
     saved.BurnDamage = unit.BurnDamage
     saved.BurnTurns = unit.BurnTurns
+    saved.CrippleTurns = unit.CrippleTurns
     -- Pieces get new ids when a saved board is set up again; the old one links a Scout to its traps
     saved.SavedId = unit.Id
     saved.SnipeTurn = unit.SnipeTurn
@@ -1051,10 +1090,17 @@ end
 -- attacker is the side dealing the damage, if any; isKingHit marks damage that builds that side's ultimate charge:
 -- its King's own weapons (shotgun, knife, bleed, revolver) and attacks by the pieces it summoned
 -- fromRow is the row the hit comes from, for a Guard Pawn's shield (nil for hits it can't block)
+-- isTick marks a bleed or burn taking its turn's damage, rather than a new hit
 -- Returns true when the piece dies
-function MatchClass:DamagePiece(piece, amount, attacker, isKingHit, fromRow)
+function MatchClass:DamagePiece(piece, amount, attacker, isKingHit, fromRow, isTick)
     -- Deadman Walking's snipers and the Honored One's King can't be hurt
     if piece.isImmune then return false end
+
+    if self.Rules and self.Rules.OnPieceHit then
+        amount = self.Rules:OnPieceHit(piece, amount, isTick)
+    end
+
+    if piece.isClone then return self.Rules:BreakClone(piece, amount) end
 
     -- A Guard Pawn's shield takes the whole hit, even the one that breaks it
     if fromRow and self:IsShieldBlocked(piece, fromRow) then
@@ -1134,6 +1180,12 @@ function MatchClass:GetReapers()
         table.insert(reapers, {Souls = boss.Souls})
     end
 
+    -- Boss Events: the Reaper boss keeps his souls in his own Rules
+    local rules = self.Rules
+    if rules and rules.Souls and rules:IsKingAlive() then
+        table.insert(reapers, {Souls = rules.Souls})
+    end
+
     return reapers
 end
 
@@ -1147,7 +1199,7 @@ function MatchClass:DropSoul(piece)
     local reapers = self:GetReapers()
     if #reapers == 0 then return end
 
-    local soul = {Id = self.NextSoulId, Type = piece.Type, Column = piece.Column, Row = piece.Row, Turn = self.Turn}
+    local soul = {Id = self.NextSoulId, Type = piece.Type, Column = piece.Column, Row = piece.Row, Turn = self.Turn, isUndead = piece.isUndead}
     self.NextSoulId += 1
     -- The capture that drops it lands on it straight away; that step mustn't trample it
     self.FreshSoulId = soul.Id
@@ -1156,7 +1208,8 @@ function MatchClass:DropSoul(piece)
         reaper.Souls[soul.Id] = soul
     end
 
-    local isShared = #reapers > 1
+    -- The Reaper boss's souls are always purple
+    local isShared = #reapers > 1 or (self.Rules ~= nil and self.Rules.Souls ~= nil)
     local owner = not isShared and reapers[1].Side or nil
 
     for _, viewer in pairs(self.Sides) do
@@ -1317,8 +1370,10 @@ function MatchClass:RollHit(column, row, attacker)
     return self.Random:NextNumber() < self:GetHitChance(column, row, attacker)
 end
 
--- Intimidate (Disgraced One): a unit too close to an enemy King with it can attack but not move
+-- Crippled, or Intimidated (Disgraced One, a unit too close to an enemy King with it): it can attack but not move
 function MatchClass:IsMoveBlocked(unit)
+    if unit:IsCrippled() then return true end
+
     for _, side in pairs(self.Sides) do
         if side.Team ~= unit.Team and self:CallAbility(side, "BlocksMove", unit) then return true end
     end
@@ -2301,7 +2356,6 @@ function MatchClass:Summon(side, pieceType, column, row)
     self:SpendEnergy(side, cost, "Summon")
     self:AddPiece(pieceType, side.Team, column, row, nil, side)
     self:SendAll("PieceSummoned")
-    self:CallAbility(side, "OnSummoned", pieceType)
 
     self:FinishEvent()
 end
@@ -2598,6 +2652,14 @@ function MatchClass:StartEnemyTurn()
         if king:IsStunned() and king.StunnedOnTurn ~= self.Turn then
             king:TickStun()
         end
+
+        king.CrippleTurns = math.max(king.CrippleTurns - 1, 0)
+    end
+
+    for _, piece in pairs(self.Pieces) do
+        if piece.Team == "White" and piece.Type ~= "King" then
+            piece.CrippleTurns = math.max(piece.CrippleTurns - 1, 0)
+        end
     end
 
     self:TickBleed("Black")
@@ -2647,6 +2709,9 @@ function MatchClass:StartEnemyTurn()
 
     -- Grave Knights drag the King in before the rest plan, so they plan around where he lands
     local graspCount = self:GraveGrasp()
+    if self.Rules and self.Rules.hasGrasped then
+        graspCount += 1
+    end
     if self:CheckDefeat() then return end
 
     local plans = EnemyAIService.PlanTurn(self)
@@ -3482,6 +3547,11 @@ function MatchClass:TryPromote(piece)
         piece.MaxHealth, piece.DamageBonus = self.ScaleEnemy(pieceType)
     end
 
+    -- The Reaper boss's undead
+    if piece.HealthShare then
+        piece.MaxHealth = math.round(piece.MaxHealth * piece.HealthShare)
+    end
+
     piece.Health = piece.MaxHealth
 
     self:SendAll("PiecePromoted", piece.Id, pieceType, piece.Health, piece.MaxHealth, piece:GetDamage())
@@ -3538,13 +3608,24 @@ function MatchClass:EnemyShoot(piece, aimX, aimY)
 end
 
 -- Bleeding pieces lose health at the start of their team's turn; it counts as the other side's King's damage,
--- since only the Knife Shotty causes it
+-- since only the Knife Shotty causes it. Against the AI, players' Kings are hurt like by any other enemy hit
 function MatchClass:TickBleed(team)
     local attacker = self:GetDefender(team)
 
+    if team == "White" and not self.isDuel then
+        for _, side in ipairs(self:GetStandingSides()) do
+            if side.King:IsBleeding() then
+                self:HurtKing(side, side.King:TickBleed())
+                self:ShowDamage(side.King)
+            end
+        end
+    end
+
     for _, piece in pairs(self.Pieces) do
-        if piece.Team == team and piece:IsBleeding() then
-            self:DamagePiece(piece, piece:TickBleed(), attacker, true)
+        local isPlayerKing = piece.Type == "King" and piece.Team == "White" and not self.isDuel
+
+        if piece.Team == team and not isPlayerKing and piece:IsBleeding() then
+            self:DamagePiece(piece, piece:TickBleed(), attacker, true, nil, true)
             self:ShowDamage(piece)
         end
     end
@@ -3586,6 +3667,7 @@ function MatchClass:StartPlayerTurn()
     end
 
     self:TickBleed("White")
+    if self:CheckDefeat() then return end
 
     -- The Disgraced One's Altar can finish the fight as the turn starts
     if self:CheckVictory() then return end

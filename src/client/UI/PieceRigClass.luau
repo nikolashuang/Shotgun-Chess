@@ -64,6 +64,11 @@ local SHIELD_COLOR = Color3.fromHex("8CD3F2")
 local GUARD_HEIGHT = 3 * PIXEL
 local GUARD_GAP = PIXEL
 local GUARD_COLOR = Color3.fromHex("5AA9E6")
+-- The Reaper boss's Soul Bar, in the same spot; always shown
+local SOUL_COLOR = Color3.fromHex("B06CFF")
+-- The undead he raises burn with a purple aura
+local UNDEAD_AURA_COLOR = Color3.fromHex("C77DFF")
+local UNDEAD_TINT = Color3.fromHex("C9A6F2")
 -- The shield's wind bubble is see-through so the piece inside still reads; pawns are shorter, so theirs is smaller
 local SHIELD_TRANSPARENCY = 0.15
 local SHIELD_FADE_TIME = 0.25
@@ -202,16 +207,7 @@ function PieceRigClass.new(board, pieceType, team, outfit)
 
     -- The Fallen Knight and his army burn with a blue-green aura drawn behind their sprites
     if FALLEN_PIECES[pieceType] then
-        local aura = EffectSpriteClass.new("Aura", self.Rig)
-        -- Pawns are shorter, so theirs is smaller
-        local scale = pieceType == "FallenPawn" and 0.75 or 1
-        aura.Image.Size = UDim2.fromScale(aura.Width * scale, aura.Height * scale)
-        aura.Image.ZIndex = 2
-        -- See-through so the knight himself still reads in front of it
-        aura.Image.ImageTransparency = 0.65
-        aura.BasePosition = UDim2.fromScale(0.5, BODY_BOTTOM - aura.Height * scale / 2)
-
-        self.AuraEffect = aura
+        self:AddAura()
     end
 
     self:CreateHealthBar(board, pieceType, team)
@@ -224,6 +220,27 @@ end
 
 function PieceRigClass.GetRigs()
     return table.clone(activeRigs)
+end
+
+function PieceRigClass:AddAura(color)
+    local aura = EffectSpriteClass.new("Aura", self.Rig)
+    -- Pawns are shorter, so theirs is smaller
+    local scale = SMALL_PIECES[self.PieceType] and 0.75 or 1
+    aura.Image.Size = UDim2.fromScale(aura.Width * scale, aura.Height * scale)
+    aura.Image.ZIndex = 2
+    aura.Image.ImageColor3 = color or Color3.new(1, 1, 1)
+    -- See-through so the piece itself still reads in front of it
+    aura.Image.ImageTransparency = 0.65
+    aura.BasePosition = UDim2.fromScale(0.5, BODY_BOTTOM - aura.Height * scale / 2)
+
+    self.AuraEffect = aura
+end
+
+function PieceRigClass:SetUndead()
+    if self.AuraEffect then return end
+
+    self:AddAura(UNDEAD_AURA_COLOR)
+    self.Sprite.Image.ImageColor3 = UNDEAD_TINT
 end
 
 function PieceRigClass:CreateHealthBar(board, pieceType, team)
@@ -281,7 +298,57 @@ function PieceRigClass:CreateHealthBar(board, pieceType, team)
         if self.GuardBar then
             self.GuardBar.Position = self.HealthBar.Position - UDim2.fromScale(0, (BAR_HEIGHT / 2 + GUARD_GAP + GUARD_HEIGHT / 2) / BoardConfig.SIZE)
         end
+
+        self:PlaceSoulBar()
     end)
+end
+
+function PieceRigClass:PlaceSoulBar()
+    if not self.SoulBar then return end
+
+    self.SoulBar.Position = self.HealthBar.Position - UDim2.fromScale(0, (BAR_HEIGHT / 2 + GUARD_GAP + GUARD_HEIGHT / 2) / BoardConfig.SIZE)
+end
+
+function PieceRigClass:SetSoulBar(points, maxPoints)
+    local inset = PIXEL / BAR_WIDTH
+
+    if not self.SoulBar then
+        self.SoulBar = Instance.new("Frame")
+        self.SoulBar.Name = self.Rig.Name .. "Souls"
+        self.SoulBar.AnchorPoint = Vector2.new(0.5, 0.5)
+        self.SoulBar.Size = UDim2.fromScale(BAR_WIDTH / BoardConfig.SIZE, GUARD_HEIGHT / BoardConfig.SIZE)
+        self.SoulBar.BackgroundColor3 = OUTLINE_COLOR
+        self.SoulBar.BorderSizePixel = 0
+        self.SoulBar.Interactable = false
+        self.SoulBar.Parent = self.HealthBar.Parent
+
+        local soulTrack = Instance.new("Frame")
+        soulTrack.Name = "Track"
+        soulTrack.BackgroundColor3 = EMPTY_COLOR
+        soulTrack.BorderSizePixel = 0
+        soulTrack.Position = UDim2.fromScale(inset, PIXEL / GUARD_HEIGHT)
+        soulTrack.Size = UDim2.fromScale(1 - inset * 2, 1 - PIXEL * 2 / GUARD_HEIGHT)
+        soulTrack.Parent = self.SoulBar
+
+        self.SoulFill = Instance.new("Frame")
+        self.SoulFill.Name = "Fill"
+        self.SoulFill.BackgroundColor3 = SOUL_COLOR
+        self.SoulFill.BorderSizePixel = 0
+        self.SoulFill.Size = UDim2.fromScale(0, 1)
+        self.SoulFill.Parent = soulTrack
+
+        self:PlaceSoulBar()
+    end
+
+    local soulFill = UDim2.fromScale(math.clamp(points / maxPoints, 0, 1), 1)
+    TweenService:Create(self.SoulFill, TweenInfo.new(SpeedController.Scale(BAR_DRAIN_TIME)), {Size = soulFill}):Play()
+end
+
+function PieceRigClass:RemoveSoulBar()
+    if not self.SoulBar then return end
+
+    self.SoulBar:Destroy()
+    self.SoulBar = nil
 end
 
 -- No ticks on this one; it fades in and out with the health bar
@@ -392,7 +459,7 @@ end
 function PieceRigClass:GetAboveBarPosition(effect)
     local barTop = GetHeadTop(self.PieceType) - BAR_GAP - BAR_HEIGHT
 
-    if self.GuardBar then
+    if self.GuardBar or self.SoulBar then
         barTop -= GUARD_GAP + GUARD_HEIGHT
     end
 
@@ -982,6 +1049,7 @@ function PieceRigClass:Die()
     self:SetMarked(false)
     self:RemoveAura()
     self:RemoveShieldBubble()
+    self:RemoveSoulBar()
     self.PreviewDamage = 0
     self.GuardPreviewDamage = 0
 
@@ -1011,6 +1079,7 @@ function PieceRigClass:Destroy()
     self:SetStunned(false)
     self:SetMarked(false)
     self:RemoveAura()
+    self:RemoveSoulBar()
 
     if self.ShieldEffect then
         self.ShieldEffect:Destroy()

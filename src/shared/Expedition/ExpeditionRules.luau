@@ -215,7 +215,8 @@ end
 
 -- Max health of an enemy piece in this Act, rounded up
 function ExpeditionRules.GetEnemyHealth(pieceType, act)
-    local base = PieceConfig.Health[pieceType]
+    -- The only enemy Kings are the bosses
+    local base = pieceType == "King" and ScalingConfig.BOSS_HEALTH or PieceConfig.Health[pieceType]
     if ScalingConfig.FIXED[pieceType] then return base end
 
     return math.ceil(base * (1 + (ScalingConfig.HealthByAct[act] or 0)))
