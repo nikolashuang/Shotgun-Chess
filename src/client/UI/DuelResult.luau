@@ -13,7 +13,8 @@ local DuelResult = {}
 -- summary.Returning: the duel place sends the player back on its own, so there's no Continue button
 function DuelResult.Show(resultOverlay, summary)
     local panel = resultOverlay.ResultPanel
-    local lines = {REASON_TEXT[summary.Reason] or ""}
+    -- Boss Rush writes its own line
+    local lines = {summary.Text or REASON_TEXT[summary.Reason] or ""}
 
     if summary.Gold > 0 or summary.Exp > 0 then
         table.insert(lines, string.format("+%d Gold", summary.Gold))

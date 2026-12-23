@@ -7,6 +7,8 @@ local ArmoryArt = require(ReplicatedStorage.Shared.UI.ArmoryArt)
 local ExpeditionArt = require(ReplicatedStorage.Shared.Expedition.ExpeditionArt)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 local BossConfig = require(ReplicatedStorage.Shared.Boss.BossConfig)
+local ClassKingConfig = require(ReplicatedStorage.Shared.Sprites.ClassKingConfig)
+local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
 local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
 local DuelResult = require(script.Parent.Parent.UI.DuelResult)
 local SingleplayerController = require(script.Parent.SingleplayerController)
@@ -23,6 +25,12 @@ local MUTED_COLOR = Color3.fromHex("8A8290")
 local LOCKED_COLOR = Color3.fromHex("8A8290")
 local HOVER_COLOR = Color3.fromHex("F1D4AC")
 local DEFAULT_COLOR = Color3.fromHex("9C574B")
+
+-- Boss Events' pages: the list of bosses, then the featured event, Boss Rush and what's still to come
+local BOSS_PAGES = 2
+-- The Boss Rush card's Kings: how wide each is drawn, and how far they overlap, as shares of the card's art
+local RUSH_KING_SIZE = 0.44
+local RUSH_KING_STEP = 0.165
 
 -- Seconds a "Sent" or "Declined" note stays on a player's button
 local NOTE_TIME = 4
@@ -68,6 +76,8 @@ local partyEmptyLabel = nil
 local bossList = nil
 local bossTemplate = nil
 local bossEmptyLabel = nil
+local bossView = nil
+local bossPage = 1
 -- Whether the party's run had started at its last update, to open the map once when it starts
 local wasPartyStarted = false
 -- Whether the player was in a party at its last update, to open the party screen once when they join one
@@ -220,6 +230,95 @@ local function RefreshBossEvents()
     end
 
     bossEmptyLabel.Visible = shown == 0
+end
+
+local function CanHostRush()
+    return BossConfig.IsActive("BossRush") or DevConfig.IsDev(Players.LocalPlayer)
+end
+
+local function ShowBossPage(page)
+    bossPage = page
+
+    bossView.Panel.Visible = page == 1
+    bossView.SpecialPage.Visible = page == 2
+    bossView.PrevButton.Visible = page > 1
+    bossView.NextButton.Visible = page < BOSS_PAGES
+    bossView.PageLabel.Text = string.format("%d / %d", page, BOSS_PAGES)
+end
+
+-- Every boss in the order of the Acts, shoulder to shoulder in his class's clothes
+local function DrawRushKings(art)
+    local kings = {}
+
+    for _, act in ipairs(BossConfig.BossRush.ACTS) do
+        for _, bossName in ipairs(act) do
+            table.insert(kings, BossConfig[bossName].Class)
+        end
+    end
+
+    for index, class in ipairs(kings) do
+        local image = Instance.new("ImageLabel")
+        image.Name = class
+        image.BackgroundTransparency = 1
+        image.Image = ClassKingConfig.ASSET_ID
+        image.ResampleMode = Enum.ResamplerMode.Pixelated
+        image.ImageRectOffset = Vector2.new(ClassKingConfig.Teams.Black + (ClassKingConfig.Columns[class] or 0), ClassKingConfig.Classes[class].Idle)
+        image.ImageRectSize = Vector2.new(SpriteConfig.CELL, SpriteConfig.CELL)
+        image.AnchorPoint = Vector2.new(0.5, 0.5)
+        image.Position = UDim2.fromScale(0.5 + (index - (#kings + 1) / 2) * RUSH_KING_STEP, 0.48)
+        image.Size = UDim2.fromScale(RUSH_KING_SIZE, RUSH_KING_SIZE)
+        image.SizeConstraint = Enum.SizeConstraint.RelativeXX
+        -- The middle of the line stands in front
+        image.ZIndex = #kings - math.abs(index - (#kings + 1) // 2)
+        image.ImageColor3 = CanHostRush() and Color3.new(1, 1, 1) or LOCKED_COLOR
+        image.Parent = art
+    end
+end
+
+-- Boss Rush opens a party lobby like a single boss does; the other two cards have nothing behind them yet
+local function SetupBossPages()
+    local page = bossView:WaitForChild("SpecialPage")
+    local featuredCard = page:WaitForChild("FeaturedCard")
+    local rushCard = page:WaitForChild("RushCard")
+    local soonCard = page:WaitForChild("SoonCard")
+
+    for _, card in ipairs({featuredCard, soonCard}) do
+        SetBossArt(card.Art.Image)
+        card.Art.Image.ImageColor3 = LOCKED_COLOR
+        card.Label.TextTransparency = 0.5
+        card.AutoButtonColor = false
+        SingleplayerController.AddLock(card.Art)
+    end
+
+    DrawRushKings(rushCard:WaitForChild("Art"))
+    rushCard:WaitForChild("DevTag").Visible = not BossConfig.IsActive("BossRush")
+    rushCard.DevTag.Text = CanHostRush() and "DEV TEST" or "Coming Soon"
+
+    if CanHostRush() then
+        BindHover(rushCard)
+        rushCard.Activated:Connect(function()
+            BossRemote:FireServer("Pick", "BossRush")
+
+            if PartyController.State then
+                ShowView("PartyView")
+            end
+        end)
+    else
+        rushCard.Label.TextTransparency = 0.5
+        rushCard.AutoButtonColor = false
+        SingleplayerController.AddLock(rushCard.Art)
+    end
+
+    for name, step in pairs({PrevButton = -1, NextButton = 1}) do
+        local button = bossView:WaitForChild(name)
+        BindHover(button)
+        button.Activated:Connect(function()
+            ShowBossPage(math.clamp(bossPage + step, 1, BOSS_PAGES))
+        end)
+    end
+
+    bossView:WaitForChild("PageLabel")
+    ShowBossPage(1)
 end
 
 --QUEUE--
@@ -723,16 +822,20 @@ function MultiplayerController.Init(closeCurrentCallback)
     queueCard = duels:WaitForChild("QueueCard")
     queueStatus = duels:WaitForChild("QueueStatus")
 
-    local bossPanel = root:WaitForChild("BossEventsView"):WaitForChild("Panel")
+    bossView = root:WaitForChild("BossEventsView")
+    local bossPanel = bossView:WaitForChild("Panel")
     bossList = bossPanel:WaitForChild("List")
     bossTemplate = bossPanel:WaitForChild("BossTemplate")
     bossEmptyLabel = bossPanel:WaitForChild("EmptyLabel")
+
+    SetupBossPages()
 
     local bossCard = hub:WaitForChild("BossEventsCard")
     SetBossArt(bossCard.Art.Image)
     BindHover(bossCard)
     bossCard.Activated:Connect(function()
         RefreshBossEvents()
+        ShowBossPage(1)
         ShowView("BossEventsView")
     end)
 

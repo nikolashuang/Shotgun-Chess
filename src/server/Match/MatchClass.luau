@@ -23,6 +23,7 @@ local ProfileService = require(ServerScriptService.Player.ProfileService)
 local IndexConfig = require(ReplicatedStorage.Shared.UI.IndexConfig)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 local SiegeConfig = require(ReplicatedStorage.Shared.Siege.SiegeConfig)
+local BossConfig = require(ReplicatedStorage.Shared.Boss.BossConfig)
 
 -- Each class's passive, special and ultimate live in its own component
 local ClassComponents = {
@@ -49,6 +50,9 @@ local SNIPERS = {ArcherBishop = true, SharpshooterKnight = true}
 -- Scout Pawn traps are numbered apart from the players' and the boss Hunter's
 local SCOUT_TRAP_ID_START = 200000
 local ArtifactPool = ExpeditionConfig.Artifacts.Pool
+
+-- Statuses shown over health bars, by the unit's field that counts their turns
+local STATUS_FIELDS = {Bleed = "BleedTurns", Cripple = "CrippleTurns", Root = "RootTurns", Vulnerable = "VulnerableTurns", HighNoon = "HighNoonTurns"}
 
 -- Horn Flute and Cavalry Drape let these actions be used more than once a turn
 local REPEAT_ARTIFACTS = {Command = "HornFlute", Summon = "CavalryDrape"}
@@ -105,6 +109,9 @@ function MatchClass.new(player, shotgunName, className, enemies, aiRating)
     -- Siege co-op adds DownKing(match, side) in place of knocking a fallen King out, and OnSideLeft(match, side)
     -- Boss Events add OnPieceDamaged(match, piece) for a piece hurt but still standing, OnPieceHit(piece, amount,
     -- isTick) to change a hit before it lands, and BreakClone(piece, amount) for the Bandit's clones
+    -- The Hunter boss's bushes add CanSee(piece, unit) and GetKnownTile(unit) for what the enemies know,
+    -- IsSpotted(unit), OnUnitAttacked(unit), OnSync() before players are sent a turn state, OnUnitMoved(unit),
+    -- InterceptPath(piece, column, row) and GetTrapAt(column, row)
     -- Siege adds: BlocksShot(match, column, row), OnBarrierAttacked(match, barrier, attacker), OnPlayerTurn(match), IsDoor(column, row) and AttackBase(match, piece, column, row) for enemies striking the base, Respawn(match,
     -- side), TakeShells(side, missing) for reloads, CanPassThrough(match, king, column, row), OnPieceKilled(match, piece,
     -- attacker) and GetState(match, side) for the turn state
@@ -476,12 +483,14 @@ function MatchClass:GetTurnState(side)
         HideThreats = self.HideThreats or nil,
         KingStunned = side.King:IsStunned(),
         KingCrippled = side.King:IsCrippled(),
+        KingRooted = side.King:IsRooted(),
         -- Ended, but the team is still going, so the End Turn can be taken back
         CanResume = self:CanResumeTurn(side),
         -- Co-op and 2v2: who on this side's team has ended their turn, shown under End Turn
         EndedTurn = self:GetEndedPlayers(side),
         KingShield = (side.King.Shield or 0) + (side.King.LastingShield or 0),
-        KingHidden = self:IsKingHidden(side.King),
+        -- Under the Stealth Cloth, or unseen in one of the Hunter boss's bushes
+        KingHidden = self:IsKingHidden(side.King) or side.King.isInCover == true,
         NextShotBonus = side.NextShotBonus,
         DamageBonus = side.King.DamageBonus,
         SummonDamageBonus = side.SummonBonus and side.SummonBonus.Damage or 0,
@@ -541,7 +550,7 @@ function MatchClass:GetRivalClock(side)
     return lowest or last
 end
 
--- Bleed and Cripple turns left, for the symbols over health bars; only units whose turns changed are sent. A player
+-- Turns left of each status, for the symbols over health bars; only units whose turns changed are sent. A player
 -- sees their own King's through its own event, since it isn't one of their pieces
 function MatchClass:SyncStatus()
     local units = {}
@@ -558,16 +567,23 @@ function MatchClass:SyncStatus()
     for _, unit in ipairs(units) do
         -- The Bandit boss's clones show his
         local source = unit.StatusSource or unit
-        local bleed, cripple = source.BleedTurns, source.CrippleTurns
+        local shown = unit.ShownStatus or {}
+        local turns = {}
+        local isChanged = false
 
-        if (unit.ShownBleed or 0) ~= bleed or (unit.ShownCripple or 0) ~= cripple then
-            unit.ShownBleed, unit.ShownCripple = bleed, cripple
+        for status, field in pairs(STATUS_FIELDS) do
+            turns[status] = source[field]
+            isChanged = isChanged or (shown[status] or 0) ~= turns[status]
+        end
+
+        if isChanged then
+            unit.ShownStatus = turns
 
             for _, side in pairs(self.Sides) do
                 if unit == side.King then
-                    side:Send("KingStatus", {Bleed = bleed, Cripple = cripple})
+                    side:Send("KingStatus", turns)
                 elseif unit.Id then
-                    self:SendTo(side, "PieceStatus", unit.Id, {Bleed = bleed, Cripple = cripple})
+                    self:SendTo(side, "PieceStatus", unit.Id, turns)
                 end
             end
         end
@@ -575,6 +591,10 @@ function MatchClass:SyncStatus()
 end
 
 function MatchClass:SendTurnState()
+    if self.Rules and self.Rules.OnSync then
+        self.Rules:OnSync()
+    end
+
     self:SyncStatus()
 
     for _, side in pairs(self.Sides) do
@@ -622,6 +642,8 @@ local function ApplySavedStatus(unit, saved)
     unit.BurnDamage = saved.BurnDamage or 0
     unit.BurnTurns = saved.BurnTurns or 0
     unit.CrippleTurns = saved.CrippleTurns or 0
+    unit.RootTurns = saved.RootTurns or 0
+    unit.VulnerableTurns = saved.VulnerableTurns or 0
     -- Regional pieces' cooldowns and the half of the board a Regent watches
     unit.SnipeTurn = saved.SnipeTurn
     unit.TrapTurn = saved.TrapTurn
@@ -648,6 +670,8 @@ local function GetSavedStatus(unit, saved)
     saved.BurnDamage = unit.BurnDamage
     saved.BurnTurns = unit.BurnTurns
     saved.CrippleTurns = unit.CrippleTurns
+    saved.RootTurns = unit.RootTurns
+    saved.VulnerableTurns = unit.VulnerableTurns
     -- Pieces get new ids when a saved board is set up again; the old one links a Scout to its traps
     saved.SavedId = unit.Id
     saved.SnipeTurn = unit.SnipeTurn
@@ -1087,6 +1111,13 @@ function MatchClass:IsShieldBlocked(piece, fromRow)
     return PieceRules.IsShieldBlocked(piece.Type, piece.Team, piece.Row, fromRow, piece.GuardShield)
 end
 
+-- Vulnerable raises every hit, rounded to the nearest point
+function MatchClass:GetTakenDamage(unit, amount)
+    if amount <= 0 or not unit:IsVulnerable() then return amount end
+
+    return math.round(amount * (1 + BossConfig.Hunter.Vulnerable.DAMAGE))
+end
+
 -- attacker is the side dealing the damage, if any; isKingHit marks damage that builds that side's ultimate charge:
 -- its King's own weapons (shotgun, knife, bleed, revolver) and attacks by the pieces it summoned
 -- fromRow is the row the hit comes from, for a Guard Pawn's shield (nil for hits it can't block)
@@ -1102,6 +1133,8 @@ function MatchClass:DamagePiece(piece, amount, attacker, isKingHit, fromRow, isT
 
     if piece.isClone then return self.Rules:BreakClone(piece, amount) end
 
+    amount = self:GetTakenDamage(piece, amount)
+
     -- A Guard Pawn's shield takes the whole hit, even the one that breaks it
     if fromRow and self:IsShieldBlocked(piece, fromRow) then
         piece.GuardShield = math.max(piece.GuardShield - amount, 0)
@@ -1113,6 +1146,10 @@ function MatchClass:DamagePiece(piece, amount, attacker, isKingHit, fromRow, isT
 
     local dealt = piece:TakeDamage(amount)
     local isEnemy = attacker ~= nil and piece.Team ~= attacker.Team
+
+    if isEnemy and not isTick then
+        attacker.HitsLanded = (attacker.HitsLanded or 0) + 1
+    end
 
     if isEnemy and isKingHit then
         -- High Noon (Gunslinger) caps the charge while the Winchester is loaded
@@ -1370,9 +1407,49 @@ function MatchClass:RollHit(column, row, attacker)
     return self.Random:NextNumber() < self:GetHitChance(column, row, attacker)
 end
 
--- Crippled, or Intimidated (Disgraced One, a unit too close to an enemy King with it): it can attack but not move
+-- Whether an enemy piece knows where a white unit is; only the Hunter boss's bushes hide anyone
+function MatchClass:CanSee(piece, unit)
+    if not self.Rules or not self.Rules.CanSee then return true end
+
+    return self.Rules:CanSee(piece, unit)
+end
+
+function MatchClass:IsSpotted(unit)
+    if not self.Rules or not self.Rules.IsSpotted then return true end
+
+    return self.Rules:IsSpotted(unit)
+end
+
+-- {Column, Row} the enemies think a white unit is on
+function MatchClass:GetKnownTile(unit)
+    if not self.Rules or not self.Rules.GetKnownTile then return unit end
+
+    return self.Rules:GetKnownTile(unit)
+end
+
+-- A unit that attacks gives itself away in the Hunter boss's bushes
+function MatchClass:OnUnitAttacked(unit)
+    if self.Rules and self.Rules.OnUnitAttacked then
+        self.Rules:OnUnitAttacked(unit)
+    end
+end
+
+-- Runs a Special or Ultimate; one that hits or stuns an enemy counts as the King attacking
+function MatchClass:CastAbility(side, method, payload)
+    local hitsBefore = side.HitsLanded or 0
+    if not self:CallAbility(side, method, payload) then return false end
+
+    if (side.HitsLanded or 0) > hitsBefore then
+        self:OnUnitAttacked(side.King)
+    end
+
+    return true
+end
+
+-- Crippled, Rooted, or Intimidated (Disgraced One, a unit too close to an enemy King with it): it can attack but not
+-- move
 function MatchClass:IsMoveBlocked(unit)
-    if unit:IsCrippled() then return true end
+    if unit:IsCrippled() or unit:IsRooted() then return true end
 
     for _, side in pairs(self.Sides) do
         if side.Team ~= unit.Team and self:CallAbility(side, "BlocksMove", unit) then return true end
@@ -1392,6 +1469,11 @@ function MatchClass:OnUnitMoved(piece)
     end
 
     BossAbilityService.OnUnitMoved(self.Boss, piece)
+
+    if self.Rules and self.Rules.OnUnitMoved then
+        self.Rules:OnUnitMoved(piece)
+    end
+
     self:SpringScoutTrap(piece)
 end
 
@@ -1400,6 +1482,8 @@ function MatchClass:InterceptPath(side, piece, column, row)
     for _, opponent in ipairs(self:GetOpponents(side)) do
         if self:CallAbility(opponent, "InterceptPath", piece, column, row) then return true end
     end
+
+    if self.Rules and self.Rules.InterceptPath and self.Rules:InterceptPath(piece, column, row) then return true end
 
     return BossAbilityService.InterceptPath(self.Boss, piece, column, row)
 end
@@ -1411,6 +1495,10 @@ function MatchClass:StunPiece(piece, turns, kind, attacker)
     piece.isStunShown = true
     -- A stun landed on its own side's turn (walking into a trap) starts counting from the next one
     piece.StunnedOnTurn = self.Turn
+
+    if attacker then
+        attacker.HitsLanded = (attacker.HitsLanded or 0) + 1
+    end
 
     for _, side in pairs(self.Sides) do
         -- A player sees their own stunned King through its own event, since it isn't one of their pieces
@@ -2063,6 +2151,7 @@ function MatchClass:Fire(side, targetX, targetY, mode)
         king:SpendAmmo(mode)
         self:SpendEnergy(side, fireCost, "Fire")
         self:CallAbility(side, "OnAllyAttacked", king)
+        self:OnUnitAttacked(king)
         self:FinishEvent()
         return
     end
@@ -2188,6 +2277,7 @@ function MatchClass:Fire(side, targetX, targetY, mode)
     self:AddHeat(side, shotType)
     self:SpendEnergy(side, fireCost, "Fire")
     self:CallAbility(side, "OnAllyAttacked", king)
+    self:OnUnitAttacked(king)
 
     side:Send("ShotFired", pellets, hitTiles, damaged, shotType)
 
@@ -2305,7 +2395,7 @@ end
 function MatchClass:Special(side, payload)
     local cost = ClassConfig.GetSpecialCost(side.ClassName, payload.Mode)
     if not self:CanAct(side, cost, "Special") then return end
-    if not self:CallAbility(side, "Special", payload) then return end
+    if not self:CastAbility(side, "Special", payload) then return end
 
     self:SpendEnergy(side, cost, "Special")
     self:FinishEvent()
@@ -2316,7 +2406,7 @@ function MatchClass:Ultimate(side, payload)
     -- High Noon (Gunslinger): bullets left in the Winchester fire with no charge, once per turn
     if self:CallAbility(side, "HasUltimateLoaded") then
         if not self:CanAct(side, ActionCost.Ultimate, "Ultimate") then return end
-        if not self:CallAbility(side, "Ultimate", payload) then return end
+        if not self:CastAbility(side, "Ultimate", payload) then return end
 
         self:SpendEnergy(side, ActionCost.Ultimate, "Ultimate")
         self:FinishEvent()
@@ -2325,7 +2415,7 @@ function MatchClass:Ultimate(side, payload)
 
     if not self:CanAct(side, ActionCost.Ultimate, "Ultimate") then return end
     if side.UltimateCharge < UltimateConfig.MAX_CHARGE then return end
-    if not self:CallAbility(side, "Ultimate", payload) then return end
+    if not self:CastAbility(side, "Ultimate", payload) then return end
 
     -- Sandbox keeps the ultimate charged
     if not self.isSandbox then
@@ -2398,6 +2488,7 @@ function MatchClass:Command(side, pieceId, column, row)
         -- Unyielding (Monarch) is used up by the attack, hit or miss
         local allyBonus = self:CallAbility(side, "GetAllyDamageBonus", piece) or 0
         self:CallAbility(side, "OnAllyAttacked", piece)
+        self:OnUnitAttacked(piece)
 
         -- Deadman Walking's snipers are knocked off their aim instead of hurt
         if target.StunOnHit then
@@ -2654,11 +2745,13 @@ function MatchClass:StartEnemyTurn()
         end
 
         king.CrippleTurns = math.max(king.CrippleTurns - 1, 0)
+        king:TickRoot(self.Turn)
     end
 
     for _, piece in pairs(self.Pieces) do
         if piece.Team == "White" and piece.Type ~= "King" then
             piece.CrippleTurns = math.max(piece.CrippleTurns - 1, 0)
+            piece:TickRoot(self.Turn)
         end
     end
 
@@ -2668,6 +2761,13 @@ function MatchClass:StartEnemyTurn()
     -- The Fallen Knight moves at the end of the player's turn, before the enemies plan
     self:RunCompanion()
     if self:CheckVictory() then return end
+
+    -- Summons shake off stuns like the King does
+    for _, piece in pairs(self.Pieces) do
+        if piece.Team == "White" and piece.Type ~= "King" and piece.StunnedOnTurn ~= self.Turn then
+            piece:TickStun()
+        end
+    end
 
     -- Regional Encounters act first: snipers fire, the payload rolls on, new waves arrive
     if self.Rules and self.Rules.OnEnemyTurn then
@@ -3042,7 +3142,7 @@ function MatchClass:LayScoutTraps()
     local focus = self:GetFocusSide()
     if not focus then return end
 
-    local player = focus.King
+    local player = self:GetKnownTile(focus.King)
     local range = ScoutConfig.RANGE
 
     for _, scout in pairs(self.Pieces) do
@@ -3055,7 +3155,9 @@ function MatchClass:LayScoutTraps()
 
         for column = scout.Column - range, scout.Column + range do
             for row = scout.Row - range, scout.Row + range do
-                if BoardRules.IsOnBoard(column, row) and not self:IsOccupied(column, row) and not self:GetScoutTrapAt(column, row) then
+                local hasTrap = self:GetScoutTrapAt(column, row) or self.Rules and self.Rules.GetTrapAt and self.Rules:GetTrapAt(column, row)
+
+                if BoardRules.IsOnBoard(column, row) and not self:IsOccupied(column, row) and not hasTrap then
                     local distance = BoardRules.GetDistance(column, row, player.Column, player.Row)
 
                     if distance < bestDistance then
@@ -3350,6 +3452,10 @@ function MatchClass:RunEnemyPlans(plans)
     for _, plan in ipairs(plans) do
         local piece = self.Pieces[plan.PieceId]
 
+        if piece and plan.Type ~= "Move" then
+            self:OnUnitAttacked(piece)
+        end
+
         -- A hidden Prowler gives himself away when he strikes
         if piece and plan.Type == "Attack" and piece.isStealthed then
             self:SetStealthed(piece, false)
@@ -3443,6 +3549,8 @@ function MatchClass:HurtKing(side, amount)
 
     -- Absolute Barrier (Honored One)
     if king.isImmune then return end
+
+    amount = self:GetTakenDamage(king, amount)
 
     if side.TakenScale then
         amount = ScaleDamage(amount, side.TakenScale)
@@ -3653,6 +3761,16 @@ function MatchClass:StartPlayerTurn()
 
     for _, white in ipairs(whites) do
         self:CallAbility(white, "OnEnemyTurnEnd")
+    end
+
+    for _, white in ipairs(whites) do
+        white.King:TickVulnerable()
+    end
+
+    for _, piece in pairs(self.Pieces) do
+        if piece.Team == "White" and piece.Type ~= "King" then
+            piece:TickVulnerable()
+        end
     end
 
     self.Phase = "PlayerTurn"

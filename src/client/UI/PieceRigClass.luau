@@ -8,6 +8,7 @@ local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local AnimatedSpriteClass = require(script.Parent.AnimatedSpriteClass)
 local EffectSpriteClass = require(script.Parent.EffectSpriteClass)
 local PieceDeaths = require(script.Parent.PieceDeaths)
+local StatusClass = require(script.Parent.StatusClass)
 local SpeedController = require(script.Parent.Parent.Controllers.SpeedController)
 local SoundController = require(script.Parent.Parent.Controllers.SoundController)
 
@@ -47,7 +48,7 @@ local BAR_DRAIN_TIME = 0.25
 local STUN_DROP = 2 * PIXEL
 local ARROW_GAP = 2 * PIXEL
 local ARROW_BOB = 3 * PIXEL
--- Bolas wrap the body this far down from the head, as a fraction of the head-to-feet height
+-- Bolas and the Crippled chain wrap the body this far down from the head, as a fraction of the head-to-feet height
 local BOLAS_DROP = 0.55
 
 -- One divider per point of health, like the energy bar
@@ -191,6 +192,8 @@ function PieceRigClass.new(board, pieceType, team, outfit)
     self.TiltConnection = nil
 
     self.PieceType = pieceType
+    -- In tiles, how far up its mount the piece sits (the Gunslinger boss on his horse)
+    self.SeatLift = 0
 
     self.MaxHealth = nil
     self.Health = nil
@@ -211,6 +214,8 @@ function PieceRigClass.new(board, pieceType, team, outfit)
     end
 
     self:CreateHealthBar(board, pieceType, team)
+    local headTop = GetHeadTop(pieceType)
+    self.Status = StatusClass.new(self.Rig, GetBarLayer(board), headTop + (BODY_BOTTOM - headTop) * BOLAS_DROP)
     self:CreateArrow()
 
     activeRigs[self] = true
@@ -293,14 +298,38 @@ function PieceRigClass:CreateHealthBar(board, pieceType, team)
     end
 
     self.Rig:GetPropertyChangedSignal("Position"):Connect(function()
-        self.HealthBar.Position = self.Rig.Position - barOffset
+        self.HealthBar.Position = self.Rig.Position - barOffset - UDim2.fromScale(0, self.SeatLift / BoardConfig.SIZE)
 
         if self.GuardBar then
             self.GuardBar.Position = self.HealthBar.Position - UDim2.fromScale(0, (BAR_HEIGHT / 2 + GUARD_GAP + GUARD_HEIGHT / 2) / BoardConfig.SIZE)
         end
 
         self:PlaceSoulBar()
+        self:PlaceStatus()
     end)
+end
+
+-- On top of whichever bars the piece has
+function PieceRigClass:PlaceStatus()
+    local barTop = BAR_HEIGHT / 2
+
+    if self.GuardBar or self.SoulBar then
+        barTop += GUARD_GAP + GUARD_HEIGHT
+    end
+
+    self.Status:Place(self.HealthBar.Position - UDim2.fromScale(0, barTop / BoardConfig.SIZE))
+end
+
+-- turns has the turns left of each status; a new one brings the bar up so it's seen landing
+function PieceRigClass:SetStatus(turns, isSilent)
+    self:PlaceStatus()
+
+    if self.Status:Set(turns, isSilent) then
+        self:ShowHealth()
+        self:HideHealth()
+    end
+
+    self:PlaceArrow()
 end
 
 function PieceRigClass:PlaceSoulBar()
@@ -338,6 +367,7 @@ function PieceRigClass:SetSoulBar(points, maxPoints)
         self.SoulFill.Parent = soulTrack
 
         self:PlaceSoulBar()
+        self:PlaceStatus()
     end
 
     local soulFill = UDim2.fromScale(math.clamp(points / maxPoints, 0, 1), 1)
@@ -449,19 +479,21 @@ function PieceRigClass:SetStunned(isStunned, kind)
     self.StunEffect.Image.ZIndex = 4
 
     if isBolas then
-        self.StunEffect.BasePosition = UDim2.fromScale(0.5, headTop + (BODY_BOTTOM - headTop) * BOLAS_DROP)
+        self.StunEffect.BasePosition = UDim2.fromScale(0.5, headTop - self.SeatLift + (BODY_BOTTOM - headTop) * BOLAS_DROP)
     else
-        self.StunEffect.BasePosition = UDim2.fromScale(0.5, headTop + STUN_DROP)
+        self.StunEffect.BasePosition = UDim2.fromScale(0.5, headTop - self.SeatLift + STUN_DROP)
     end
 end
 
 -- Height of an effect's center when it floats above the health bar
 function PieceRigClass:GetAboveBarPosition(effect)
-    local barTop = GetHeadTop(self.PieceType) - BAR_GAP - BAR_HEIGHT
+    local barTop = GetHeadTop(self.PieceType) - self.SeatLift - BAR_GAP - BAR_HEIGHT
 
     if self.GuardBar or self.SoulBar then
         barTop -= GUARD_GAP + GUARD_HEIGHT
     end
+
+    barTop -= self.Status:GetHeight()
 
     return UDim2.fromScale(0.5, barTop - ARROW_GAP - effect.Height / 2)
 end
@@ -601,6 +633,7 @@ function PieceRigClass:FadeBar(isShown, duration)
     local info = TweenInfo.new(duration)
 
     TweenService:Create(self.HealthBar, info, {GroupTransparency = transparency}):Play()
+    self.Status:Fade(transparency, info)
 
     if self.GuardBar then
         TweenService:Create(self.GuardBar, info, {GroupTransparency = transparency}):Play()
@@ -657,6 +690,7 @@ function PieceRigClass:SetStealthed(isStealthed)
     if isStealthed then
         self.isHovered = false
         self.HealthBar.Visible = false
+        self.Status:SetVisible(false)
 
         if self.GuardBar then
             self.GuardBar.Visible = false
@@ -672,6 +706,7 @@ function PieceRigClass:SetStealthed(isStealthed)
     else
         self.Rig.Visible = true
         self.HealthBar.Visible = true
+        self.Status:SetVisible(true)
 
         if self.GuardBar then
             self.GuardBar.Visible = true
@@ -890,7 +925,20 @@ end
 
 -- Nudges the sprite sideways (tiles), for pieces shaking in fear of the Disgraced One
 function PieceRigClass:SetTremble(offset)
-    self.Sprite.Image.Position = UDim2.fromScale(0.5 + offset, BODY_BOTTOM)
+    self.Sprite.Image.Position = UDim2.fromScale(0.5 + offset, BODY_BOTTOM - self.SeatLift)
+end
+
+-- Raises the piece onto a mount, bars and all; the mount itself is drawn by whoever put it there
+function PieceRigClass:SetSeatLift(lift)
+    self.SeatLift = lift
+    self.Sprite.Image.Position = UDim2.fromScale(0.5, BODY_BOTTOM - lift)
+    self:PlaceArrow()
+
+    if self.Column then
+        self:SetTile(self.Column, self.Row)
+    end
+    self.HealthBar.Position -= UDim2.fromScale(0, lift / BoardConfig.SIZE)
+    self:PlaceStatus()
 end
 
 -- Rotates the sprite around its base, positive degrees tip it to the right
@@ -900,7 +948,7 @@ function PieceRigClass:SetTilt(degrees)
     local halfHeight = SpriteConfig.CELL_TILES / 2
 
     image.Rotation = degrees
-    image.Position = UDim2.fromScale(0.5 + halfHeight * math.sin(angle), BODY_BOTTOM + halfHeight - halfHeight * math.cos(angle))
+    image.Position = UDim2.fromScale(0.5 + halfHeight * math.sin(angle), BODY_BOTTOM - self.SeatLift + halfHeight - halfHeight * math.cos(angle))
 end
 
 function PieceRigClass:Tilt(fromDegrees, toDegrees, duration, easingStyle, easingDirection, onFinished)
@@ -1050,6 +1098,7 @@ function PieceRigClass:Die()
     self:RemoveAura()
     self:RemoveShieldBubble()
     self:RemoveSoulBar()
+    self.Status:Clear()
     self.PreviewDamage = 0
     self.GuardPreviewDamage = 0
 
@@ -1101,6 +1150,7 @@ function PieceRigClass:Destroy()
     end
 
     self.Sprite:Destroy()
+    self.Status:Destroy()
     self.HealthBar:Destroy()
 
     if self.GuardBar then

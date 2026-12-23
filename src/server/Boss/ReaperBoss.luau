@@ -75,6 +75,7 @@ function ReaperBoss.new(scale)
 
     self.AssimilateReadyTurn = 1
     self.GraspReadyTurn = 1
+    self.AttackReadyTurn = 1
     self.CleaveReadyTurn = 1
 
     -- The match holds the other enemies back while Death's Grasp plays
@@ -333,7 +334,8 @@ function ReaperBoss:Grasp()
     local king = self.King
     local grasp = Config.Grasp
 
-    if match.Turn < self.GraspReadyTurn then return end
+    -- He waits until he can attack, so a grab is always followed by an attack
+    if match.Turn < self.GraspReadyTurn or not self:IsAttackReady() then return end
 
     local targets = {}
 
@@ -369,7 +371,12 @@ function ReaperBoss:Grasp()
     end
 end
 
--- How good a tile is to stand on: souls to harvest, a King in the scythe's reach, and the damage he could take there
+function ReaperBoss:IsAttackReady()
+    return self.Match.Turn >= self.AttackReadyTurn
+end
+
+-- How good a tile is to stand on: souls to harvest, a King in the scythe's reach (once he can attack again), and the
+-- damage he could take there
 function ReaperBoss:ScoreTile(context, column, row, exceptId)
     local harvest = 0
 
@@ -378,6 +385,7 @@ function ReaperBoss:ScoreTile(context, column, row, exceptId)
     end
 
     local score = math.min(harvest, self:GetSoulRoom()) - AIBoard.GetDanger(context, column, row, self.King)
+    if not self:IsAttackReady() then return score end
 
     for _, side in ipairs(self.Match:GetStandingSides()) do
         if BoardRules.GetDistance(column, row, side.King.Column, side.King.Row) <= Config.Cleave.RADIUS then
@@ -388,13 +396,94 @@ function ReaperBoss:ScoreTile(context, column, row, exceptId)
     return score
 end
 
--- Assimilate: uses up a soul to move like its piece when somewhere it reaches beats staying by enough
+function ReaperBoss:MoveTo(column, row)
+    local king = self.King
+
+    king.Column = column
+    king.Row = row
+    king.isResting = true
+    self.Match:SendAll("PieceMoved", king.Id, column, row)
+    self.Match:OnUnitMoved(king)
+end
+
+function ReaperBoss:IsNearKing(column, row)
+    for _, side in ipairs(self.Match:GetStandingSides()) do
+        if BoardRules.GetDistance(column, row, side.King.Column, side.King.Row) <= Config.Cleave.RADIUS then return true end
+    end
+
+    return false
+end
+
+-- Every other tile he can walk to in STEPS king steps
+function ReaperBoss:GetWalkTiles()
+    local match = self.Match
+    local start = {Column = self.King.Column, Row = self.King.Row}
+    local seen = {[start.Column * 100 + start.Row] = true}
+    local edge = {start}
+    local tiles = {}
+
+    for _ = 1, Config.Reposition.STEPS do
+        local nextEdge = {}
+
+        for _, tile in ipairs(edge) do
+            for column = tile.Column - 1, tile.Column + 1 do
+                for row = tile.Row - 1, tile.Row + 1 do
+                    local key = column * 100 + row
+
+                    if not seen[key] and BoardRules.IsOnBoard(column, row) and not match:IsOccupied(column, row) then
+                        seen[key] = true
+
+                        local reached = {Column = column, Row = row}
+                        table.insert(nextEdge, reached)
+                        table.insert(tiles, reached)
+                    end
+                end
+            end
+        end
+
+        edge = nextEdge
+    end
+
+    return tiles
+end
+
+-- Backs off to the best tile out of the scythe's reach of every King (any tile if there's none), so he comes at them
+-- from somewhere new. Returns true if he moved, which is his whole turn
+function ReaperBoss:Reposition()
+    local match = self.Match
+
+    if self:IsAttackReady() or match:IsMoveBlocked(self.King) then return false end
+    if not self:IsNearKing(self.King.Column, self.King.Row) then return false end
+    if match.Random:NextNumber() >= Config.Reposition.CHANCE then return false end
+
+    local context = AIBoard.BuildContext(match)
+    local best = nil
+
+    for _, tile in ipairs(self:GetWalkTiles()) do
+        local isClear = not self:IsNearKing(tile.Column, tile.Row)
+        -- The random part only settles ties
+        local score = self:ScoreTile(context, tile.Column, tile.Row) + match.Random:NextNumber() * 0.1
+
+        if not best or (isClear and not best.isClear) or (isClear == best.isClear and score > best.Score) then
+            best = {Column = tile.Column, Row = tile.Row, Score = score, isClear = isClear}
+        end
+    end
+
+    if not best then return false end
+
+    self:MoveTo(best.Column, best.Row)
+
+    return true
+end
+
+-- Assimilate: uses up a soul to move like its piece when somewhere it reaches beats staying by enough. Returns true
+-- if he moved
 function ReaperBoss:Assimilate()
     local match = self.Match
     local king = self.King
     local assimilate = Config.Assimilate
 
-    if match.Turn < self.AssimilateReadyTurn or next(self.Souls) == nil or match:IsMoveBlocked(king) then return end
+    if match.Turn < self.AssimilateReadyTurn or next(self.Souls) == nil or match:IsMoveBlocked(king) then return false end
 
     local context = AIBoard.BuildContext(match)
     local stayScore = self:ScoreTile(context, king.Column, king.Row)
@@ -418,7 +507,7 @@ function ReaperBoss:Assimilate()
         end
     end
 
-    if not best or best.Score - stayScore < assimilate.MIN_GAIN then return end
+    if not best or best.Score - stayScore < assimilate.MIN_GAIN then return false end
 
     match:TakeSouls({best.SoulId})
     match:SendAll("SoulsRemoved", {best.SoulId})
@@ -426,14 +515,12 @@ function ReaperBoss:Assimilate()
 
     self:SendEffect("Assimilate", {{king.Column, king.Row}, {best.Column, best.Row}})
 
-    king.Column = best.Column
-    king.Row = best.Row
-    king.isResting = true
-    match:SendAll("PieceMoved", king.Id, king.Column, king.Row)
-    match:OnUnitMoved(king)
+    self:MoveTo(best.Column, best.Row)
 
     self.AssimilateReadyTurn = match.Turn + assimilate.COOLDOWN + 1
     self:Announce("Assimilate")
+
+    return true
 end
 
 --SCYTHE--
@@ -486,6 +573,8 @@ end
 
 -- Winds up whichever attack would hurt the most right now, and holds still until it lands next enemy turn
 function ReaperBoss:AimAttack()
+    if not self:IsAttackReady() then return end
+
     local match = self.Match
     local reach = self:GetCleaveTiles()
     local best = nil
@@ -513,6 +602,9 @@ function ReaperBoss:AimAttack()
     if best.Name == "Cleave" then
         self.CleaveReadyTurn = match.Turn + Config.Cleave.COOLDOWN + 1
     end
+
+    -- Cleave starts it too, so every hit is followed by a turn to breathe
+    self.AttackReadyTurn = match.Turn + Config.Slash.COOLDOWN + 1
 
     self.Attack = best
     self.King.isResting = true
@@ -564,14 +656,16 @@ function ReaperBoss:OnEnemyTurn(match)
 
     self:Grasp()
 
-    if not self.hasGrasped then
-        self:Assimilate()
+    local hasBackedOff = false
+
+    if not self.hasGrasped and not self:Assimilate() then
+        hasBackedOff = self:Reposition()
     end
 
     self:Harvest()
     self:SpendSoulBar()
 
-    if match:HasStandingKing() then
+    if not hasBackedOff and match:HasStandingKing() then
         self:AimAttack()
     end
 

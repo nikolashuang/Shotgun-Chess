@@ -412,6 +412,20 @@ function BoardEffectsController.ShowEnergy(column, row, amount)
     end
 end
 
+-- A spinning bolas from one tile to another, then onDone if there is one
+function BoardEffectsController.FlyBolas(fromColumn, fromRow, column, row, onDone)
+    local bolas = NewEffect("Bolas", GetLayer("Overhead", 7), fromColumn, fromRow, -0.4)
+    local target = ToBoardPosition(column, row) - UDim2.fromScale(0, 0.4 / BoardConfig.SIZE)
+
+    GlideTo(bolas, target, SpeedController.Scale(BOLAS_FLIGHT_TIME), function()
+        bolas:Destroy()
+
+        if onDone then
+            onDone()
+        end
+    end)
+end
+
 -- A spinning bolas flies from the king to the piece, which is then shown tied up
 function BoardEffectsController.ThrowBolas(pieceId, fromColumn, fromRow)
     local piece = PieceController.Get(pieceId)
@@ -426,11 +440,7 @@ function BoardEffectsController.ThrowBolas(pieceId, fromColumn, fromRow)
         return
     end
 
-    local bolas = NewEffect("Bolas", GetLayer("Overhead", 7), kingColumn, kingRow, -0.4)
-    local target = ToBoardPosition(piece.Rig.Column, piece.Rig.Row) - UDim2.fromScale(0, 0.4 / BoardConfig.SIZE)
-
-    GlideTo(bolas, target, SpeedController.Scale(BOLAS_FLIGHT_TIME), function()
-        bolas:Destroy()
+    BoardEffectsController.FlyBolas(kingColumn, kingRow, piece.Rig.Column, piece.Rig.Row, function()
         PieceController.SetStunned(pieceId, true, "Bolas")
     end)
 end

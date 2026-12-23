@@ -4,11 +4,11 @@
 
 ## Monarch: Overview
 Monarch is a commander-based boss who relies on his army to overwhelm the player. Unlike the playable Monarch, he does not carry a shotgun and instead uses a Royal Scepter. He specializes in summoning reinforcements, strengthening his pieces, and coordinating attacks across the board.
-- Starts with 20 health, on F10 of a 10x10 board, with no pieces out
+- Starts with 50 health, on F10 of a 10x10 board, with no pieces out
 - Uses his own set of abilities, separate from the playable Monarch
 - Can have a maximum of 40 points worth of allied pieces on the board
   - Monarch himself does not count towards these points
-- Has two phases; the second starts automatically at 35% health (7 HP)
+- Has two phases; the second starts automatically at 35% health (17 HP)
   - In phase 2 the Royal Scepter and King's Horn hit harder
 - While stunned he casts nothing, and drops a swing he was winding up
 
@@ -46,7 +46,7 @@ On turn 1, then every 5 turns, Monarch summons one of three formations around hi
 - Total of 16 points
 
 ### Maiden's Plan
-- Activates the moment Monarch drops to 35% health (7 HP)
+- Activates the moment Monarch drops to 35% health (17 HP)
   - A single hit that takes him from above 35% to 0 kills him and skips it
 - Can only activate once per battle, and ignores the 40-point limit
 - Summons 1 Queen, 2 Knights and 2 Bishops
@@ -109,11 +109,16 @@ Reaper is a resource-based boss who feeds on what dies. He starts with a large a
 
 ## Scythe Slash (Basic Attack)
 - 5 damage to everything in the Double Barrel's spread
+- 1 turn cooldown: after it lands he can't start another attack, Cleave included, until the next enemy turn. Cleave starts the same cooldown
+
+## Repositioning
+- During that cooldown, if a King is within 2 tiles he has a 50% chance to back off up to 2 tiles, out of reach if he can, to the safest tile or the one with the best souls
 
 ## Cleave
 - 4 damage to everything in the 5x5 around him, 3 turn cooldown
 
 ## Death's Grasp
+- Only used when he can attack
 - Pulls up to 2 Kings within 3 tiles next to him at once, 3 turn cooldown
 
 ## Assimilate
@@ -128,6 +133,34 @@ Reaper is a resource-based boss who feeds on what dies. He starts with a large a
 ## Soul Consumption
 - At 40 Soul Points, spends the whole bar to heal 15
 - Chosen over Resurrection at half health or lower while he still has at least 15 points of pieces, or when there's no room for more undead
+
+## Gunslinger King: Overview
+Gunslinger King is a mounted ranged boss who rides between firing lines with a revolver and a rifle.
+- Starts with 50 health on F10, with 4 Sharpshooter Knights and no way to bring in more
+- Moves like a King or a Knight, once a turn, and can act in the same turn
+- Does one thing a turn: fires a gun, reloads, throws his lasso or throws dynamite. High Noon comes on top
+- While stunned he does nothing
+
+## Revolver and Rifle
+- The playable Gunslinger's: revolver 3 damage, 4 tiles, 6 bullets; rifle 7 damage, 5 tiles, 2 bullets. Straight and diagonal lines, through everyone on them, -2 damage for each one passed
+- No warning before a shot. One reload fills both guns; hover him to see the bullets he has left
+
+## Lasso
+- Ropes a King within 3 tiles for 2 turns, 5 turn cooldown. He's Rooted, but can do everything else
+- Every time Gunslinger rides off, the King is dragged onto the tile he left for 1 damage. If that tile is taken, nothing happens
+
+## Dynamite
+- One Dynamiter Pawn stick (3 damage, 3x3, goes off next enemy turn) anywhere on the board, 4 turn cooldown
+
+## High Noon
+- At the end of his turn, marks up to 2 Kings within 6 tiles for his next 3 turns. His own two guns deal 25% more to them, rounded to the nearest point (3 to 4, 7 to 9). 6 turn cooldown
+
+## Boss Rush
+On Boss Events' second page. All five bosses in one run, alone or with a party of up to 4.
+- Act 1: Monarch and Hunter in a random order. Act 2: Gunslinger and Bandit in a random order. Act 3: Reaper
+- Health and max health carry over between fights; everything else starts fresh. A King who fell while his party won gets back up at half health
+- After every boss but the last, Doctor Rook rolls in with his Medical Wagon. Each King picks one: Treatment (heal to full) or Vitality (+3 max health and +3 health)
+- The next boss starts once every King has picked
 
 ## Boss Attack Indicators
 - A Spider-Sense-like mark appears above the player while their tile is about to be hit

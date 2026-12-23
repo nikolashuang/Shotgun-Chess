@@ -3,7 +3,7 @@ local PieceConfig = require(script.Parent.Parent.Board.PieceConfig)
 -- Boss Events bosses. Formation offsets are {columns from the boss, rows toward the player}
 local BossConfig = {
     -- Bosses the dev Boss Events list can start, in order
-    ORDER = {"Monarch", "Reaper", "Bandit"},
+    ORDER = {"Monarch", "Reaper", "Bandit", "Hunter", "Gunslinger"},
 
     -- Bosses with an event running right now; the Boss Events screen lists only these for players
     ACTIVE = {},
@@ -24,12 +24,12 @@ local BossConfig = {
     Monarch = {
         DisplayName = "The Monarch",
         Class = "Monarch",
-        HEALTH = 20,
+        HEALTH = 50,
         -- Back row, the Expedition boss King's tile
         TILE = {6, 10},
         -- Most points of allied pieces on the board; Monarch himself doesn't count
         ARMY_LIMIT = 40,
-        -- Phase 2 starts at or below this share of his health (7 of 20)
+        -- Phase 2 starts at or below this share of his health (17 of 50)
         PHASE_TWO_HEALTH = 0.35,
 
         Scepter = {
@@ -191,6 +191,15 @@ local BossConfig = {
         Slash = {
             PATTERN = "DoubleBarrel",
             DAMAGE = 5,
+            -- Counted from the turn it lands. Cleave waits for it, and starts it too
+            COOLDOWN = 1,
+        },
+
+        -- Between attacks he sometimes walks off to a better tile instead of standing over a King
+        Reposition = {
+            CHANCE = 0.5,
+            -- King steps he can take at once
+            STEPS = 2,
         },
 
         Cleave = {
@@ -295,9 +304,9 @@ local BossConfig = {
 
         AI = {
             -- Chance a King who can step away is still caught, before counting the marked tiles around him
-            MIN_HOLD = 0.35,
+            MIN_HOLD = 0.6,
             SUMMON_HOLD = 0.7,
-            CRIPPLE_VALUE = 4,
+            CRIPPLE_VALUE = 7,
             CRIPPLE_BACKUP_VALUE = 2,
             -- Cutting a King off from each ally, and from the last of them
             SEPARATE_VALUE = 2,
@@ -316,6 +325,199 @@ local BossConfig = {
             -- Tiles from a King where he wants the second smoke bomb
             SMOKE_KING_DISTANCE = 2,
             JITTER = 0.15,
+        },
+    },
+
+    -- Values in AI are weights for choosing, not rules of the fight
+    Hunter = {
+        DisplayName = "The Hunter King",
+        Class = "Hunter",
+        REGION = "ThornedForest",
+        HEALTH = 50,
+        TILE = {6, 10},
+        KING_VALUE = 3,
+
+        -- Scouts and Archers: {type, column, row}
+        StartingArmy = {
+            {"ArcherBishop", 3, 10}, {"ArcherBishop", 9, 10}, {"ArcherBishop", 5, 9}, {"ArcherBishop", 7, 9},
+            {"ScoutPawn", 3, 8}, {"ScoutPawn", 6, 8}, {"ScoutPawn", 9, 8},
+        },
+
+        -- Any unit with it takes this much more from every hit; reapplying adds turns, never damage
+        Vulnerable = {
+            DAMAGE = 0.25,
+        },
+
+        -- His claws cover the tiles of the Reaper's Scythe Slash
+        Claw = {
+            DAMAGE = 4,
+            REACH = 2,
+        },
+
+        -- Cooldowns are the enemy turns he waits before using it again
+        Fangs = {
+            DAMAGE = 6,
+            RANGE = 4,
+            VULNERABLE_TURNS = 2,
+            COOLDOWN = 4,
+        },
+
+        Traps = {
+            COUNT = 3,
+            RADIUS = 2,
+            MAX_ACTIVE = 9,
+            -- Of the max health of whoever steps on it, at least 1
+            HEALTH_SHARE = 0.1,
+            ROOT_TURNS = 1,
+            VULNERABLE_TURNS = 2,
+            COOLDOWN = 3,
+        },
+
+        -- The Pump's spread at the Long Barrel's range
+        Strike = {
+            PATTERN = "Pump",
+            RANGE = 4,
+            STUN_TURNS = 1,
+            COOLDOWN = 6,
+        },
+
+        -- Per half of the board, laid out anew every fight
+        Bushes = {
+            CLUSTERS = 2,
+            CLUSTER_SIZE = {3, 5},
+            SINGLES = 2,
+            -- Different bush drawings
+            LOOKS = 3,
+        },
+
+        AI = {
+            KILL_VALUE = 20,
+            VULNERABLE_VALUE = 2,
+            STUN_KING_VALUE = 5,
+            STUN_SUMMON_VALUE = 1,
+            -- Catching a King he still has to walk up to
+            CLOSE_IN_VALUE = 3,
+            TRAP_VALUE = 3,
+            TRAP_NEAR = 4,
+            TRAP_ESCAPE = 1.5,
+            TRAP_BUSH = 1,
+            TRAP_JITTER = 0.6,
+            -- The least an ability has to be worth
+            MIN_ABILITY = 3,
+            -- Per tile from the nearest King he sees
+            APPROACH = 2.5,
+            REACH_VALUE = 5,
+            LINE_VALUE = 3,
+            COVER_VALUE = 1.5,
+            -- Share of a tile's danger that still counts inside a bush
+            COVER_DANGER = 0.5,
+            CAUTION = 0.2,
+            -- Below HURT_HEALTH of his max
+            HURT_CAUTION = 0.8,
+            HURT_HEALTH = 0.35,
+            JITTER = 0.15,
+        },
+    },
+
+    -- His guns are the playable Gunslinger's Quickdraw and High Noon (ClassConfig), and his sticks the Dynamiter Pawn's
+    -- (PieceConfig). Values in AI are weights for choosing, not rules of the fight
+    Gunslinger = {
+        DisplayName = "The Gunslinger King",
+        Class = "Gunslinger",
+        REGION = "Outskirts",
+        HEALTH = 50,
+        TILE = {6, 10},
+
+        -- {type, column, row}
+        StartingArmy = {
+            {"SharpshooterKnight", 3, 9}, {"SharpshooterKnight", 5, 9}, {"SharpshooterKnight", 7, 9}, {"SharpshooterKnight", 9, 9},
+        },
+
+        -- Cooldowns are the enemy turns he waits before using it again
+        Lasso = {
+            RANGE = 3,
+            -- The players' turns the rope holds for
+            TURNS = 2,
+            -- Each time he rides off; doesn't grow with the party
+            DRAG_DAMAGE = 1,
+            COOLDOWN = 5,
+        },
+
+        Dynamite = {
+            COOLDOWN = 4,
+        },
+
+        HighNoon = {
+            TARGETS = 2,
+            BONUS = 0.25,
+            -- His turns after the one he casts it on
+            TURNS = 3,
+            COOLDOWN = 6,
+        },
+
+        AI = {
+            KING_VALUE = 2,
+            KILL_VALUE = 20,
+            MARK_VALUE = 1.5,
+            SUMMON_SHARE = 0.4,
+            SUMMON_KILL_VALUE = 1,
+            -- Firing the same gun again; keeps him switching between the two
+            REPEAT_COST = 4,
+            -- The right gun for the distance: the revolver within CLOSE_RANGE, the rifle past it
+            RANGE_VALUE = 1.5,
+            CLOSE_RANGE = 2,
+
+            RELOAD_VALUE = 4,
+            RELOAD_SHARE = {Revolver = 0.3, Rifle = 0.7},
+            EMPTY_VALUE = 9,
+
+            LASSO_VALUE = 7,
+            HOLD_VALUE = 1,
+            SEPARATE_VALUE = 0.5,
+            FRIEND_RADIUS = 2,
+            DRAG_VALUE = 1.5,
+            RESCUE_COST = 4,
+
+            DYNAMITE_KING_VALUE = 5,
+            -- On a King who can't walk out of it
+            DYNAMITE_HELD_SCALE = 1.4,
+            DYNAMITE_SUMMON_VALUE = 1.2,
+            DYNAMITE_BLOCK_VALUE = 0.5,
+            MIN_DYNAMITE = 3,
+
+            -- Tiles from a King he marks, and the bullets he wants left to use on the mark
+            MARK_RANGE = 6,
+            MIN_MARK_AMMO = 2,
+
+            -- Tiles from the nearest King he likes to shoot from
+            DISTANCE = 3,
+            DISTANCE_COST = 1,
+            CLOSE_COST = 2,
+            STAY_COST = 1.5,
+            -- How much possible damage puts him off a tile
+            CAUTION = 0.3,
+            JITTER = 0.15,
+        },
+    },
+
+    -- Every boss in one run, with Doctor Rook between the fights
+    BossRush = {
+        DisplayName = "Boss Rush",
+        -- Open to players; until then only developers can start one
+        ACTIVE = false,
+        -- Fought in this order, each Act's bosses shuffled
+        ACTS = {{"Monarch", "Hunter"}, {"Gunslinger", "Bandit"}, {"Reaper"}},
+        -- Share of max health a fallen King gets back up with when his party wins
+        REVIVE_HEALTH = 0.5,
+
+        -- Each King picks one
+        DoctorRook = {
+            -- Treatment: share of max health healed
+            HEAL_SHARE = 1,
+            -- Vitality: added to max health and health for the rest of the run
+            MAX_HEALTH = 3,
+            -- Seconds between the last King's pick and the next fight, for the wagon to roll off
+            LEAVE_TIME = 2.8,
         },
     },
 }
@@ -348,6 +550,8 @@ function BossConfig.GetPieceStats(pieceType, scale)
 end
 
 function BossConfig.IsActive(name)
+    if name == "BossRush" then return BossConfig.BossRush.ACTIVE end
+
     return table.find(BossConfig.ACTIVE, name) ~= nil
 end
 

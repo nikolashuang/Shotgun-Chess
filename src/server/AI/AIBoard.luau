@@ -126,11 +126,13 @@ end
 function AIBoard.BuildContext(match)
     local focus = match:GetFocusSide()
     local king = focus.King
+    -- Where the enemies think he is: his own tile, unless the Hunter boss's bushes hide him
+    local kingTile = match:GetKnownTile(king)
 
     local context = {
         Match = match,
         Memory = match.AIMemory,
-        PlayerKing = {isKing = true, Type = "King", Column = king.Column, Row = king.Row},
+        PlayerKing = {isKing = true, Unit = king, Type = "King", Column = kingTile.Column, Row = kingTile.Row},
         PlayerHealth = king.Health,
         PlayerMaxHealth = king.MaxHealth,
         PlayerWeapon = king.Shotgun,
@@ -201,7 +203,7 @@ function AIBoard.BuildContext(match)
         end
 
         if piece.Team == "White" then
-            local target = {Piece = piece, Type = piece.Type, Column = piece.Column, Row = piece.Row}
+            local target = {Piece = piece, Unit = piece, Type = piece.Type, Column = piece.Column, Row = piece.Row}
 
             context.Health[target] = piece.Health
 
@@ -228,7 +230,7 @@ function AIBoard.BuildContext(match)
 
     for _, target in ipairs(context.Whites) do
         -- Stunned pieces can't be commanded next turn
-        if not target.isKing and not target.Piece:IsStunned() then
+        if not target.isKing and not target.Piece:IsStunned() and match:IsSpotted(target.Piece) then
             context.Threats[target] = AIBoard.GetControlledTiles(context, target.Type, "White", target.Column, target.Row)
         end
     end
@@ -237,12 +239,12 @@ function AIBoard.BuildContext(match)
         context.Coverage[piece] = AIBoard.GetControlledTiles(context, piece.Type, piece.Team, piece.Column, piece.Row)
     end
 
-    table.insert(context.PlayerReach, {Column = king.Column, Row = king.Row})
+    table.insert(context.PlayerReach, {Column = kingTile.Column, Row = kingTile.Row})
 
     -- Empty tiles the player's king could step to
     for _, offset in ipairs(NEIGHBORS) do
-        local column = king.Column + offset[1]
-        local row = king.Row + offset[2]
+        local column = kingTile.Column + offset[1]
+        local row = kingTile.Row + offset[2]
 
         if BoardRules.IsOnBoard(column, row) and not context.Occupied[GetKey(column, row)] then
             table.insert(context.EscapeTiles, GetKey(column, row))

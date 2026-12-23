@@ -20,6 +20,9 @@ local HonoredEffectsController = require(script.Parent.HonoredEffectsController)
 local DisgracedEffectsController = require(script.Parent.DisgracedEffectsController)
 local MonarchEffectsController = require(script.Parent.MonarchEffectsController)
 local ReaperEffectsController = require(script.Parent.ReaperEffectsController)
+local BanditEffectsController = require(script.Parent.BanditEffectsController)
+local HunterEffectsController = require(script.Parent.HunterEffectsController)
+local GunslingerEffectsController = require(script.Parent.GunslingerEffectsController)
 local GraveEffectsController = require(script.Parent.GraveEffectsController)
 local BoardSkinController = require(script.Parent.BoardSkinController)
 local LegendaryBoardController = require(script.Parent.LegendaryBoardController)
@@ -362,6 +365,7 @@ end
 -- The King's step costs energy like any action; Assimilate's bonus moves are free
 local function CanMove()
     if not IsMyTurn() then return false end
+    if turnState.KingCrippled or turnState.KingRooted then return false end
     if IsAssimilating() or turnState.FreePlay then return true end
 
     return not turnState.HasMoved and turnState.Energy >= GetMoveCost()
@@ -513,6 +517,7 @@ local function FilterAffordable(piece, tiles)
 end
 
 local function GetCommandMoves(piece)
+    if piece.StatusTurns and (piece.StatusTurns.Cripple > 0 or piece.StatusTurns.Root > 0) then return {} end
     -- Too close to a rival Disgraced One to move
     if DisgracedEffectsController.IsIntimidated(piece.Team, piece.Rig.Column, piece.Rig.Row) then return {} end
 
@@ -1162,6 +1167,8 @@ local function ResetKingEffects()
     if not kingRig then return end
 
     kingRig:SetStunned(false)
+    kingRig:SetStatus({}, true)
+    TerrainController.SetKingAfflicted(false)
     if kingRig.Shield > 0 then
         kingRig:SetShield(0)
     end
@@ -1318,11 +1325,11 @@ local function OnKingAttacked(attackerId, health)
 end
 
 -- Reaper's High: the heal lands once the last soul reaches the King
-local function OnKingHealed(health)
+local function OnKingHealed(health, maxHealth)
     task.delay(BoardEffectsController.GetAbsorbWait(), function()
         if not kingRig then return end
 
-        kingRig:SetHealth(health)
+        kingRig:SetHealth(health, maxHealth)
         CombatHudController.SetKingHealth(health)
         kingRig:ShowHealth()
         kingRig:HideHealth()
@@ -1365,6 +1372,41 @@ local function OnKingGrasped(grasp)
     BoardController.RefreshPreview()
 end
 
+-- Chain Reposition: the Bandit King swings the player's King, or a teammate's, around himself
+local function OnKingSwung(swing)
+    local swungKing = PieceController.Get(swing.KingId)
+    local swungRig = swungKing and swungKing.Rig or kingRig
+
+    if not swungKing then
+        kingColumn = swing.Column
+        kingRow = swing.Row
+        TerrainController.SetKingTile(kingColumn, kingRow)
+    end
+
+    if swungRig then
+        BanditEffectsController.PlaySwing(swungRig, swing)
+    end
+
+    BoardController.RefreshPreview()
+end
+
+-- The Gunslinger boss's rope hauls the player's King, or a teammate's, to a new tile; the pull is drawn with the rest
+-- of his turn
+local function OnKingDragged(drag)
+    local draggedKing = PieceController.Get(drag.TargetId or 0)
+    local draggedRig = draggedKing and draggedKing.Rig or kingRig
+
+    if not draggedKing then
+        kingColumn = drag.Column
+        kingRow = drag.Row
+        TerrainController.SetKingTile(kingColumn, kingRow)
+    end
+
+    if draggedRig then
+        draggedRig.Column, draggedRig.Row = drag.Column, drag.Row
+    end
+end
+
 local function OnBossAbility(_, abilityName)
     ShowBoardCall(abilityName .. "!")
 end
@@ -1405,6 +1447,14 @@ local function OnPieceAdded(id, pieceType, team, column, row, _health, _maxHealt
 
     -- Boss Events Kings carry their own weapon (the Monarch's scepter) in place of a shotgun
     if shotgunName == "None" then
+        if className == "Gunslinger" then
+            local bossRig = PieceController.Get(id).Rig
+
+            ShotgunController.AttachEnemyGun(bossRig.Rig, column, row, "Revolver")
+            GunslingerEffectsController.Mount(bossRig)
+            return
+        end
+
         -- The Reaper's scythe is part of his outfit
         if className ~= "Monarch" then return end
 
@@ -1477,6 +1527,28 @@ local function OnEnemySidearmFired(id, weaponName, endTile)
     ShotgunController.PlayShot({{X = endTile.Column - 0.5, Y = endTile.Row - 0.5}}, {}, nil, shooter.Rig.Column, shooter.Rig.Row, shooter.Rig.Rig, true)
 end
 
+-- The Gunslinger boss's bullet, hurting everyone it goes through as it reaches them
+local function FireBossShot(shot)
+    local shooter = PieceController.Get(shot.Id)
+    if not shooter then return end
+
+    OnKingSidearm(shot.Id, shot.Weapon)
+    SoundController.Play(shot.Weapon == "Rifle" and "RifleShot" or "RevolverShot")
+
+    -- Fired from the saddle
+    ShotgunController.PlayShot({{X = shot.End.Column - 0.5, Y = shot.End.Row - 0.5}}, shot.Hits, function(column, row)
+        for _, hit in ipairs(shot.Hits) do
+            if hit.Column ~= column or hit.Row ~= row then continue end
+
+            if not hit.Id then
+                DamageKing(hit.Health)
+            elseif PieceController.Get(hit.Id) and PieceController.Get(hit.Id).Type ~= "King" then
+                PieceController.ApplyDamage(hit.Id, hit.Health)
+            end
+        end
+    end, shooter.Rig.Column, shooter.Rig.Row + shooter.Rig.SeatLift, shooter.Rig.Rig, true)
+end
+
 -- Another player's King reloading, so everyone sees the gun being loaded
 local function OnKingReloaded(id, shells)
     local king = PieceController.Get(id)
@@ -1535,6 +1607,12 @@ function BoardController.Init(actionPanelController)
         -- Untargeted ultimates fire as soon as they're selected
         if AbilityController.OnSelected(actionPanel.SelectedAction) then return end
 
+        if actionPanel.SelectedAction == "Move" and IsMyTurn() and (turnState.KingCrippled or turnState.KingRooted) then
+            ShowWarning(turnState.KingCrippled and "Crippled: can't move" or "Rooted: can't move")
+            actionPanel.ClearSelection()
+            return
+        end
+
         BoardController.RefreshPreview()
     end
 
@@ -1574,6 +1652,13 @@ function BoardController.Init(actionPanelController)
     end)
     MonarchEffectsController.Init(board)
     ReaperEffectsController.Init(board)
+    BanditEffectsController.Init(board, BoardController.GetKing)
+    HunterEffectsController.Init(board)
+    GunslingerEffectsController.Init(board, {
+        GetKing = BoardController.GetKing,
+        OnKingHit = DamageKing,
+        FireShot = FireBossShot,
+    })
     GraveEffectsController.Init(board)
     BoardGridController.Init(board, BindTile)
     BoardSkinController.Init(board)
@@ -1644,6 +1729,9 @@ function BoardController.Init(actionPanelController)
             DisgracedEffectsController.Clear()
             MonarchEffectsController.Clear()
             ReaperEffectsController.Clear()
+            BanditEffectsController.Clear()
+            HunterEffectsController.Clear()
+            GunslingerEffectsController.Clear()
             GraveEffectsController.Clear()
             TerrainController.Clear()
             SummonPanelController.SetAllowed(nil)
@@ -1669,6 +1757,7 @@ function BoardController.Init(actionPanelController)
             BoardController.RefreshPreview()
         elseif action == "PieceAdded" then
             PieceController.Add(...)
+            TerrainController.RaiseBushes()
             OnPieceAdded(...)
             BoardController.RefreshPreview()
         elseif action == "PieceMoved" then
@@ -1733,6 +1822,8 @@ function BoardController.Init(actionPanelController)
             end
         elseif action == "KingGrasped" then
             OnKingGrasped(...)
+        elseif action == "KingSwung" then
+            OnKingSwung(...)
         elseif action == "BossAbility" then
             OnBossAbility(...)
         elseif action == "AbilitySound" then
@@ -1743,6 +1834,16 @@ function BoardController.Init(actionPanelController)
             if kingRig then
                 kingRig:SetStunned(...)
             end
+        elseif action == "KingStatus" then
+            if kingRig then
+                kingRig:SetStatus(...)
+                TerrainController.SetKingAfflicted(kingRig.Status:IsActive())
+            end
+        elseif action == "PieceStatus" then
+            PieceController.SetStatus(...)
+            BoardController.RefreshPreview()
+        elseif action == "PieceHealth" then
+            PieceController.SetHealth(...)
         elseif action == "TeammatePiecesFreed" then
             teammatePieces = {}
         elseif action == "PieceMarked" then
@@ -1776,6 +1877,23 @@ function BoardController.Init(actionPanelController)
             MonarchEffectsController.Play(...)
         elseif action == "ReaperFx" then
             ReaperEffectsController.Play(...)
+        elseif action == "BanditFx" then
+            BanditEffectsController.Play(...)
+            BoardController.RefreshPreview()
+        elseif action == "HunterFx" then
+            HunterEffectsController.Play(...)
+            BoardController.RefreshPreview()
+        elseif action == "GunslingerFx" then
+            local fx = ...
+
+            if fx.Kind == "Drag" then
+                OnKingDragged(fx)
+            end
+
+            GunslingerEffectsController.Play(fx)
+            BoardController.RefreshPreview()
+        elseif action == "BossAmmo" then
+            PieceController.SetAmmo(...)
         elseif action == "SoulBarChanged" then
             PieceController.SetSoulBar(...)
         elseif action == "PiecesUndead" then
@@ -1859,6 +1977,11 @@ function BoardController.Init(actionPanelController)
             end
             LegendaryBoardController.SetTurn(IsMyTurn())
 
+            -- The rope doesn't stay on past the end of a fight
+            if turnState.Phase == "Over" then
+                GunslingerEffectsController.ClearTether()
+            end
+
             -- Upgrades, slugs and buffs change the damage, so the health bar marks are worked out again
             OnShotPreviewChanged(lastHitTiles, lastShotType)
             UpdateCommandDamage()
@@ -1887,6 +2010,9 @@ function BoardController.ClearMatch()
     DisgracedEffectsController.Clear()
     MonarchEffectsController.Clear()
     ReaperEffectsController.Clear()
+    BanditEffectsController.Clear()
+    HunterEffectsController.Clear()
+    GunslingerEffectsController.Clear()
     GraveEffectsController.Clear()
     TerrainController.Clear()
     SummonPanelController.SetAllowed(nil)

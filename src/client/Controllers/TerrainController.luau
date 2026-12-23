@@ -3,6 +3,7 @@ local TweenService = game:GetService("TweenService")
 
 local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
 local BoardRules = require(ReplicatedStorage.Shared.Board.BoardRules)
+local HunterSprites = require(script.Parent.Parent.UI.HunterSprites)
 
 -- How each kind of tile looks, laid over the board skin under the move highlights
 local TILE_LOOKS = {
@@ -45,6 +46,8 @@ local BOSS_FONT = Font.new("rbxasset://fonts/families/Fondamento.json", Enum.Fon
 -- tile center
 local DANGER_COLOR = Color3.fromHex("FFD23F")
 local DANGER_RISE = 0.95
+-- Clear of the Bleed and Crippled symbols while the King has any
+local AFFLICTED_DANGER_RISE = 1.6
 local DANGER_SIZE = 0.75
 -- Clear of the boss's health and soul bars
 local BOSS_DANGER_RISE = 1.6
@@ -71,12 +74,15 @@ local terrain = {}
 local tileKinds = {}
 local tileFrames = {}
 local markLayer = nil
+-- The Hunter boss's bushes: each one's low leaves, drawn over the feet of whoever stands in it
+local bushFronts = {}
 local darkLayer = nil
 local dangerLayer = nil
 -- Tile key -> true for every tile a boss attack will land on
 local bossTiles = {}
 local darkFrames = {}
 local kingColumn, kingRow = nil, nil
+local isKingAfflicted = false
 -- Returns {column, row} for every other King that lights the dark (co-op teammates)
 local getLightSources = nil
 
@@ -167,6 +173,21 @@ local function DrawTile(column, row, kind)
     end
 
     table.insert(tileFrames, frame)
+end
+
+-- The whole bush lies on its tile, and its front sits among the pieces, sorted by row like them
+local function DrawBush(column, row, look)
+    local tile = board:FindFirstChild(BoardRules.GetTileName(column, row))
+    if not tile then return end
+
+    local bush = HunterSprites.New("Bush", tile, UDim2.fromScale(0.5, 0.5), 1, 1)
+    HunterSprites.SetFrame(bush, "Bush", look)
+    table.insert(tileFrames, bush)
+
+    local front = HunterSprites.New("BushFront", board:FindFirstChild("Pieces") or board, ToBoardPosition(column, row), 1 / BoardConfig.SIZE, BoardConfig.SIZE - row + 1)
+    HunterSprites.SetFrame(front, "BushFront", look)
+    table.insert(tileFrames, front)
+    table.insert(bushFronts, front)
 end
 
 local function AddStroke(frame, color)
@@ -284,7 +305,7 @@ local function UpdateDanger()
     if warning then
         DrawDanger(warning[1], warning[2], BOSS_DANGER_RISE)
     elseif kingColumn and bossTiles[GetKey(kingColumn, kingRow)] then
-        DrawDanger(kingColumn, kingRow, DANGER_RISE)
+        DrawDanger(kingColumn, kingRow, isKingAfflicted and AFFLICTED_DANGER_RISE or DANGER_RISE)
     end
 end
 
@@ -333,6 +354,11 @@ function TerrainController.Set(newTerrain)
     end
 
     tileFrames = {}
+    bushFronts = {}
+
+    for _, bush in ipairs(terrain.Bushes or {}) do
+        DrawBush(bush[1], bush[2], bush[3])
+    end
 
     for _, tile in ipairs(terrain.Tiles or {}) do
         tileKinds[GetKey(tile[1], tile[2])] = tile[3]
@@ -345,10 +371,26 @@ function TerrainController.Set(newTerrain)
     UpdateDarkness()
 end
 
+-- A piece added later would be drawn over the bush in its row; putting the leaves back in moves them on top again
+function TerrainController.RaiseBushes()
+    for _, front in ipairs(bushFronts) do
+        local pieceLayer = front.Parent
+        front.Parent = nil
+        front.Parent = pieceLayer
+    end
+end
+
 function TerrainController.SetKingTile(column, row)
     kingColumn, kingRow = column, row
     UpdateDanger()
     UpdateDarkness()
+end
+
+function TerrainController.SetKingAfflicted(isAfflicted)
+    if isKingAfflicted == isAfflicted then return end
+
+    isKingAfflicted = isAfflicted
+    UpdateDanger()
 end
 
 function TerrainController.IsWall(column, row)

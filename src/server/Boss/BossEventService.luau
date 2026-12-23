@@ -8,6 +8,7 @@ local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionC
 local MatchClass = require(ServerScriptService.Match.MatchClass)
 local LoadoutService = require(ServerScriptService.Player.LoadoutService)
 local ExpeditionParty = require(ServerScriptService.Expedition.ExpeditionParty)
+local BossRush = require(script.Parent.BossRush)
 
 local BossRemote = ReplicatedStorage.Remotes.BossRemote
 local DuelRemote = ReplicatedStorage.Remotes.DuelRemote
@@ -17,6 +18,8 @@ local BOSSES = {
     Monarch = require(script.Parent.MonarchBoss),
     Reaper = require(script.Parent.ReaperBoss),
     Bandit = require(script.Parent.BanditBoss),
+    Hunter = require(script.Parent.HunterBoss),
+    Gunslinger = require(script.Parent.GunslingerBoss),
 }
 
 -- Boss Events from the Multiplayer screen, alone or with a party. Players fight bosses whose event is running;
@@ -28,7 +31,7 @@ local BossEventService = {}
 local startMatch = nil
 
 local function CanHost(player, bossName)
-    if typeof(bossName) ~= "string" or not BOSSES[bossName] then return false end
+    if typeof(bossName) ~= "string" or not BOSSES[bossName] and bossName ~= "BossRush" then return false end
 
     return BossConfig.IsActive(bossName) or DevConfig.IsDev(player)
 end
@@ -68,6 +71,11 @@ end
 
 -- The party's host starts the fight: every member goes to the board together
 local function StartFight(party)
+    if party.Boss == "BossRush" then
+        BossRush.Start(party)
+        return
+    end
+
     local bossName = party.Boss
     local players = table.clone(party.Members)
     local members = {}
@@ -119,7 +127,8 @@ function BossEventService.Init(startMatchCallback)
     init = true
 
     startMatch = startMatchCallback
-    ExpeditionParty.SetBossEvents(StartFight, CanHost)
+    BossRush.Init(BossEventService.CreateMatch, startMatchCallback)
+    ExpeditionParty.SetBossEvents(StartFight, CanHost, BossRush.OnPartyLeft)
 
     BossRemote.OnServerEvent:Connect(function(player, action, bossName)
         if action == "Pick" then

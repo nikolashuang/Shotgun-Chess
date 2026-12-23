@@ -11,6 +11,7 @@ local CombatHudController = require(script.Parent.Controllers.CombatHudControlle
 local ChatController = require(script.Parent.Controllers.ChatController)
 local CrtController = require(script.Parent.Controllers.CrtController)
 local DevPanelController = require(script.Parent.Controllers.DevPanelController)
+local DoctorRookController = require(script.Parent.Controllers.DoctorRookController)
 local DuelPlaceController = require(script.Parent.Controllers.DuelPlaceController)
 local GameMenuController = require(script.Parent.Controllers.GameMenuController)
 local InfoCardController = require(script.Parent.Controllers.InfoCardController)
@@ -84,6 +85,7 @@ GameMenuController.Init(BoardController.LeaveMatch, ExpeditionController.LeaveBa
 DevPanelController.Init()
 SupplyRoomController.Init()
 SiegeController.Init()
+DoctorRookController.Init()
 -- Before the profile arrives, so a first-time player's tutorial starts from the first snapshot
 TutorialController.Init(BoardController.LeaveMatch, BoardController.GetCommandPieceId)
 ProfileController.Init()

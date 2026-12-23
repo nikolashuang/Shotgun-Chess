@@ -605,7 +605,7 @@ local function AddSnipes(context, piece, options)
             local key = GetKey(column, row)
             local target = context.Targets[key]
 
-            if target and context.Health[target] > 0 then
+            if target and context.Health[target] > 0 and context.Match:CanSee(piece, target.Unit) then
                 local hitChance = context.Match:GetHitChance(column, row)
 
                 if hitChance > 0 then
@@ -712,7 +712,7 @@ local function GetOptions(context, piece)
 
         local function IsTarget(column, row)
             local target = context.Targets[GetKey(column, row)]
-            return target ~= nil and context.Health[target] > 0
+            return target ~= nil and context.Health[target] > 0 and context.Match:CanSee(piece, target.Unit)
         end
 
         for _, attack in pairs(PieceRules.GetAttacks(piece.Type, piece.Team, piece.Column, piece.Row, IsBlocked, IsTarget)) do

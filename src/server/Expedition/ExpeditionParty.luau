@@ -27,6 +27,8 @@ local onSiegeLeft = nil
 -- Set by BossEventService.Init: starting a Boss party's fight, and whether a player can host one for that boss
 local onBossStart = nil
 local canHostBoss = nil
+-- And a member leaving it, for Boss Rush
+local onBossLeft = nil
 
 -- Set by main: takes a player out of their party, 2v2 lobby, queue and match before they join another party
 local leaveCurrent = nil
@@ -197,6 +199,8 @@ function ExpeditionParty.Leave(player)
         onSiegeLeft(party, player)
     elseif party.isStarted and party.Kind == "Expedition" then
         onLeft(party, player)
+    elseif party.isStarted and party.Kind == "Boss" then
+        onBossLeft(party, player)
     end
 
     if #party.Members == 0 then return end
@@ -405,9 +409,10 @@ function ExpeditionParty.SetSiege(startCallback, leftCallback)
     onSiegeLeft = leftCallback
 end
 
-function ExpeditionParty.SetBossEvents(startCallback, canHostCallback)
+function ExpeditionParty.SetBossEvents(startCallback, canHostCallback, leftCallback)
     onBossStart = startCallback
     canHostBoss = canHostCallback
+    onBossLeft = leftCallback
 end
 
 function ExpeditionParty.SetLeaveCurrent(callback)

@@ -163,6 +163,10 @@ function PieceController.Promote(id, pieceType, health, maxHealth, damage)
             rig:SetUndead()
         end
 
+        if piece.StatusTurns then
+            rig:SetStatus(piece.StatusTurns, true)
+        end
+
         piece.Rig = rig
         oldRig:Destroy()
     end)
@@ -174,6 +178,23 @@ function PieceController.SetStunned(id, isStunned, kind)
 
     piece.Rig:SetStunned(isStunned, kind)
     piece.StunKind = isStunned and (kind or "Stars") or nil
+end
+
+-- turns has the turns left of each status
+function PieceController.SetStatus(id, turns)
+    local piece = pieces[id]
+    if not piece then return end
+
+    piece.StatusTurns = turns
+    piece.Rig:SetStatus(turns)
+end
+
+-- Keeps the Bandit boss's clones showing his health, with nothing to see happen
+function PieceController.SetHealth(id, health)
+    local piece = pieces[id]
+    if not piece then return end
+
+    piece.Rig:SetHealth(health)
 end
 
 function PieceController.SetShield(id, amount)
@@ -232,6 +253,14 @@ function PieceController.SetSoulBar(id, points, maxPoints)
     if not piece then return end
 
     piece.Rig:SetSoulBar(points, maxPoints)
+end
+
+-- Bullets left in the Gunslinger boss's guns ({Revolver, Rifle}), for his info card
+function PieceController.SetAmmo(id, ammo)
+    local piece = pieces[id]
+    if not piece then return end
+
+    piece.Ammo = ammo
 end
 
 function PieceController.SetMarked(id, isMarked)

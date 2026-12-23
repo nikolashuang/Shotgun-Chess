@@ -38,6 +38,9 @@ local MOVES = {
     -- Boss Events Kings that carry a scepter instead
     ScepterKing = "Steps 1 tile, swings a scepter",
     ScytheKing = "Steps 1 tile, swings a scythe",
+    DaggerKing = "Steps 1 tile, strikes with daggers",
+    ClawKing = "Steps 1 tile, slashes with claws",
+    RiderKing = "Moves like a King and a Knight",
     FallenKnight = "Moves like a King and a Knight",
     FallenPawn = "Steps forward or 1 tile like a King",
     FallenBishop = "Slides diagonally or steps like a King",
@@ -154,17 +157,30 @@ local function GetPlayerKing()
     }
 end
 
+-- The Gunslinger boss's two guns, with the bullets he has left before he has to reload
+local function GetSidearmLine(ammo, scale)
+    local guns = ClassConfig.Classes.Gunslinger
+    local revolver, rifle = guns.Quickdraw, guns.HighNoon
+
+    return string.format("Revolver %d dmg (%d/%d), Rifle %d dmg (%d/%d)",
+        BossConfig.Scale(revolver.Damage, scale), ammo and ammo.Revolver or revolver.Bullets, revolver.Bullets,
+        BossConfig.Scale(rifle.Damage, scale), ammo and ammo.Rifle or rifle.Bullets, rifle.Bullets)
+end
+
 local function GetPieceProfile(piece)
     local damage
 
     if piece.Type == "King" and piece.ShotgunName == "None" then
         -- Boss Events Kings hit with their own weapon (the Monarch's Royal Scepter)
-        local boss = BossConfig[piece.ClassName]
+        local boss = BossConfig.GetByClass(piece.ClassName)
         -- His attacks grow with the party like his health does
         local scale = boss and (piece.Rig.MaxHealth or boss.HEALTH) / boss.HEALTH
 
         damage = boss and boss.Scepter and string.format("Royal Scepter: %d dmg", BossConfig.Scale(boss.Scepter.DAMAGE, scale))
             or boss and boss.Slash and string.format("Slash %d dmg, Cleave %d dmg", BossConfig.Scale(boss.Slash.DAMAGE, scale), BossConfig.Scale(boss.Cleave.DAMAGE, scale))
+            or boss and boss.Stab and string.format("Stab %d dmg, Dagger Throw %d dmg", BossConfig.Scale(boss.Stab.DAMAGE, scale), BossConfig.Scale(boss.Throw.DAMAGE, scale))
+            or boss and boss.Claw and string.format("Claw Slash %d dmg, Bare Fangs %d dmg", BossConfig.Scale(boss.Claw.DAMAGE, scale), BossConfig.Scale(boss.Fangs.DAMAGE, scale))
+            or boss and boss.Lasso and GetSidearmLine(piece.Ammo, scale)
             or ""
     elseif piece.Type == "King" then
         damage = GetGunDamage(piece.ShotgunName or ShotgunConfig.ENEMY_KING, piece.ClassName, 0) .. " dmg"
@@ -187,13 +203,13 @@ local function GetPieceProfile(piece)
     local class = piece.Type == "King" and GetClassLine(piece.ClassName) or nil
 
     -- Boss Events Kings go by their boss name and show their weapon, not the playable class's passive
-    local boss = piece.Type == "King" and piece.ShotgunName == "None" and BossConfig[piece.ClassName]
+    local boss = piece.Type == "King" and piece.ShotgunName == "None" and BossConfig.GetByClass(piece.ClassName)
     local moves = nil
 
     if boss then
         name = boss.DisplayName
         class = nil
-        moves = boss.Slash and MOVES.ScytheKing or MOVES.ScepterKing
+        moves = boss.Slash and MOVES.ScytheKing or boss.Stab and MOVES.DaggerKing or boss.Claw and MOVES.ClawKing or boss.Lasso and MOVES.RiderKing or MOVES.ScepterKing
     end
 
     return {Key = piece.Id, Rig = piece.Rig, Type = piece.Type, Name = name, Damage = damage, Class = class, Moves = moves}

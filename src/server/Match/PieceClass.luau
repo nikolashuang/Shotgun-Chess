@@ -28,6 +28,11 @@ function PieceClass.new(id, pieceType, team, column, row)
     self.BurnTurns = 0
     -- Can't move, but can still do everything else (the Bandit boss's Cripple)
     self.CrippleTurns = 0
+    -- The Hunter boss's traps: Rooted is held in place like Crippled, Vulnerable takes more damage
+    self.RootTurns = 0
+    self.VulnerableTurns = 0
+    -- Marked by the Gunslinger boss, whose own guns hit it harder
+    self.HighNoonTurns = 0
 
     self.StunTurns = 0
     self.isStunShown = false
@@ -74,6 +79,40 @@ end
 
 function PieceClass:IsCrippled()
     return self.CrippleTurns > 0
+end
+
+-- onTurn is the match's turn, so being caught during its own turn doesn't use the Root up before the next one
+function PieceClass:Root(turns, onTurn)
+    self.RootTurns = math.max(self.RootTurns, turns)
+    self.RootedOnTurn = onTurn
+end
+
+function PieceClass:IsRooted()
+    return self.RootTurns > 0
+end
+
+function PieceClass:TickRoot(turn)
+    if self.RootedOnTurn == turn then return end
+
+    self.RootTurns = math.max(self.RootTurns - 1, 0)
+end
+
+-- Adds to the turns left. isFresh keeps one landed during the enemy turn from ticking at the end of that same turn
+function PieceClass:AddVulnerable(turns, isFresh)
+    self.VulnerableTurns += turns
+    self.isVulnerableFresh = isFresh
+end
+
+function PieceClass:IsVulnerable()
+    return self.VulnerableTurns > 0
+end
+
+function PieceClass:TickVulnerable()
+    if not self.isVulnerableFresh then
+        self.VulnerableTurns = math.max(self.VulnerableTurns - 1, 0)
+    end
+
+    self.isVulnerableFresh = false
 end
 
 function PieceClass:ApplyBurn(damage, turns)
