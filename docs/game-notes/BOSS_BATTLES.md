@@ -101,7 +101,7 @@ Reaper is a resource-based boss who feeds on what dies. He starts with a large a
 - A "!!" over his head warns that he's about to attack, and the tiles he'll hit are marked. The attack lands on the next enemy turn, and he holds still until then
 
 ## Soul Bar
-- Holds 40 Soul Points and starts empty
+- Holds 40 Soul Points and starts empty. He needs at least 20 to cast Resurrection or Soul Consumption, once a turn, and only pays for what he uses
 - Absorbing a soul gives its piece's worth: Pawn 1, Knight 3, Bishop 3, Rook 5, Queen 9, Necromancer 7, Grave Knight 5
 - An undead piece's soul gives half. Pieces a Necromancer raised leave no soul
 - Each point of health his own attacks take from a player's King gives 1
@@ -125,13 +125,13 @@ Reaper is a resource-based boss who feeds on what dies. He starts with a large a
 - Uses up any soul on the board to move like its piece, 3 turn cooldown
 
 ## Resurrection
-- At 40 Soul Points, spends the whole bar on up to 40 points of undead (less if the 50-point army limit is close; never cast with room for under 20)
+- From 20 Soul Points, raises undead for 1 Soul Point per point of pieces, up to 40 points with a full bar (less if the 50-point army limit is close; never cast with room for under 10)
 - Can raise Pawns, Knights, Bishops, Rooks (2), Necromancers (2), Grave Knights (2) and a Queen (1) per cast
 - Undead have 80% of the normal health (Pawn 2, Knight 4, Bishop 4, Rook 6, Queen 7, Necromancer 10, Grave Knight 8) and normal damage, movement and cost
 - New undead wait until the next enemy turn to act
 
 ## Soul Consumption
-- At 40 Soul Points, spends the whole bar to heal 15
+- From 20 Soul Points, heals 1 health for every 2 he spends: 10 from 20, 20 from a full bar. He never spends more than his wounds need
 - Chosen over Resurrection at half health or lower while he still has at least 15 points of pieces, or when there's no room for more undead
 
 ## Gunslinger King: Overview
@@ -142,7 +142,7 @@ Gunslinger King is a mounted ranged boss who rides between firing lines with a r
 - While stunned he does nothing
 
 ## Revolver and Rifle
-- The playable Gunslinger's: revolver 3 damage, 4 tiles, 6 bullets; rifle 7 damage, 5 tiles, 2 bullets. Straight and diagonal lines, through everyone on them, -2 damage for each one passed
+- The playable Gunslinger's guns at a quarter of the damage: revolver 1 damage, 4 tiles, 6 bullets; rifle 2 damage, 5 tiles, 2 bullets. Straight and diagonal lines, through everyone on them, -2 damage for each one passed
 - No warning before a shot. One reload fills both guns; hover him to see the bullets he has left
 
 ## Lasso
@@ -153,10 +153,10 @@ Gunslinger King is a mounted ranged boss who rides between firing lines with a r
 - One Dynamiter Pawn stick (3 damage, 3x3, goes off next enemy turn) anywhere on the board, 4 turn cooldown
 
 ## High Noon
-- At the end of his turn, marks up to 2 Kings within 6 tiles for his next 3 turns. His own two guns deal 25% more to them, rounded to the nearest point (3 to 4, 7 to 9). 6 turn cooldown
+- At the end of his turn, marks up to 2 Kings within 6 tiles for his next 3 turns. His own two guns deal 25% more to them, rounded to the nearest point (rifle 2 to 3; the revolver stays at 1). 6 turn cooldown
 
 ## Boss Rush
-On Boss Events' second page. All five bosses in one run, alone or with a party of up to 4.
+On the Boss Events screen. All five bosses in one run, alone or with a party of up to 4.
 - Act 1: Monarch and Hunter in a random order. Act 2: Gunslinger and Bandit in a random order. Act 3: Reaper
 - Health and max health carry over between fights; everything else starts fresh. A King who fell while his party won gets back up at half health
 - After every boss but the last, Doctor Rook rolls in with his Medical Wagon. Each King picks one: Treatment (heal to full) or Vitality (+3 max health and +3 health)
@@ -171,7 +171,8 @@ On Boss Events' second page. All five bosses in one run, alone or with a party o
 
 ## Boss Events and Developer Testing
 Boss Events is a separate mode on the Multiplayer screen for special boss encounters.
-- No event is live yet, so players see "No boss events right now"
+- It opens on the Featured card, Boss Rush and a second Coming Soon card. No event is live yet, so players see all three locked
+- Developers get a Dev button at the top right that lists every boss to test one at a time
 - Picking a boss opens its party lobby: up to 4 players, or start alone
 - Developers can host any boss, whether or not its event is active, and invite anyone. Players can only host bosses whose event is active
 - The board stays 10x10. A King who falls is out for the rest of the fight, and it's lost once every King has fallen

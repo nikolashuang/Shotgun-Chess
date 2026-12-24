@@ -74,14 +74,19 @@ end
 
 local function BindKeybinds(page)
     local template = page:WaitForChild("Template")
+    local gap = page:WaitForChild("List"):WaitForChild("UIListLayout").Padding.Scale
+    -- Every row and the gaps between them fit in the list, however many actions there are
+    local rowHeight = math.min(template.Size.Y.Scale, (1 - gap * (#KeybindConfig.ORDER - 1)) / #KeybindConfig.ORDER)
 
     for i, action in ipairs(KeybindConfig.ORDER) do
         local row = template:Clone()
         row.Name = action
         row.Label.Text = KeybindConfig.DisplayNames[action]
         row.LayoutOrder = i
-        -- Every row fits in the list, however many actions there are
-        row.Size = UDim2.new(row.Size.X.Scale, row.Size.X.Offset, math.min(row.Size.Y.Scale, 0.95 / #KeybindConfig.ORDER), row.Size.Y.Offset)
+        row.Size = UDim2.new(row.Size.X.Scale, row.Size.X.Offset, rowHeight, row.Size.Y.Offset)
+        -- The key's box stays inside its own row
+        row.Key.Position = UDim2.fromScale(row.Key.Position.X.Scale, 0)
+        row.Key.Size = UDim2.fromScale(row.Key.Size.X.Scale, 1)
         row.Visible = true
         row.Parent = page.List
 

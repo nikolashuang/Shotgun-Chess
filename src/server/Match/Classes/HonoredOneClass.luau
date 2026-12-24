@@ -261,7 +261,7 @@ function HonoredOneClass:Singularity(targetX, targetY)
     match:SendAll("HonoredFx", {Kind = "Singularity", Center = {Column = pivotColumn, Row = pivotRow}, Tiles = fxTiles})
 
     -- Kills are sucked into the blue at the middle of the spread; only Max Singularity leaves an orb
-    local hits = self:PullIn(hitTiles, SingularityConfig.Damage, SingularityConfig.Pull, function()
+    local hits = self:PullIn(hitTiles, SingularityConfig.Damage + match:GetAllyBonus(king), SingularityConfig.Pull, function()
         return {Column = pivotColumn, Row = pivotRow}
     end)
 

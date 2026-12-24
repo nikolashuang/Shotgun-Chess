@@ -35,10 +35,11 @@ local function BindHover(card)
     end)
 end
 
--- Drapes the island art's chain and padlock layers over a card's drawing
-local function AddLock(art)
+-- Drapes the island art's chain and padlock layers over a card's drawing; art without one drawing of its own passes
+-- the image to size the layers from
+local function AddLock(art, image)
     for name, column in pairs(ExpeditionArt.LockColumn) do
-        local layer = art.Image:Clone()
+        local layer = (image or art.Image):Clone()
         layer.Name = name
         layer.ZIndex = 2
         SetIsland(layer, 2, column)

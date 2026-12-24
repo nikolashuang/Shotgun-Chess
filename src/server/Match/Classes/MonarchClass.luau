@@ -5,8 +5,8 @@ local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 
 local MonarchConfig = ClassConfig.Classes.Monarch
 
--- Loyalty makes every Queen cheaper, Morale shields the King and every allied piece for a few turns,
--- Unyielding gives the King and every allied piece extra damage on their next attack
+-- Loyalty makes every Queen cheaper, Morale shields every allied King and piece for a few turns,
+-- Unyielding gives every allied King and piece extra damage on their next attack
 local MonarchClass = {}
 
 MonarchClass.__index = MonarchClass
@@ -25,12 +25,12 @@ function MonarchClass.new(side)
     return self
 end
 
--- Siege barriers are on the player's team but aren't his pieces
+-- His team's pieces and his teammates' Kings (co-op and 2v2); Siege barriers are on the team but aren't pieces
 function MonarchClass:GetAllies()
     local allies = {}
 
     for _, piece in pairs(self.Match.Pieces) do
-        if piece.Team == self.Side.Team and piece.Type ~= "King" and not piece.isStructure then
+        if piece.Team == self.Side.Team and piece ~= self.Side.King and not piece.isStructure then
             table.insert(allies, piece)
         end
     end
@@ -56,8 +56,18 @@ local function GetMoraleShield(unit)
     return MonarchConfig.Morale.Shield + math.ceil(unit.MaxHealth * MonarchConfig.Morale.ShieldShare)
 end
 
+-- A unit holds one Morale at a time: a teammate's older one mustn't run out and take this one with it
+function MonarchClass:ReplaceShields()
+    for _, teamSide in ipairs(self.Match:GetTeamSides(self.Side.Team)) do
+        if teamSide ~= self.Side and teamSide.ClassName == "Monarch" then
+            teamSide.Ability.Shielded = {}
+        end
+    end
+end
+
 -- The King is always there to shield, so it can be cast with no pieces out
 function MonarchClass:Special()
+    self:ReplaceShields()
     self:SetShield(self.Side.King, GetMoraleShield(self.Side.King))
 
     for _, piece in ipairs(self:GetAllies()) do
@@ -96,8 +106,8 @@ function MonarchClass:OnAllyAttacked(unit)
     self.Empowered[unit] = nil
 end
 
--- Shields last until their turns run out
-function MonarchClass:OnPlayerTurnStart()
+-- Shields last until their turns run out, even if the Monarch falls first
+function MonarchClass:OnTeamTurnStart()
     for unit, turns in pairs(self.Shielded) do
         if turns <= 1 then
             self:SetShield(unit, 0)
@@ -107,24 +117,9 @@ function MonarchClass:OnPlayerTurnStart()
     end
 end
 
-function MonarchClass:GetEmpoweredIds()
-    local ids = {}
-
-    for unit in pairs(self.Empowered) do
-        if unit ~= self.Side.King and unit.Id and self.Match.Pieces[unit.Id] == unit then
-            table.insert(ids, unit.Id)
-        end
-    end
-
-    return ids
-end
-
 function MonarchClass:GetState()
     return {
         QueenCost = MonarchConfig.Loyalty.QueenCost,
-        KingDamageBonus = self:GetAllyDamageBonus(self.Side.King),
-        EmpoweredPieces = self:GetEmpoweredIds(),
-        EmpoweredDamage = self:GetUnyieldingDamage(),
     }
 end
 

@@ -136,7 +136,7 @@ local function SetShown(isShown)
     if not isShown then
         doorButton.Visible = false
         readyButton.Visible = false
-        SiegeCampController.SetShown(false)
+        SiegeCampController.Clear()
         SupplyPanelController.Close()
         SiegeShopController.Update(nil)
     end

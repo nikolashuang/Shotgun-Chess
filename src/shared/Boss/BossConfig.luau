@@ -148,6 +148,8 @@ local BossConfig = {
         SoulBar = {
             START = 0,
             MAX = 40,
+            -- He needs this much to cast Resurrection or Soul Consumption, then pays for what he uses
+            MIN_CAST = 20,
             -- Per point of health his own attacks take from a player's King
             PER_DAMAGE = 1,
         },
@@ -165,9 +167,8 @@ local BossConfig = {
         },
 
         Resurrection = {
-            POINTS = 40,
-            -- Not cast when ARMY_LIMIT leaves room for less than this
-            MIN_POINTS = 20,
+            -- Each point of undead costs a Soul Point. Not cast when ARMY_LIMIT leaves room for less than this
+            MIN_POINTS = 10,
             -- Max is per cast
             POOL = {
                 {Type = "Queen", Weight = 1, Max = 1},
@@ -181,7 +182,8 @@ local BossConfig = {
         },
 
         SoulConsumption = {
-            HEAL = 15,
+            -- Health per Soul Point: 20 for a full bar
+            HEAL_PER_SOUL = 0.5,
             -- Chosen over Resurrection at or below LOW_HEALTH of his max while he still has MIN_ARMY points of pieces
             LOW_HEALTH = 0.5,
             MIN_ARMY = 15,
@@ -257,13 +259,13 @@ local BossConfig = {
             BLEED_TURNS = 2,
         },
 
-        -- Cooldowns are the enemy turns he waits before using it again
+        -- Lands at once, without a mark. Cooldowns are the enemy turns he waits before using it again
         Cripple = {
             DAMAGE = 3,
             RANGE = 2,
             BLEED_TURNS = 2,
             TURNS = 2,
-            COOLDOWN = 3,
+            COOLDOWN = 5,
         },
 
         -- Stealth follows PieceConfig.ProwlerRook
@@ -308,6 +310,8 @@ local BossConfig = {
             SUMMON_HOLD = 0.7,
             CRIPPLE_VALUE = 7,
             CRIPPLE_BACKUP_VALUE = 2,
+            -- Ending his step where Cripple would reach a King next turn
+            CRIPPLE_LINE_VALUE = 6,
             -- Cutting a King off from each ally, and from the last of them
             SEPARATE_VALUE = 2,
             ISOLATE_VALUE = 4,
@@ -356,7 +360,7 @@ local BossConfig = {
 
         -- Cooldowns are the enemy turns he waits before using it again
         Fangs = {
-            DAMAGE = 6,
+            DAMAGE = 5,
             RANGE = 4,
             VULNERABLE_TURNS = 2,
             COOLDOWN = 4,
@@ -419,8 +423,8 @@ local BossConfig = {
         },
     },
 
-    -- His guns are the playable Gunslinger's Quickdraw and High Noon (ClassConfig), and his sticks the Dynamiter Pawn's
-    -- (PieceConfig). Values in AI are weights for choosing, not rules of the fight
+    -- His guns are the playable Gunslinger's Quickdraw and High Noon (ClassConfig) with their own damage, and his sticks
+    -- the Dynamiter Pawn's (PieceConfig). Values in AI are weights for choosing, not rules of the fight
     Gunslinger = {
         DisplayName = "The Gunslinger King",
         Class = "Gunslinger",
@@ -432,6 +436,9 @@ local BossConfig = {
         StartingArmy = {
             {"SharpshooterKnight", 3, 9}, {"SharpshooterKnight", 5, 9}, {"SharpshooterKnight", 7, 9}, {"SharpshooterKnight", 9, 9},
         },
+
+        -- A quarter of the playable Gunslinger's 3 and 7, to the nearest point
+        GUN_DAMAGE = {Revolver = 1, Rifle = 2},
 
         -- Cooldowns are the enemy turns he waits before using it again
         Lasso = {
@@ -456,6 +463,8 @@ local BossConfig = {
         },
 
         AI = {
+            -- Per point of damage a bullet deals
+            DAMAGE_VALUE = 3.5,
             KING_VALUE = 2,
             KILL_VALUE = 20,
             MARK_VALUE = 1.5,

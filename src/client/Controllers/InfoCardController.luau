@@ -161,10 +161,11 @@ end
 local function GetSidearmLine(ammo, scale)
     local guns = ClassConfig.Classes.Gunslinger
     local revolver, rifle = guns.Quickdraw, guns.HighNoon
+    local gunDamage = BossConfig.Gunslinger.GUN_DAMAGE
 
     return string.format("Revolver %d dmg (%d/%d), Rifle %d dmg (%d/%d)",
-        BossConfig.Scale(revolver.Damage, scale), ammo and ammo.Revolver or revolver.Bullets, revolver.Bullets,
-        BossConfig.Scale(rifle.Damage, scale), ammo and ammo.Rifle or rifle.Bullets, rifle.Bullets)
+        BossConfig.Scale(gunDamage.Revolver, scale), ammo and ammo.Revolver or revolver.Bullets, revolver.Bullets,
+        BossConfig.Scale(gunDamage.Rifle, scale), ammo and ammo.Rifle or rifle.Bullets, rifle.Bullets)
 end
 
 local function GetPieceProfile(piece)
@@ -314,7 +315,7 @@ local function Refresh()
 
     local profile = hovered or GetPlayerKing()
     local rig = profile and profile.Rig
-    local key = profile and string.format("%s:%s:%s:%s:%s:%s", tostring(profile.Key), profile.Type, tostring(rig.Health),
+    local key = profile and string.format("%s:%s:%s:%s:%s:%s", tostring(profile.Key), rig.Sprite.PieceName, tostring(rig.Health),
         tostring(rig.MaxHealth), tostring(rig.Shield), tostring(rig.Sprite.Outfit or rig.Sprite.Crown)) or "None"
 
     if key == shownKey then return end

@@ -20,8 +20,9 @@ local LEAN_TIME = 0.35
 -- drawn around his body
 local RISE_LIFT = 0.35
 local BODY_LIFT = 0.4
--- Undead rise one after another, within this many seconds
+-- Undead rise one after another, within this many seconds, each appearing once its flames are this many frames in
 local RISE_STAGGER = 0.5
+local RISE_REVEAL_FRAME = 5
 
 local board = nil
 local layer = nil
@@ -113,10 +114,27 @@ end
 
 local function PlayResurrection(fx)
     for index, tile in ipairs(fx.Tiles) do
-        task.delay(SpeedController.Scale((index - 1) / #fx.Tiles * RISE_STAGGER), function()
+        -- The undead are on the board already, so they stay out of sight until their flames are up
+        local undead = PieceController.GetAt(tile[1], tile[2])
+        local rig = undead and undead.Rig
+
+        if rig then
+            rig.Rig.Visible = false
+        end
+
+        local flamesAt = (index - 1) / #fx.Tiles * RISE_STAGGER
+
+        task.delay(SpeedController.Scale(flamesAt), function()
             if not board then return end
 
             PlayOnce("Rise", ToBoardPosition(tile[1], tile[2], RISE_LIFT))
+        end)
+
+        task.delay(SpeedController.Scale(flamesAt + RISE_REVEAL_FRAME * Effects.Rise.FrameTime), function()
+            if not rig or not rig.Rig.Parent then return end
+
+            rig.Rig.Visible = true
+            rig.Sprite:Play("Hop")
         end)
     end
 end

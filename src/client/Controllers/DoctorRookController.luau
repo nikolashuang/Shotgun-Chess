@@ -6,6 +6,7 @@ local TweenService = game:GetService("TweenService")
 
 local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
 local BossConfig = require(ReplicatedStorage.Shared.Boss.BossConfig)
+local BoardClip = require(script.Parent.Parent.UI.BoardClip)
 local DoctorRookSprites = require(script.Parent.Parent.UI.DoctorRookSprites)
 local SiegeUI = require(script.Parent.Parent.UI.SiegeUI)
 local SoundController = require(script.Parent.SoundController)
@@ -83,11 +84,14 @@ local function BuildWagon()
     frame.Name = "MedicalWagon"
     frame.BackgroundTransparency = 1
     frame.Size = UDim2.fromScale(1 / size, 1 / size)
-    frame.ZIndex = WAGON_Z
     frame.Interactable = false
-    frame.Parent = board
+
+    -- Rolling in and out, the wagon goes under the board's border
+    local clip = BoardClip.New(board, "MedicalWagonClip", WAGON_Z)
+    frame.Parent = clip
 
     wagon = {
+        Clip = clip,
         Frame = frame,
         Cart = DoctorRookSprites.New("Wagon", frame, UDim2.fromScale(WAGON_SPOT.X, -WAGON_SPOT.Y), 1, 1),
         Rook = DoctorRookSprites.New("Rook", frame, UDim2.new(), 1, 2),
@@ -99,7 +103,7 @@ end
 local function RemoveWagon()
     if not wagon then return end
 
-    wagon.Frame:Destroy()
+    wagon.Clip:Destroy()
     wagon = nil
 end
 

@@ -11,8 +11,8 @@ local ClassConfig = {
         Monarch = {
             DisplayName = "Monarch",
             Passive = "Loyalty: Queens always cost you 4 energy.",
-            Special = "Morale: Your King and all your pieces gain a shield of 2 + 20% of their max health for 2 turns.",
-            Ultimate = "Unyielding: Your King and all your pieces deal bonus damage equal to 50% of your shotgun's damage on their next attack.",
+            Special = "Morale: Every allied King and piece gains a shield of 2 + 20% of their max health for 2 turns.",
+            Ultimate = "Unyielding: Every allied King and piece deals bonus damage equal to 50% of your shotgun's damage on their next attack.",
 
             Loyalty = {
                 QueenCost = 4,

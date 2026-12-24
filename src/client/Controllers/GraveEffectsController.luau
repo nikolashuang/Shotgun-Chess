@@ -7,33 +7,46 @@ local EffectSpriteClass = require(script.Parent.Parent.UI.EffectSpriteClass)
 local SoundController = require(script.Parent.SoundController)
 local SpeedController = require(script.Parent.SpeedController)
 
--- Shares of GRASP_TIME: the lane lights up while the claw rises behind the King, the claw shuts on him, then rakes him in.
--- What's left is a beat to see where he landed
+-- Shares of GRASP_TIME: the way opens up while the hand rises under the King, its fingers close on him, then it hauls him
+-- in. What's left is a beat to see where he landed
 local WINDUP_SHARE = 0.45
 local GRIP_SHARE = 0.12
 local DRAG_SHARE = 0.28
 
+-- Shares of the wind-up: when the way has opened end to end, and when the hand starts to rise
+local OPEN_SHARE = 0.55
+local RISE_SHARE = 0.42
+
 -- In tiles
--- The claw rises this far behind the King and closes in to GRIP_GAP, so its fingertips close on him without hiding him
-local RISE_GAP = 0.95
-local GRIP_GAP = 0.6
--- The claw and the burst reach up to the pieces' bodies, a little above their tiles' centers
-local BODY_LIFT = 0.2
--- How far the lane runs on past the King, under the claw
-local LANE_OVERRUN = 0.9
+-- How far the hand sits past the King, so he stands in its palm with the fingers behind him
+local HAND_REACH = 0.25
+-- How far the way runs on past the King, under the fingers
+local OVERRUN = 0.95
 local TREMBLE = 0.05
+-- From the middle of an eruption's sprite down to the ground it bursts out of, and how far off the crack's middle it is
+local ERUPT_LIFT = 0.62
+local ERUPT_SPREAD = 0.28
+-- Rocks adrift in the rift: how far from its middle, and how much they bob
+local ROCK_SPREAD = 0.52
+local ROCK_BOB = 0.1
 
--- The lane lights up from the Knight outward over this share of the wind-up
-local LANE_REVEAL_SHARE = 0.55
--- Degrees the Knight rears away from the King, then snaps toward him with the pull
-local KNIGHT_LEAN = 14
+-- Degrees the caster rears away from the King, then snaps toward him with the pull
+local CASTER_LEAN = 14
 
-local SCRATCH_FADE_TIME = 0.6
-local LANE_FADE_TIME = 0.2
+local HAND_TRANSPARENCY = 0.08
+local SCAR_FADE_TIME = 0.6
+local RIFT_OPEN_TIME = 0.35
+local RIFT_SHUT_TIME = 0.22
+local CLOSE_FADE_TIME = 0.2
+local SWAP_TIME = 0.05
 
 -- Under the pieces, and over them and their health bars, like BoardEffectsController's layers
 local GROUND_Z = 2
 local OVERHEAD_Z = 7
+-- Within the ground layer
+local PATH_Z = 1
+local PATH_DETAIL_Z = 2
+local HAND_Z = 3
 
 local board = nil
 local layers = {}
@@ -46,7 +59,8 @@ local landings = {}
 -- Goes up on Clear, so a grab in progress stops when its match ends
 local matchToken = 0
 
--- The Grave Knight's Death's Grasp: a giant ghostly claw rises behind the King and rakes him down a marked lane
+-- Death's Grasp: a spectral hand rises under the King, closes on him and hauls him to the caster. The Grave Knight's
+-- breaks up through the ground; the Reaper boss's reaches out of a rift he tears open
 local GraveEffectsController = {}
 
 local function GetLayer(name, zIndex)
@@ -78,10 +92,11 @@ local function ToBoardPosition(point)
     return UDim2.fromScale((point.X - 0.5) / BoardConfig.SIZE, 1 - (point.Y - 0.5) / BoardConfig.SIZE)
 end
 
-local function NewEffect(effectName, layer, point, rotation)
+local function NewEffect(effectName, layer, point, rotation, zIndex)
     local effect = EffectSpriteClass.new(effectName, layer)
     effect.Image.Size = UDim2.fromScale(effect.Width / BoardConfig.SIZE, effect.Height / BoardConfig.SIZE)
     effect.Image.Rotation = rotation or 0
+    effect.Image.ZIndex = zIndex or 1
     effect.BasePosition = ToBoardPosition(point)
 
     activeEffects[effect] = true
@@ -92,6 +107,17 @@ end
 local function RemoveEffect(effect)
     activeEffects[effect] = nil
     effect:Destroy()
+end
+
+-- New sprites take a frame to show, so what they replace stays until then
+local function RemoveOnceReplaced(effect)
+    task.delay(SWAP_TIME, RemoveEffect, effect)
+end
+
+local function PlayAndRemove(effect)
+    effect:PlayOnce(function()
+        RemoveEffect(effect)
+    end)
 end
 
 local function FadeOut(effect, duration)
@@ -117,52 +143,173 @@ local function Animate(duration, token, onStep)
     end
 end
 
--- Sprites are drawn facing up; forward points at the Knight, so the claw and the lane's arrows face the way he's dragged
+-- Sprites are drawn with the caster above them, so they're turned to have him where he stands
 local function GetRotation(forward)
     return math.deg(math.atan2(forward.X, forward.Y))
 end
 
--- From the Knight's tile out past the King's; each piece is {Effect, Distance from the Knight, in tiles}
-local function NewLane(knightPoint, forward, length, rotation)
-    local lane = {}
-    local distance = 0.5
+--THE GROUND TORN OPEN (Grave Knight)--
 
-    while distance < length do
-        local effect = NewEffect("GraspLane", GetGround(), knightPoint - forward * distance, rotation)
-        effect.Image.ImageTransparency = 1
-
-        table.insert(lane, {Effect = effect, Distance = distance, isRaked = false})
-        distance += effect.Height
-    end
-
-    return lane
+-- Stones and soul fire bursting up out of the crack. They always go up the screen, whichever way it runs
+local function Erupt(point)
+    local eruption = NewEffect(math.random() < 0.5 and "GraspEruptA" or "GraspEruptB", GetGround(), point + Vector2.new(0, ERUPT_LIFT), 0, PATH_DETAIL_Z)
+    PlayAndRemove(eruption)
 end
 
--- The claw tears the lane up as it passes, leaving gouges that fade
-local function RakeLane(lane, knightPoint, forward, rotation, clawDistance)
-    for _, strip in ipairs(lane) do
-        if not strip.isRaked and strip.Distance >= clawDistance then
-            strip.isRaked = true
-            RemoveEffect(strip.Effect)
+local TornGround = {}
 
-            local scratch = NewEffect("GraspScratch", GetGround(), knightPoint - forward * strip.Distance, rotation)
-            FadeOut(scratch, SCRATCH_FADE_TIME)
+-- Strips from the end past the King back to the caster; Distance is from him, in tiles
+function TornGround.New(path)
+    local distance = path.Length
+
+    while distance > 0.3 do
+        local kind = math.random() < 0.5 and "A" or "B"
+        local strip = NewEffect("GraspLane" .. kind, GetGround(), path.Origin, path.Rotation, PATH_Z)
+        local center = distance - strip.Height / 2
+
+        strip.BasePosition = ToBoardPosition(path.Origin - path.Forward * center)
+        strip.Image.ImageTransparency = 1
+        table.insert(path.Strips, {Effect = strip, Kind = kind, Distance = center, isOpen = false, isPassed = false})
+        distance -= strip.Height
+    end
+end
+
+local function EruptAlong(path, strip)
+    local side = Vector2.new(-path.Forward.Y, path.Forward.X)
+    Erupt(path.Origin - path.Forward * strip.Distance + side * (math.random() * 2 - 1) * ERUPT_SPREAD)
+end
+
+function TornGround.Open(path, reached)
+    for _, strip in ipairs(path.Strips) do
+        if not strip.isOpen and strip.Distance <= reached then
+            strip.isOpen = true
+            strip.Effect.Image.ImageTransparency = 0
+            EruptAlong(path, strip)
         end
     end
 end
 
+-- The fire goes out behind the hand, throwing up what's left
+function TornGround.Pass(path, handDistance)
+    for _, strip in ipairs(path.Strips) do
+        if not strip.isPassed and strip.Distance >= handDistance then
+            strip.isPassed = true
+            RemoveOnceReplaced(strip.Effect)
+            EruptAlong(path, strip)
+
+            local scar = NewEffect("GraspScar" .. strip.Kind, GetGround(), path.Origin - path.Forward * strip.Distance, path.Rotation, PATH_Z)
+            FadeOut(scar, SCAR_FADE_TIME)
+        end
+    end
+end
+
+function TornGround.Close(path)
+    for _, strip in ipairs(path.Strips) do
+        if not strip.isPassed then
+            FadeOut(strip.Effect, CLOSE_FADE_TIME)
+        end
+    end
+end
+
+--THE RIFT (Reaper boss)--
+
+local Rift = {}
+
+local function SetRiftWidth(strip, share, duration, style, onDone)
+    local size = strip.Effect.Image.Size
+    local tween = TweenService:Create(strip.Effect.Image, TweenInfo.new(SpeedController.Scale(duration), style, Enum.EasingDirection.Out), {
+        Size = UDim2.fromScale(strip.Width * share, size.Y.Scale),
+    })
+
+    if onDone then
+        tween.Completed:Connect(onDone)
+    end
+    tween:Play()
+end
+
+-- Two pointed ends with as many stretches between them as it takes to reach the caster
+function Rift.New(path)
+    local distance = path.Length
+
+    local function AddStrip(effectName)
+        local strip = NewEffect(effectName, GetGround(), path.Origin, path.Rotation, PATH_Z)
+        local center = distance - strip.Height / 2
+        local width = strip.Image.Size.X.Scale
+
+        strip.BasePosition = ToBoardPosition(path.Origin - path.Forward * center)
+        strip.Image.Size = UDim2.fromScale(0, strip.Image.Size.Y.Scale)
+        table.insert(path.Strips, {Effect = strip, Width = width, Distance = center})
+        distance -= strip.Height
+    end
+
+    AddStrip("RiftFar")
+    local endLength = path.Length - distance
+
+    while distance - endLength > 0.2 do
+        AddStrip("RiftMid")
+    end
+
+    AddStrip("RiftNear")
+end
+
+local ROCKS = {"RiftRockA", "RiftRockB", "RiftRockC"}
+
+-- It tears open all at once, from a slit
+function Rift.Open(path)
+    if path.isOpen then return end
+    path.isOpen = true
+
+    local side = Vector2.new(-path.Forward.Y, path.Forward.X)
+
+    for index, strip in ipairs(path.Strips) do
+        SetRiftWidth(strip, 1, RIFT_OPEN_TIME, Enum.EasingStyle.Back)
+
+        -- None in its narrow ends. One on either side of the hand's way, drifting opposite ways
+        if index == 1 or index == #path.Strips then continue end
+
+        for _, direction in ipairs({-1, 1}) do
+            local spread = ROCK_SPREAD * (0.75 + math.random() * 0.25)
+            local along = (math.random() - 0.5) * strip.Effect.Height * 0.7
+            local point = path.Origin - path.Forward * (strip.Distance + along) + side * direction * spread
+            local rock = NewEffect(ROCKS[math.random(#ROCKS)], GetGround(), point, 0, PATH_DETAIL_Z)
+
+            rock.BobHeight = ROCK_BOB * direction
+            rock.Image.ImageTransparency = 1
+            TweenService:Create(rock.Image, TweenInfo.new(SpeedController.Scale(RIFT_OPEN_TIME)), {ImageTransparency = 0}):Play()
+            table.insert(path.Rocks, rock)
+        end
+    end
+end
+
+function Rift.Pass() end
+
+function Rift.Close(path)
+    for _, strip in ipairs(path.Strips) do
+        SetRiftWidth(strip, 0, RIFT_SHUT_TIME, Enum.EasingStyle.Quad, function()
+            RemoveEffect(strip.Effect)
+        end)
+    end
+
+    for _, rock in ipairs(path.Rocks) do
+        FadeOut(rock, RIFT_SHUT_TIME)
+    end
+end
+
+--THE GRAB--
+
 local function PlayGrasp(grasp, token)
-    local knightRig, kingRig = grasp.KnightRig, grasp.KingRig
-    local knightPoint = grasp.KnightPoint
+    local casterRig, kingRig = grasp.CasterRig, grasp.KingRig
+    local prefix = grasp.isRift and "Rift" or "Grasp"
+    local ground = grasp.isRift and Rift or TornGround
     local fromPoint, toPoint = grasp.From, grasp.To
-    local forward = (knightPoint - fromPoint).Unit
+    local forward = (grasp.CasterPoint - fromPoint).Unit
     local rotation = GetRotation(forward)
-    local lift = Vector2.new(0, BODY_LIFT)
+    local reach = forward * HAND_REACH
     local total = SpeedController.Scale(PieceConfig.GraveKnight.GRASP_TIME)
     -- Positive tips a piece to the right
-    local lean = -math.sign(forward.X) * KNIGHT_LEAN
+    local lean = -math.sign(forward.X) * CASTER_LEAN
 
-    -- A King who moved again or died before the claw got to him isn't dragged back
+    -- A King who moved again or died before the hand got to him isn't dragged back
     local function IsHeld()
         local landing = landings[kingRig]
         return kingRig.Rig.Parent ~= nil and landing ~= nil and kingRig.Column == landing.X and kingRig.Row == landing.Y
@@ -170,33 +317,43 @@ local function PlayGrasp(grasp, token)
 
     if not IsHeld() then return end
 
-    local lane = NewLane(knightPoint, forward, (knightPoint - fromPoint).Magnitude + LANE_OVERRUN, rotation)
-    local laneLength = lane[#lane].Distance
+    local path = {
+        Origin = grasp.CasterPoint,
+        Forward = forward,
+        Rotation = rotation,
+        Length = (grasp.CasterPoint - fromPoint).Magnitude + OVERRUN,
+        Strips = {},
+        Rocks = {},
+    }
+    ground.New(path)
 
-    local claw = NewEffect("GraspRise", GetGround(), fromPoint - forward * RISE_GAP + lift, rotation)
-    claw:PlayOnce()
+    local hand = nil
 
-    local isDone = Animate(total * WINDUP_SHARE, token, function(riseAlpha)
-        local reached = riseAlpha / LANE_REVEAL_SHARE * laneLength
+    local isDone = Animate(total * WINDUP_SHARE, token, function(windupAlpha)
+        ground.Open(path, windupAlpha / OPEN_SHARE * path.Length)
+        casterRig:SetTilt(-lean * math.min(windupAlpha * 2, 1))
 
-        for _, strip in ipairs(lane) do
-            strip.Effect.Image.ImageTransparency = strip.Distance <= reached and 0.15 or 1
+        if windupAlpha >= RISE_SHARE and not hand then
+            hand = NewEffect(prefix .. "Rise", GetGround(), fromPoint + reach, rotation, HAND_Z)
+            hand.Image.ImageTransparency = HAND_TRANSPARENCY
+            hand:PlayOnce()
         end
-
-        knightRig:SetTilt(-lean * math.min(riseAlpha * 2, 1))
     end)
     if not isDone then return end
 
-    -- The claw comes up over him and shuts
-    RemoveEffect(claw)
-    claw = NewEffect("GraspShut", GetOverhead(), fromPoint - forward * RISE_GAP + lift, rotation)
+    -- He's left standing in the palm while the fingers come up over him
+    RemoveOnceReplaced(hand)
+    local palm = NewEffect(prefix .. "Palm", GetGround(), fromPoint + reach, rotation, HAND_Z)
+    local fingers = NewEffect(prefix .. "Fingers", GetOverhead(), fromPoint + reach, rotation)
+
+    for _, part in ipairs({palm, fingers}) do
+        part.Image.ImageTransparency = HAND_TRANSPARENCY
+        part:PlayOnce()
+    end
 
     isDone = Animate(total * GRIP_SHARE, token, function(gripAlpha)
-        local gap = RISE_GAP + (GRIP_GAP - RISE_GAP) * math.min(gripAlpha * 2, 1)
-        claw.BasePosition = ToBoardPosition(fromPoint - forward * gap + lift)
-
         kingRig:SetTremble(gripAlpha < 1 and (math.random() * 2 - 1) * TREMBLE or 0)
-        knightRig:SetTilt(-lean + lean * 2 * gripAlpha)
+        casterRig:SetTilt(-lean + lean * 2 * gripAlpha)
     end)
     if not isDone then return end
 
@@ -209,38 +366,29 @@ local function PlayGrasp(grasp, token)
                 kingRig:PlaceAt(point.X, point.Y)
             end
 
-            claw.BasePosition = ToBoardPosition(point - forward * GRIP_GAP + lift)
-            RakeLane(lane, knightPoint, forward, rotation, (knightPoint - point):Dot(forward) + GRIP_GAP)
-            knightRig:SetTilt(lean * (1 - dragAlpha))
+            palm.BasePosition = ToBoardPosition(point + reach)
+            fingers.BasePosition = palm.BasePosition
+            ground.Pass(path, (grasp.CasterPoint - point):Dot(forward) + OVERRUN * 0.75)
+            casterRig:SetTilt(lean * (1 - dragAlpha))
         end)
         if not isDone then return end
 
         SoundController.Play("PieceMove")
     end
 
-    for _, leftover in ipairs(lane) do
-        if not leftover.isRaked then
-            FadeOut(leftover.Effect, LANE_FADE_TIME)
-        end
-    end
+    ground.Close(path)
+    PlayAndRemove(NewEffect(prefix .. "Burst", GetGround(), toPoint, 0, PATH_DETAIL_Z))
 
-    local burst = NewEffect("GraspBurst", GetGround(), toPoint)
-    burst:PlayOnce(function()
-        RemoveEffect(burst)
-    end)
-
-    RemoveEffect(claw)
-    claw = NewEffect("GraspFade", GetOverhead(), toPoint - forward * GRIP_GAP + lift, rotation)
-    claw:PlayOnce(function()
-        RemoveEffect(claw)
-    end)
+    RemoveOnceReplaced(palm)
+    RemoveOnceReplaced(fingers)
+    PlayAndRemove(NewEffect(prefix .. "Fade", GetOverhead(), toPoint + reach, rotation))
 
     Animate(total * (1 - WINDUP_SHARE - GRIP_SHARE - DRAG_SHARE), token, function() end)
 end
 
 -- A cut short grab never leaves a piece leaning or a King between tiles
 local function Settle(grasp)
-    grasp.KnightRig:SetTilt(0)
+    grasp.CasterRig:SetTilt(0)
     grasp.KingRig:SetTremble(0)
 end
 
@@ -255,8 +403,8 @@ local function PlayQueue()
         while #queue > 0 do
             local grasp = table.remove(queue, 1)
 
-            -- The Reaper boss rakes two Kings in at once
-            while queue[1] and queue[1].KnightRig == grasp.KnightRig and queue[1].KingRig ~= grasp.KingRig do
+            -- The Reaper boss hauls two Kings in at once
+            while queue[1] and queue[1].CasterRig == grasp.CasterRig and queue[1].KingRig ~= grasp.KingRig do
                 local paired = table.remove(queue, 1)
 
                 task.spawn(function()
@@ -273,21 +421,22 @@ local function PlayQueue()
     end)
 end
 
--- The King's tile changes at once, like any move; only his sprite waits for the claw
-function GraveEffectsController.Play(knightRig, kingRig, column, row)
+-- The King's tile changes at once, like any move; only his sprite waits for the hand. isRift: cast by the Reaper boss
+function GraveEffectsController.Play(casterRig, kingRig, column, row, isRift)
     local from = Vector2.new(kingRig.Column, kingRig.Row)
 
     kingRig.Column = column
     kingRig.Row = row
     landings[kingRig] = Vector2.new(column, row)
 
-    -- The Knight's tile is kept too, in case he's killed or moves on before his grab plays
+    -- The caster's tile is kept too, in case he's killed or moves on before his grab plays
     table.insert(queue, {
-        KnightRig = knightRig,
+        CasterRig = casterRig,
         KingRig = kingRig,
-        KnightPoint = Vector2.new(knightRig.Column, knightRig.Row),
+        CasterPoint = Vector2.new(casterRig.Column, casterRig.Row),
         From = from,
         To = Vector2.new(column, row),
+        isRift = isRift,
     })
 
     PlayQueue()

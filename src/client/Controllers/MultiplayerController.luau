@@ -26,8 +26,6 @@ local LOCKED_COLOR = Color3.fromHex("8A8290")
 local HOVER_COLOR = Color3.fromHex("F1D4AC")
 local DEFAULT_COLOR = Color3.fromHex("9C574B")
 
--- Boss Events' pages: the list of bosses, then the featured event, Boss Rush and what's still to come
-local BOSS_PAGES = 2
 -- The Boss Rush card's Kings: how wide each is drawn, and how far they overlap, as shares of the card's art
 local RUSH_KING_SIZE = 0.44
 local RUSH_KING_STEP = 0.165
@@ -75,9 +73,7 @@ local partyList = nil
 local partyEmptyLabel = nil
 local bossList = nil
 local bossTemplate = nil
-local bossEmptyLabel = nil
 local bossView = nil
-local bossPage = 1
 -- Whether the party's run had started at its last update, to open the map once when it starts
 local wasPartyStarted = false
 -- Whether the player was in a party at its last update, to open the party screen once when they join one
@@ -191,8 +187,8 @@ local function SetBossArt(image)
     image.ResampleMode = Enum.ResamplerMode.Pixelated
 end
 
--- Bosses whose event is running, plus every boss for developers to test. Picking one opens its party lobby, where the
--- host picks Normal or Elite and starts, alone or with whoever joins
+-- Every boss, for developers to test one at a time. Picking one opens its party lobby, where the host picks Normal or
+-- Elite and starts, alone or with whoever joins
 local function RefreshBossEvents()
     for _, child in ipairs(bossList:GetChildren()) do
         if child:IsA("GuiButton") then
@@ -200,50 +196,35 @@ local function RefreshBossEvents()
         end
     end
 
-    local isDev = DevConfig.IsDev(Players.LocalPlayer)
-    local shown = 0
-
     for order, name in ipairs(BossConfig.ORDER) do
-        local isActive = BossConfig.IsActive(name)
+        local button = bossTemplate:Clone()
+        button.Name = name
+        button.LayoutOrder = order
+        button.Label.Text = BossConfig[name].DisplayName
+        button.DevTag.Visible = not BossConfig.IsActive(name)
+        button.Visible = true
+        button.Parent = bossList
 
-        if isActive or isDev then
-            local button = bossTemplate:Clone()
-            button.Name = name
-            button.LayoutOrder = order
-            button.Label.Text = BossConfig[name].DisplayName
-            button.DevTag.Visible = not isActive
-            button.Visible = true
-            button.Parent = bossList
+        BindHover(button)
+        button.Activated:Connect(function()
+            -- The lobby opens once the server answers; one already open just switches boss
+            BossRemote:FireServer("Pick", name)
 
-            BindHover(button)
-            button.Activated:Connect(function()
-                -- The lobby opens once the server answers; one already open just switches boss
-                BossRemote:FireServer("Pick", name)
-
-                if PartyController.State then
-                    ShowView("PartyView")
-                end
-            end)
-
-            shown += 1
-        end
+            if PartyController.State then
+                ShowView("PartyView")
+            end
+        end)
     end
-
-    bossEmptyLabel.Visible = shown == 0
 end
 
 local function CanHostRush()
     return BossConfig.IsActive("BossRush") or DevConfig.IsDev(Players.LocalPlayer)
 end
 
-local function ShowBossPage(page)
-    bossPage = page
-
-    bossView.Panel.Visible = page == 1
-    bossView.SpecialPage.Visible = page == 2
-    bossView.PrevButton.Visible = page > 1
-    bossView.NextButton.Visible = page < BOSS_PAGES
-    bossView.PageLabel.Text = string.format("%d / %d", page, BOSS_PAGES)
+-- The developers' boss list takes the place of the event cards while it's open
+local function ShowBossList(isShown)
+    bossView.Panel.Visible = isShown
+    bossView.SpecialPage.Visible = not isShown
 end
 
 -- Every boss in the order of the Acts, shoulder to shoulder in his class's clothes
@@ -268,15 +249,15 @@ local function DrawRushKings(art)
         image.Position = UDim2.fromScale(0.5 + (index - (#kings + 1) / 2) * RUSH_KING_STEP, 0.48)
         image.Size = UDim2.fromScale(RUSH_KING_SIZE, RUSH_KING_SIZE)
         image.SizeConstraint = Enum.SizeConstraint.RelativeXX
-        -- The middle of the line stands in front
-        image.ZIndex = #kings - math.abs(index - (#kings + 1) // 2)
+        -- The middle of the line stands in front, and all of them behind the card's lock
+        image.ZIndex = 1 - math.abs(index - (#kings + 1) // 2)
         image.ImageColor3 = CanHostRush() and Color3.new(1, 1, 1) or LOCKED_COLOR
         image.Parent = art
     end
 end
 
 -- Boss Rush opens a party lobby like a single boss does; the other two cards have nothing behind them yet
-local function SetupBossPages()
+local function SetupBossEvents()
     local page = bossView:WaitForChild("SpecialPage")
     local featuredCard = page:WaitForChild("FeaturedCard")
     local rushCard = page:WaitForChild("RushCard")
@@ -306,19 +287,18 @@ local function SetupBossPages()
     else
         rushCard.Label.TextTransparency = 0.5
         rushCard.AutoButtonColor = false
-        SingleplayerController.AddLock(rushCard.Art)
+        SingleplayerController.AddLock(rushCard.Art, soonCard.Art.Image)
     end
 
-    for name, step in pairs({PrevButton = -1, NextButton = 1}) do
-        local button = bossView:WaitForChild(name)
-        BindHover(button)
-        button.Activated:Connect(function()
-            ShowBossPage(math.clamp(bossPage + step, 1, BOSS_PAGES))
-        end)
-    end
+    local devButton = bossView:WaitForChild("DevButton")
+    devButton.Visible = DevConfig.IsDev(Players.LocalPlayer)
+    BindHover(devButton)
+    devButton.Activated:Connect(function()
+        ShowBossList(not bossView.Panel.Visible)
+    end)
 
-    bossView:WaitForChild("PageLabel")
-    ShowBossPage(1)
+    RefreshBossEvents()
+    ShowBossList(false)
 end
 
 --QUEUE--
@@ -781,6 +761,11 @@ end
 local function Back()
     local parent = VIEWS[currentView].Parent
 
+    if currentView == "BossEventsView" and bossView.Panel.Visible then
+        ShowBossList(false)
+        return
+    end
+
     if currentView == "LobbyView" then
         DuelRemote:FireServer("LeaveLobby")
     end
@@ -826,16 +811,14 @@ function MultiplayerController.Init(closeCurrentCallback)
     local bossPanel = bossView:WaitForChild("Panel")
     bossList = bossPanel:WaitForChild("List")
     bossTemplate = bossPanel:WaitForChild("BossTemplate")
-    bossEmptyLabel = bossPanel:WaitForChild("EmptyLabel")
 
-    SetupBossPages()
+    SetupBossEvents()
 
     local bossCard = hub:WaitForChild("BossEventsCard")
     SetBossArt(bossCard.Art.Image)
     BindHover(bossCard)
     bossCard.Activated:Connect(function()
-        RefreshBossEvents()
-        ShowBossPage(1)
+        ShowBossList(false)
         ShowView("BossEventsView")
     end)
 

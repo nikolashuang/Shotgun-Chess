@@ -43,6 +43,12 @@ local SiegeArt = {
     MERCHANT_SHEET = "rbxassetid://125743680781129",
     MERCHANT_FRAME = Vector2.new(32, 32),
     MERCHANT_ROWS = {Minsky = 0, Markel = 1},
+    -- The tavern's wheels turning (build_tavern_wheels.py), rolling left: the inside of one wheel's rim, laid over each
+    -- wheel at its middle in the tavern's frame
+    TAVERN_WHEEL_SHEET = "rbxassetid://128785847735006",
+    TAVERN_WHEEL_FRAME = Vector2.new(14, 13),
+    TAVERN_WHEELS = {Vector2.new(20, 53.5), Vector2.new(60, 53.5)},
+    TAVERN_WHEEL_FRAME_TIME = 0.06,
     CAMP_FRAMES = 4,
     CAMP_FRAME_TIME = 0.3,
     CAMP_PAD = 2,

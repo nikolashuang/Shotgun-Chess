@@ -58,6 +58,7 @@ function PieceController.ApplyDamage(id, health, death)
     piece.Rig:SetHealth(health)
 
     if health > 0 then
+        piece.Rig:BreakGuardShield()
         piece.Rig.Sprite:Play("Hit")
         piece.Rig:ShowHealth()
         piece.Rig:HideHealth()
@@ -204,12 +205,12 @@ function PieceController.SetShield(id, amount)
     piece.Rig:SetShield(amount)
 end
 
-function PieceController.SetGuardShield(id, amount)
+function PieceController.SetGuardShield(id, amount, isSilent)
     local piece = pieces[id]
     if not piece then return end
 
     piece.GuardShield = amount
-    piece.Rig:SetGuardShield(amount)
+    piece.Rig:SetGuardShield(amount, isSilent)
 end
 
 function PieceController.SetHidden(id, isHidden)

@@ -14,7 +14,7 @@ local Config = BossConfig.Reaper
 local Points = ExpeditionConfig.Enemies.Points
 
 -- Boss Events: Reaper starts with a full army and feeds on what dies. Souls and the damage he deals to Kings fill his
--- Soul Bar, which he spends whole on an undead army (Resurrection) or his own health (Soul Consumption). His scythe
+-- Soul Bar, which he spends on an undead army (Resurrection) or his own health (Soul Consumption). His scythe
 -- attacks are marked a turn ahead. Runs as the match's Rules
 local ReaperBoss = {}
 ReaperBoss.__index = ReaperBoss
@@ -255,7 +255,7 @@ local function PickUndead(random, pointsLeft, counts)
 end
 
 -- Resurrection: an army of undead around him, as many points as the board's limit leaves room for. They rise this
--- turn and act from the next
+-- turn and act from the next. Returns the points raised
 function ReaperBoss:Resurrect(budget)
     local match = self.Match
     local pointsLeft = budget
@@ -284,45 +284,57 @@ function ReaperBoss:Resurrect(budget)
         table.insert(risenTiles, {tile.Column, tile.Row})
     end
 
+    if #undeadIds == 0 then return 0 end
+
     match:SendAll("PiecesUndead", undeadIds)
     self:SendEffect("Resurrection", risenTiles)
     match:SendAll("AbilitySound", "Assimilate")
     self:Announce("Resurrection")
+
+    return budget - pointsLeft
 end
 
+-- Soul Consumption: heals him with as much of the bar as his wounds can use, in whole points. Returns the souls used
 function ReaperBoss:ConsumeSouls()
     local king = self.King
+    local healPerSoul = Config.SoulConsumption.HEAL_PER_SOUL
+    local heal = math.min(math.floor(self.SoulPoints * healPerSoul), king.MaxHealth - king.Health)
 
     self:SendEffect("Soul Consumption")
-    king.Health = math.min(king.Health + self:Scale(Config.SoulConsumption.HEAL), king.MaxHealth)
+    king.Health = king.Health + heal
     self.Match:SendAll("PieceHealed", king.Id, king.Health)
     self.Match:SendAll("AbilitySound", "ReapersHigh")
     self:Announce("Soul Consumption")
+
+    return heal / healPerSoul
 end
 
--- A full bar goes to his health when he's badly hurt and still has an army to hide behind, otherwise to a new army.
--- With no room for one he heals if none of it is wasted, or keeps the bar full
+-- From MIN_CAST souls: they go to his health when he's badly hurt and still has an army to hide behind, otherwise to as
+-- many undead as they and the army limit allow. With no room for any he heals once he's missing what MIN_CAST would
+-- give back, or keeps filling the bar. One cast a turn, and what he doesn't use stays in the bar
 function ReaperBoss:SpendSoulBar()
-    if self.SoulPoints < self:GetMaxSouls() then return end
+    local minCast = self:Scale(Config.SoulBar.MIN_CAST)
+    if self.SoulPoints < minCast then return end
 
     local king = self.King
     local consumption = Config.SoulConsumption
     local armyPoints = self:GetArmyPoints()
-    local budget = math.min(self:Scale(Config.Resurrection.POINTS), self:Scale(Config.ARMY_LIMIT) - armyPoints)
+    local budget = math.min(self.SoulPoints, self:Scale(Config.ARMY_LIMIT) - armyPoints)
     local canResurrect = budget >= self:Scale(Config.Resurrection.MIN_POINTS)
     local isHurt = king.Health <= king.MaxHealth * consumption.LOW_HEALTH
+    local spent = 0
 
     if isHurt and (armyPoints >= self:Scale(consumption.MIN_ARMY) or not canResurrect) then
-        self:ConsumeSouls()
+        spent = self:ConsumeSouls()
     elseif canResurrect then
-        self:Resurrect(budget)
-    elseif king.MaxHealth - king.Health >= self:Scale(consumption.HEAL) then
-        self:ConsumeSouls()
+        spent = self:Resurrect(budget)
+    elseif king.MaxHealth - king.Health >= minCast * consumption.HEAL_PER_SOUL then
+        spent = self:ConsumeSouls()
     else
         return
     end
 
-    self.SoulPoints = 0
+    self.SoulPoints -= spent
     self:SendSoulBar()
 end
 

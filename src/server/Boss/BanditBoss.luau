@@ -18,6 +18,7 @@ local DIRECTIONS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, 
 
 -- Boss Events: the Bandit King fights alone, hunting whoever is isolated. Every enemy turn he may use one ability
 -- (chain, smoke, clones or Stealth), takes a step and marks his next attack, each picked by what the board makes of it.
+-- With a King in reach he Cripples instead, without warning.
 -- His clones run through the same code with nothing real behind it. Runs as the match's Rules
 local BanditBoss = {}
 BanditBoss.__index = BanditBoss
@@ -52,8 +53,8 @@ function BanditBoss.new(scale)
     self.King = nil
     self.PlayerScale = scale
 
-    -- He and his clones, each {Piece, isReal, Attack, CrippleReadyTurn, isRevealed}. Attack is what it's winding up:
-    -- {Name, Tiles, Aim = {Column, Row}, Direction}
+    -- He and his clones, each {Piece, isReal, Attack, CrippleReadyTurn, isRevealed, hasCrippled}. Attack is what it's
+    -- winding up: {Name, Tiles, Aim = {Column, Row}, Direction}
     self.Self = nil
     self.Clones = {}
 
@@ -82,6 +83,8 @@ local function NewUnit(piece, isReal, crippleReadyTurn)
         CrippleReadyTurn = crippleReadyTurn,
         -- Seen inside smoke until the next enemy turn, after attacking or being hit
         isRevealed = false,
+        -- Used Cripple this turn, in place of its marked attack, ability and step
+        hasCrippled = false,
     }
 end
 
@@ -255,21 +258,14 @@ function BanditBoss:GetHoldChance(target, tiles)
     return AI.MIN_HOLD + (1 - AI.MIN_HOLD) * covered / open
 end
 
-function BanditBoss:GetHitValue(whites, target, tiles, baseDamage, bleedTurns, extra)
+function BanditBoss:GetHitValue(whites, target, tiles, baseDamage, bleedTurns)
     local weight = target.isKing and Config.KING_VALUE or 1
     local damage = self:GetDamage(whites, target, baseDamage) + bleedTurns * Config.BLEED_DAMAGE
 
-    return weight * (damage + (extra or 0)) * self:GetHoldChance(target, tiles)
+    return weight * damage * self:GetHoldChance(target, tiles)
 end
 
--- What Cripple's hold is worth: more with Prowlers around to use it, nothing on a King already held
-function BanditBoss:GetCrippleValue(target)
-    if target.Unit:IsCrippled() then return 0 end
-
-    return AI.CRIPPLE_VALUE + (self.Match:CountPieces(Config.Backup.PIECE, "Black") > 0 and AI.CRIPPLE_BACKUP_VALUE or 0)
-end
-
--- The best attack from a tile against where everyone stands now, or nil if nothing is in reach
+-- The best attack to mark from a tile against where everyone stands now, or nil if nothing is in reach
 function BanditBoss:GetBestAttack(unit, column, row, whites)
     local match = self.Match
     local best = nil
@@ -287,15 +283,6 @@ function BanditBoss:GetBestAttack(unit, column, row, whites)
 
         if stabbed and not match:IsKingHidden(stabbed.Unit) then
             Consider("Stab", self:GetHitValue(whites, stabbed, stabTiles, Config.Stab.DAMAGE, Config.Stab.BLEED_TURNS), stabTiles, aim, direction)
-        end
-
-        if match.Turn >= unit.CrippleReadyTurn then
-            local crippleTiles = self:GetLineTiles(unit, column, row, direction, Config.Cripple.RANGE)
-            local crippled = GetFirstInLine(whites, crippleTiles)
-
-            if crippled and crippled.isKing and not match:IsKingHidden(crippled.Unit) then
-                Consider("Cripple", self:GetHitValue(whites, crippled, crippleTiles, Config.Cripple.DAMAGE, Config.Cripple.BLEED_TURNS, self:GetCrippleValue(crippled)), crippleTiles, aim, direction)
-            end
         end
     end
 
@@ -328,14 +315,7 @@ end
 
 function BanditBoss:AimAttack(unit)
     local piece = unit.Piece
-    local attack = self:GetBestAttack(unit, piece.Column, piece.Row, self:GetWhites())
-    if not attack then return end
-
-    if attack.Name == "Cripple" then
-        unit.CrippleReadyTurn = self.Match.Turn + Config.Cripple.COOLDOWN + 1
-    end
-
-    unit.Attack = attack
+    unit.Attack = self:GetBestAttack(unit, piece.Column, piece.Row, self:GetWhites())
 end
 
 --LANDING AN ATTACK--
@@ -366,42 +346,14 @@ function BanditBoss:StrikeTarget(unit, whites, target, baseDamage, bleedTurns, h
     return true
 end
 
--- The free tile past the target, or the closest one to it still next to the target
-function BanditBoss:GetTileBehind(target, direction)
-    local behindColumn, behindRow = target.Column + direction[1], target.Row + direction[2]
-    local best, bestDistance = nil, math.huge
-
-    for column = target.Column - 1, target.Column + 1 do
-        for row = target.Row - 1, target.Row + 1 do
-            if BoardRules.IsOnBoard(column, row) and not self.Match:IsOccupied(column, row) then
-                local distance = (column - behindColumn) ^ 2 + (row - behindRow) ^ 2
-
-                if distance < bestDistance then
-                    best, bestDistance = {Column = column, Row = row}, distance
-                end
-            end
-        end
-    end
-
-    -- Any further round than his side of the target isn't behind him
-    return bestDistance <= 2 and best or nil
-end
-
-function BanditBoss:LandLine(unit, attack, whites, hits)
-    local isCripple = attack.Name == "Cripple"
-    local move = isCripple and Config.Cripple or Config.Stab
+function BanditBoss:LandStab(unit, attack, whites, hits)
     local piece = unit.Piece
-    local tiles = self:GetLineTiles(unit, piece.Column, piece.Row, attack.Direction, move.RANGE)
+    local tiles = self:GetLineTiles(unit, piece.Column, piece.Row, attack.Direction, Config.Stab.RANGE)
     local target = GetFirstInLine(whites, tiles)
 
-    if not target or not self:StrikeTarget(unit, whites, target, move.DAMAGE, move.BLEED_TURNS, hits) then return nil end
-    if not isCripple then return nil end
-
-    if unit.isReal and target.Unit:IsAlive() and not target.Unit.isImmune then
-        target.Unit:Cripple(move.TURNS)
+    if target then
+        self:StrikeTarget(unit, whites, target, Config.Stab.DAMAGE, Config.Stab.BLEED_TURNS, hits)
     end
-
-    return self:GetTileBehind(target, attack.Direction)
 end
 
 function BanditBoss:LandThrow(unit, attack, whites, hits)
@@ -441,12 +393,7 @@ function BanditBoss:ResolveAttack(unit)
     if attack.Name == "Dagger Throw" then
         effect.Pellets = self:LandThrow(unit, attack, whites, hits)
     else
-        local landing = self:LandLine(unit, attack, whites, hits)
-
-        if landing then
-            piece.Column, piece.Row = landing.Column, landing.Row
-            effect.Landing = landing
-        end
+        self:LandStab(unit, attack, whites, hits)
     end
 
     self:SendEffect(attack.Name, effect)
@@ -454,9 +401,100 @@ function BanditBoss:ResolveAttack(unit)
     if unit.isReal then
         self:Announce(attack.Name)
     end
+end
+
+--CRIPPLE--
+
+-- The free tile past the target, or the closest one to it still next to the target
+function BanditBoss:GetTileBehind(target, direction)
+    local behindColumn, behindRow = target.Column + direction[1], target.Row + direction[2]
+    local best, bestDistance = nil, math.huge
+
+    for column = target.Column - 1, target.Column + 1 do
+        for row = target.Row - 1, target.Row + 1 do
+            if BoardRules.IsOnBoard(column, row) and not self.Match:IsOccupied(column, row) then
+                local distance = (column - behindColumn) ^ 2 + (row - behindRow) ^ 2
+
+                if distance < bestDistance then
+                    best, bestDistance = {Column = column, Row = row}, distance
+                end
+            end
+        end
+    end
+
+    -- Any further round than his side of the target isn't behind him
+    return bestDistance <= 2 and best or nil
+end
+
+-- The King Cripple is worth the most on from a tile, or nil when none is in reach. One already held is left alone
+function BanditBoss:GetBestCripple(unit, column, row, whites)
+    local match = self.Match
+    local hasBackup = match:CountPieces(Config.Backup.PIECE, "Black") > 0
+    local holdValue = AI.CRIPPLE_VALUE + (hasBackup and AI.CRIPPLE_BACKUP_VALUE or 0)
+    local best = nil
+
+    for _, direction in ipairs(DIRECTIONS) do
+        local target = GetFirstInLine(whites, self:GetLineTiles(unit, column, row, direction, Config.Cripple.RANGE))
+        if not target or not target.isKing or target.Unit:IsCrippled() or match:IsKingHidden(target.Unit) then continue end
+
+        local damage = self:GetDamage(whites, target, Config.Cripple.DAMAGE) + Config.Cripple.BLEED_TURNS * Config.BLEED_DAMAGE
+        local score = Config.KING_VALUE * (damage + holdValue) * match:GetHitChance(target.Column, target.Row)
+
+        if score > 0 and (not best or score > best.Score) then
+            best = {Target = target, Direction = direction, Score = score}
+        end
+    end
+
+    return best
+end
+
+-- What he could Cripple right now
+function BanditBoss:FindCripple(unit)
+    local piece = unit.Piece
+    if piece:IsStunned() or self.Match.Turn < unit.CrippleReadyTurn or self.Match:IsMoveBlocked(piece) then return nil end
+
+    return self:GetBestCripple(unit, piece.Column, piece.Row, self:GetWhites())
+end
+
+-- No warning: it lands at once in place of what he had marked, and he ends up behind the King
+function BanditBoss:CastCripple(unit, cripple)
+    local match = self.Match
+    local piece = unit.Piece
+    local target, direction = cripple.Target, cripple.Direction
+    local hits = {}
+    local effect = {
+        Id = piece.Id,
+        Column = piece.Column,
+        Row = piece.Row,
+        Aim = {Column = piece.Column + direction[1], Row = piece.Row + direction[2]},
+        Hits = hits,
+    }
+
+    self:Reveal(unit)
+    unit.Attack = nil
+    unit.hasCrippled = true
+    unit.CrippleReadyTurn = match.Turn + Config.Cripple.COOLDOWN + 1
+
+    if self:StrikeTarget(unit, self:GetWhites(), target, Config.Cripple.DAMAGE, Config.Cripple.BLEED_TURNS, hits) then
+        if unit.isReal and target.Unit:IsAlive() and not target.Unit.isImmune then
+            target.Unit:Cripple(Config.Cripple.TURNS)
+        end
+
+        effect.Landing = self:GetTileBehind(target, direction)
+    end
 
     if effect.Landing then
-        self.Match:OnUnitMoved(piece)
+        piece.Column, piece.Row = effect.Landing.Column, effect.Landing.Row
+    end
+
+    self:SendEffect("Cripple", effect)
+
+    if unit.isReal then
+        self:Announce("Cripple")
+    end
+
+    if effect.Landing then
+        match:OnUnitMoved(piece)
     end
 end
 
@@ -892,10 +930,15 @@ function BanditBoss:ChooseAbility(context)
     return best
 end
 
--- What the attack from there would do, against what could hit him there and how far the nearest King is
+-- What the attack from there would do and whether it lines up his next Cripple, against what could hit him there and how
+-- far the nearest King is
 function BanditBoss:ScoreTile(unit, context, whites, column, row)
     local attack = self:GetBestAttack(unit, column, row, whites)
     local score = attack and attack.Value or -self:GetNearestKingDistance(whites, column, row) * AI.APPROACH
+
+    if self.Match.Turn + 1 >= unit.CrippleReadyTurn and self:GetBestCripple(unit, column, row, whites) then
+        score += AI.CRIPPLE_LINE_VALUE
+    end
 
     if unit.isReal then
         local health = self.King.Health / self.King.MaxHealth
@@ -956,7 +999,7 @@ end
 -- Clones do everything he does but the abilities, to nobody's harm
 function BanditBoss:TakeCloneTurns()
     for _, clone in ipairs(table.clone(self.Clones)) do
-        if self:IsUnitAlive(clone) and not clone.Piece:IsStunned() then
+        if self:IsUnitAlive(clone) and not clone.Piece:IsStunned() and not clone.hasCrippled then
             self:Move(clone)
         end
 
@@ -970,11 +1013,11 @@ end
 function BanditBoss:TakeOwnTurn(match)
     if self.King:IsStunned() then return end
 
-    local context = AIBoard.BuildContext(match)
-    local ability = self:ChooseAbility(context)
+    local hasCrippled = self.Self.hasCrippled
+    local ability = not hasCrippled and self:ChooseAbility(AIBoard.BuildContext(match))
 
-    -- Swinging a King round holds him where he stands
-    local isAnchored = ability and ability.Cast()
+    -- Swinging a King round holds him where he stands, and Cripple already moved him
+    local isAnchored = ability and ability.Cast() or hasCrippled
     if not match:HasStandingKing() then return end
 
     if not isAnchored then
@@ -987,7 +1030,8 @@ function BanditBoss:TakeOwnTurn(match)
     end
 end
 
--- Before the other enemies plan: smoke and Stealth run out, last turn's attacks land, then everyone picks what's next
+-- Before the other enemies plan: smoke and Stealth run out, last turn's attacks land (or a Cripple in their
+-- place), then everyone picks what's next
 function BanditBoss:OnEnemyTurn(match)
     if not self:IsKingAlive() then return end
 
@@ -998,6 +1042,7 @@ function BanditBoss:OnEnemyTurn(match)
     for _, unit in ipairs(units) do
         unit.Piece.isResting = true
         unit.isRevealed = false
+        unit.hasCrippled = false
     end
 
     if #self.Smokes > 0 and match.Turn >= self.SmokeEndTurn then
@@ -1010,7 +1055,13 @@ function BanditBoss:OnEnemyTurn(match)
 
     for _, unit in ipairs(units) do
         if self:IsUnitAlive(unit) then
-            self:ResolveAttack(unit)
+            local cripple = self:FindCripple(unit)
+
+            if cripple then
+                self:CastCripple(unit, cripple)
+            else
+                self:ResolveAttack(unit)
+            end
         end
     end
 

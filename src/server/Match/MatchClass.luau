@@ -363,6 +363,24 @@ function MatchClass:CallAbility(side, method, ...)
     return ability[method](ability, ...)
 end
 
+-- Unyielding on a unit, from any Monarch on its team
+function MatchClass:GetAllyBonus(unit)
+    local bonus = 0
+
+    for _, side in ipairs(self:GetTeamSides(unit.Team)) do
+        bonus += self:CallAbility(side, "GetAllyDamageBonus", unit) or 0
+    end
+
+    return bonus
+end
+
+-- Unyielding is used up by the attack, hit or miss
+function MatchClass:SpendAllyBonus(unit)
+    for _, side in ipairs(self:GetTeamSides(unit.Team)) do
+        self:CallAbility(side, "OnAllyAttacked", unit)
+    end
+end
+
 --MESSAGES--
 
 -- The Black player gets every event turned around so their own king is at the bottom as White
@@ -493,6 +511,7 @@ function MatchClass:GetTurnState(side)
         KingHidden = self:IsKingHidden(side.King) or side.King.isInCover == true,
         NextShotBonus = side.NextShotBonus,
         DamageBonus = side.King.DamageBonus,
+        KingDamageBonus = self:GetAllyBonus(side.King),
         SummonDamageBonus = side.SummonBonus and side.SummonBonus.Damage or 0,
         -- Siege's dolls scale the King's and summons' hits, so the damage previews do too
         ShotScale = side.ShotScale,
@@ -575,6 +594,10 @@ function MatchClass:SyncStatus()
             turns[status] = source[field]
             isChanged = isChanged or (shown[status] or 0) ~= turns[status]
         end
+
+        -- Unyielding shows its extra damage instead of turns: a Monarch's on his team, or the Monarch boss's on his army
+        turns.Unyielding = self:GetAllyBonus(unit) + (unit.UnyieldingDamage or 0)
+        isChanged = isChanged or (shown.Unyielding or 0) ~= turns.Unyielding
 
         if isChanged then
             unit.ShownStatus = turns
@@ -804,7 +827,7 @@ function MatchClass:Setup()
         end
 
         if piece.GuardShield then
-            self:SendAll("GuardShielded", piece.Id, piece.GuardShield)
+            self:SendAll("GuardShielded", piece.Id, piece.GuardShield, true)
         end
     end
 
@@ -2150,7 +2173,7 @@ function MatchClass:Fire(side, targetX, targetY, mode)
 
         king:SpendAmmo(mode)
         self:SpendEnergy(side, fireCost, "Fire")
-        self:CallAbility(side, "OnAllyAttacked", king)
+        self:SpendAllyBonus(king)
         self:OnUnitAttacked(king)
         self:FinishEvent()
         return
@@ -2216,7 +2239,7 @@ function MatchClass:Fire(side, targetX, targetY, mode)
         bonuses[piece] = side.NextShotBonus + (self:CallAbility(side, "GetHitBonus", piece) or 0)
 
         -- Unyielding (Monarch) adds to the King's own hits too
-        bonuses[piece] += self:CallAbility(side, "GetAllyDamageBonus", side.King) or 0
+        bonuses[piece] += self:GetAllyBonus(king)
 
         -- Gun Maintenance adds to each blast, so a Double Barrel gets it twice
         bonuses[piece] += king.DamageBonus * (shotType == "Knife" and 1 or weapon.Blasts)
@@ -2276,7 +2299,7 @@ function MatchClass:Fire(side, targetX, targetY, mode)
     king:SpendAmmo(mode)
     self:AddHeat(side, shotType)
     self:SpendEnergy(side, fireCost, "Fire")
-    self:CallAbility(side, "OnAllyAttacked", king)
+    self:SpendAllyBonus(king)
     self:OnUnitAttacked(king)
 
     side:Send("ShotFired", pellets, hitTiles, damaged, shotType)
@@ -2485,9 +2508,8 @@ function MatchClass:Command(side, pieceId, column, row)
 
         self:SpendEnergy(side, cost, "Command")
 
-        -- Unyielding (Monarch) is used up by the attack, hit or miss
-        local allyBonus = self:CallAbility(side, "GetAllyDamageBonus", piece) or 0
-        self:CallAbility(side, "OnAllyAttacked", piece)
+        local allyBonus = self:GetAllyBonus(piece)
+        self:SpendAllyBonus(piece)
         self:OnUnitAttacked(piece)
 
         -- Deadman Walking's snipers are knocked off their aim instead of hurt
@@ -2674,6 +2696,8 @@ function MatchClass:StartTeamTurn(team)
         side.hasEndedTurn = false
         side.canResume = false
         side.ResumedAt = nil
+
+        self:CallAbility(side, "OnTeamTurnStart")
 
         if not side.isOut then
             self:CallAbility(side, "OnPlayerTurnStart")
@@ -2934,8 +2958,8 @@ function MatchClass:RunCompanion()
         local target = self:GetPieceAt(plan.Column, plan.Row)
         if not target or target.Team == piece.Team then return end
 
-        local damage = piece:GetDamage() + (self:CallAbility(self.Sides.White, "GetAllyDamageBonus", piece) or 0)
-        self:CallAbility(self.Sides.White, "OnAllyAttacked", piece)
+        local damage = piece:GetDamage() + self:GetAllyBonus(piece)
+        self:SpendAllyBonus(piece)
 
         local isCapture = self:DamagePiece(target, damage, self.Sides.White, nil, piece.Row)
 
@@ -3775,6 +3799,11 @@ function MatchClass:StartPlayerTurn()
 
     self.Phase = "PlayerTurn"
     self.Turn += 1
+
+    -- Fallen Kings' too
+    for _, teamSide in ipairs(self:GetTeamSides("White")) do
+        self:CallAbility(teamSide, "OnTeamTurnStart")
+    end
 
     for _, white in ipairs(whites) do
         self:StartSideTurn(white)

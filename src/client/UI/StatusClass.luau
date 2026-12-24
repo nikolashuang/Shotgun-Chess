@@ -5,11 +5,14 @@ local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
 local BanditSprites = require(script.Parent.BanditSprites)
 local GunslingerSprites = require(script.Parent.GunslingerSprites)
 local HunterSprites = require(script.Parent.HunterSprites)
+local UnyieldingSprites = require(script.Parent.UnyieldingSprites)
 local SpeedController = require(script.Parent.Parent.Controllers.SpeedController)
 
 -- In tiles: each symbol and the turns left beside it, over the health bar
 local ICON_SIZE = 0.54
 local NUMBER_WIDTH = 0.28
+-- "+3" needs more room; its status is last in the row, so it can run past its entry
+local DAMAGE_WIDTH = 0.44
 local ENTRY_GAP = 0.06
 local ROW_GAP = 0.04
 
@@ -32,8 +35,6 @@ local POP_TIME = 0.35
 -- Inside the rig, down from its top: the wound on the body
 local WOUND_Y = 0.45
 local EFFECT_Z = 5
--- The chain is tight by this frame, stays on it while Crippled lasts, then drops
-local CHAIN_HOLD = 7
 
 local STATUSES = {
     {Key = "Bleed", Sprites = BanditSprites, Icon = "IconBleed", Name = "Bleeding", Color = Color3.fromHex("FF5A52")},
@@ -42,6 +43,8 @@ local STATUSES = {
     {Key = "Vulnerable", Sprites = HunterSprites, Icon = "IconVulnerable", Name = "Vulnerable", Color = Color3.fromHex("FF8A7A")},
     -- Stays up while it lasts, with or without the health bar: the Gunslinger boss's guns hit whoever wears it harder
     {Key = "HighNoon", Sprites = GunslingerSprites, Icon = "IconHighNoon", Name = "High Noon", Color = Color3.fromHex("FFD86B"), isPinned = true},
+    -- Last in the row (see DAMAGE_WIDTH). Counts the extra damage on the unit's next attack instead of turns, and stays up until it attacks
+    {Key = "Unyielding", Sprites = UnyieldingSprites, Icon = "IconUnyielding", Name = "Unyielding", Color = Color3.fromHex("FFB454"), isPinned = true, isDamage = true},
 }
 
 local function GetTurns(turns)
@@ -60,15 +63,12 @@ local StatusClass = {}
 
 StatusClass.__index = StatusClass
 
--- torsoY is how far down the rig the middle of the body is, where the chain goes round it
-function StatusClass.new(rigFrame, barLayer, torsoY)
+function StatusClass.new(rigFrame, barLayer)
     local self = setmetatable({}, StatusClass)
 
     self.RigFrame = rigFrame
-    self.TorsoY = torsoY
     self.Turns = GetTurns({})
     self.Entries = {}
-    self.BodyChain = nil
     -- What the health bar last asked for, held back while a pinned status is on
     self.BarTransparency = 1
 
@@ -146,6 +146,14 @@ local function NewEntry(row, status)
     number.TextColor3 = NUMBER_COLOR
     number.TextStrokeColor3 = STROKE_COLOR
     number.TextStrokeTransparency = 0
+
+    if status.isDamage then
+        number.AnchorPoint = Vector2.new(0, 0.5)
+        number.Position = UDim2.fromScale(ICON_SIZE / (ICON_SIZE + NUMBER_WIDTH), 0.5)
+        number.Size = UDim2.fromScale(DAMAGE_WIDTH / (ICON_SIZE + NUMBER_WIDTH), 0.95)
+        number.TextXAlignment = Enum.TextXAlignment.Left
+    end
+
     number.Parent = entry
 
     return entry
@@ -160,7 +168,7 @@ function StatusClass:Layout()
     for _, status in ipairs(STATUSES) do
         if self.Turns[status.Key] > 0 then
             self.Entries[status.Key] = self.Entries[status.Key] or NewEntry(self.Row, status)
-            self.Entries[status.Key].Turns.Text = tostring(self.Turns[status.Key])
+            self.Entries[status.Key].Turns.Text = (status.isDamage and "+" or "") .. self.Turns[status.Key]
             table.insert(active, self.Entries[status.Key])
         elseif self.Entries[status.Key] then
             self.Entries[status.Key]:Destroy()
@@ -223,26 +231,6 @@ function StatusClass:Pop(key)
     TweenService:Create(icon, TweenInfo.new(SpeedController.Scale(POP_TIME), Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size = size}):Play()
 end
 
--- The chain stays wrapped round the torso for as long as the unit is Crippled
-function StatusClass:WrapChain(isInstant)
-    if self.BodyChain then
-        self.BodyChain:Destroy()
-    end
-
-    self.BodyChain = BanditSprites.New("CrippleGain", self.RigFrame, UDim2.fromScale(0.5, self.TorsoY), 1, EFFECT_Z)
-    BanditSprites.Play(self.BodyChain, "CrippleGain", isInstant and CHAIN_HOLD or 1, CHAIN_HOLD)
-end
-
-function StatusClass:DropChain()
-    local bodyChain = self.BodyChain
-    if not bodyChain then return end
-
-    self.BodyChain = nil
-    BanditSprites.Play(bodyChain, "CrippleGain", CHAIN_HOLD + 1, BanditSprites.GetFrameCount("CrippleGain"), function()
-        bodyChain:Destroy()
-    end)
-end
-
 -- turns has the turns left of each status by its Key. isSilent puts them back on a rebuilt rig without the show.
 -- Returns whether something new landed
 function StatusClass:Set(turns, isSilent)
@@ -268,23 +256,12 @@ function StatusClass:Set(turns, isSilent)
         BanditSprites.PlayOnce("BleedTick", self.RigFrame, UDim2.fromScale(0.5, WOUND_Y), 1, EFFECT_Z)
     end
 
-    if self.Turns.Cripple > before.Cripple then
-        self:WrapChain(isSilent)
-    elseif self.Turns.Cripple <= 0 then
-        self:DropChain()
-    end
-
     return gained > 0
 end
 
 function StatusClass:Clear()
     self.Turns = GetTurns({})
     self:Layout()
-
-    if self.BodyChain then
-        self.BodyChain:Destroy()
-        self.BodyChain = nil
-    end
 end
 
 function StatusClass:Destroy()

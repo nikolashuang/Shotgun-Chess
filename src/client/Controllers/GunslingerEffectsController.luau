@@ -330,7 +330,7 @@ end
 local function PlayHighNoon(_, boss)
     if not WaitForRide(boss) then return end
 
-    SoundController.Play("RevolverCock")
+    SoundController.Play("HighNoonBell")
     GunslingerSprites.PlayOnce("HighNoonFlare", layer, GetRigPoint(boss, SEAT_LIFT + FLARE_LIFT), 1 / BoardConfig.SIZE, LAYER_Z)
 end
 

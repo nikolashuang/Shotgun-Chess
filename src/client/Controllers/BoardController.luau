@@ -635,7 +635,7 @@ local function GetShotDamage(piece, weapon, shotType)
 
     damage += turnState.NextShotBonus or 0
     -- Unyielding (Monarch) adds to the King's own hits too, until he attacks
-    damage += turnState.Ability and turnState.Ability.KingDamageBonus or 0
+    damage += turnState.KingDamageBonus or 0
     damage += (turnState.DamageBonus or 0) * (shotType == "Knife" and 1 or weapon.Blasts)
 
 
@@ -705,8 +705,7 @@ local function UpdateCommandDamage()
             for _, attack in pairs(GetCommandAttacks(selectedPiece)) do
                 if attack.Column == column and attack.Row == row then
                     -- Unyielding (Monarch) adds to each empowered piece's next attack
-                    local empowered = turnState.Ability and turnState.Ability.EmpoweredPieces
-                    local bonus = empowered and table.find(empowered, selectedPiece.Id) and turnState.Ability.EmpoweredDamage or 0
+                    local bonus = selectedPiece.StatusTurns and selectedPiece.StatusTurns.Unyielding or 0
                     -- Expedition summon upgrades
                     bonus += turnState.SummonDamageBonus or 0
                     previews[target.Id] = ScaleDamage((PieceConfig.Damage[selectedPiece.Type] or 0) + bonus, turnState.SummonScale)
@@ -1350,7 +1349,7 @@ local function OnKingAmbushed(column, row)
     BoardController.RefreshPreview()
 end
 
--- Death's Grasp: a Grave Knight drags the player's King, or a teammate's, to a new tile
+-- Death's Grasp: a Grave Knight or the Reaper boss drags the player's King, or a teammate's, to a new tile
 local function OnKingGrasped(grasp)
     local knight = PieceController.Get(grasp.KnightId)
     local graspedKing = PieceController.Get(grasp.KingId)
@@ -1363,7 +1362,7 @@ local function OnKingGrasped(grasp)
     end
 
     if knight and graspedRig then
-        GraveEffectsController.Play(knight.Rig, graspedRig, grasp.Column, grasp.Row)
+        GraveEffectsController.Play(knight.Rig, graspedRig, grasp.Column, grasp.Row, knight.Type == "King")
     elseif graspedRig then
         graspedRig:HopTo(grasp.Column, grasp.Row)
     end

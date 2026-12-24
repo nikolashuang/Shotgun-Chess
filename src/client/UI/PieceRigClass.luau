@@ -48,7 +48,7 @@ local BAR_DRAIN_TIME = 0.25
 local STUN_DROP = 2 * PIXEL
 local ARROW_GAP = 2 * PIXEL
 local ARROW_BOB = 3 * PIXEL
--- Bolas and the Crippled chain wrap the body this far down from the head, as a fraction of the head-to-feet height
+-- Bolas wrap the body this far down from the head, as a fraction of the head-to-feet height
 local BOLAS_DROP = 0.55
 
 -- One divider per point of health, like the energy bar
@@ -65,6 +65,8 @@ local SHIELD_COLOR = Color3.fromHex("8CD3F2")
 local GUARD_HEIGHT = 3 * PIXEL
 local GUARD_GAP = PIXEL
 local GUARD_COLOR = Color3.fromHex("5AA9E6")
+-- A broken shield waits for the hit to land before it shatters, but no longer than this
+local GUARD_BREAK_WAIT = 1
 -- The Reaper boss's Soul Bar, in the same spot; always shown
 local SOUL_COLOR = Color3.fromHex("B06CFF")
 -- The undead he raises burn with a purple aura
@@ -214,8 +216,7 @@ function PieceRigClass.new(board, pieceType, team, outfit)
     end
 
     self:CreateHealthBar(board, pieceType, team)
-    local headTop = GetHeadTop(pieceType)
-    self.Status = StatusClass.new(self.Rig, GetBarLayer(board), headTop + (BODY_BOTTOM - headTop) * BOLAS_DROP)
+    self.Status = StatusClass.new(self.Rig, GetBarLayer(board))
     self:CreateArrow()
 
     activeRigs[self] = true
@@ -450,16 +451,49 @@ function PieceRigClass:SetGuardPreview(damage)
     end
 end
 
--- A broken shield leaves its bar empty
-function PieceRigClass:SetGuardShield(amount)
+-- A broken shield leaves its bar empty and shatters; isSilent skips the shatter (a saved board's broken shields)
+function PieceRigClass:SetGuardShield(amount, isSilent)
     if not self.GuardBar then return end
 
+    local wasGuarded = self.GuardShield > 0
     self.GuardShield = amount
+
+    if wasGuarded and amount <= 0 then
+        if isSilent then
+            self.Sprite:SetPiece("GuardPawnBare")
+        else
+            self.isGuardBreaking = true
+            task.delay(SpeedController.Scale(GUARD_BREAK_WAIT), function()
+                self:BreakGuardShield()
+            end)
+        end
+    end
 
     local guardFill = UDim2.fromScale(math.clamp(amount / PieceConfig.GuardPawn.SHIELD, 0, 1), 1)
     TweenService:Create(self.GuardFill, TweenInfo.new(SpeedController.Scale(BAR_DRAIN_TIME)), {Size = guardFill}):Play()
 
     self:SetGuardPreview(self.GuardPreviewDamage)
+end
+
+-- The shield cracks, bursts and crumbles at his feet, and he fights on without it
+function PieceRigClass:BreakGuardShield()
+    if not self.isGuardBreaking or self.Destroyed then return end
+    self.isGuardBreaking = false
+
+    -- Already dead: his death has no shield in it
+    if self.Sprite.Anim == "Death" then return end
+
+    self.Sprite:SetPiece("GuardPawnBare")
+
+    local shatter = EffectSpriteClass.new("GuardBreak", self.Rig)
+    shatter.Image.Size = UDim2.fromScale(shatter.Width, shatter.Height)
+    shatter.Image.ZIndex = 4
+    -- As tall as the sprite, so standing it on the same spot lines the two shields up
+    shatter.BasePosition = UDim2.fromScale(0.5, BODY_BOTTOM - shatter.Height / 2)
+
+    shatter:PlayOnce(function()
+        shatter:Destroy()
+    end)
 end
 
 -- Stars circling the head while the piece is stunned, or bolas wrapped around its body (kind "Bolas")

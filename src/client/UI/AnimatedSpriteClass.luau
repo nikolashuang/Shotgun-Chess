@@ -108,6 +108,19 @@ function AnimatedSpriteClass:SetOutfit(outfit)
     end
 end
 
+-- Swaps to another piece's sprite on the same sheet (a Guard Pawn without his shield), keeping the current frame
+function AnimatedSpriteClass:SetPiece(pieceName)
+    if not self.Sheet or not self.Sheet.Pieces[pieceName] then return end
+
+    self.PieceName = pieceName
+    self.Rows = self.Sheet.Pieces[pieceName]
+    self.TeamOffset = self.Sheet.Columns[pieceName]
+
+    if self.Anim then
+        self:SetFrame(self.Frame)
+    end
+end
+
 -- cell is how many sprite pixels wide the parent is
 function AnimatedSpriteClass.NewCrown(parent, cell)
     local rect = DisgracedEffectsConfig.Effects.FloatCrown.Rects[1]

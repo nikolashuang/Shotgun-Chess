@@ -16,7 +16,7 @@ local AI = Config.AI
 local ClassInfo = ClassConfig.Classes.Gunslinger
 local DynamiteConfig = PieceConfig.DynamiterPawn
 
--- The playable Gunslinger's guns, stats and all; here the Winchester is no ultimate and reloads like the revolver
+-- The playable Gunslinger's guns, apart from their damage (Config.GUN_DAMAGE); here the Winchester is no ultimate and reloads like the revolver
 local WEAPONS = {
     Revolver = ClassInfo.Quickdraw,
     Rifle = ClassInfo.HighNoon,
@@ -180,7 +180,7 @@ function GunslingerBoss:GetShot(weaponName, column, row, aim, byTile)
         return byTile[GetKey(tileColumn, tileRow)] ~= nil
     end
 
-    return ShotgunRules.GetLineHits(column, row, aim.Column - 0.5, aim.Row - 0.5, weapon.Range, self:Scale(weapon.Damage),
+    return ShotgunRules.GetLineHits(column, row, aim.Column - 0.5, aim.Row - 0.5, weapon.Range, self:Scale(Config.GUN_DAMAGE[weaponName]),
         ClassInfo.DeadlyRounds.DamageLossPerEnemy, IsTarget)
 end
 
@@ -201,7 +201,7 @@ function GunslingerBoss:GetBestShot(weaponName, column, row, targets, byTile)
             local target = byTile[GetKey(hit.Column, hit.Row)]
             local unit = target.Unit
             local damage = self:GetShotDamage(unit, hit.Damage)
-            local value = math.min(damage, unit.Health)
+            local value = math.min(damage, unit.Health) * AI.DAMAGE_VALUE
 
             if target.isKing then
                 value += AI.KING_VALUE + (damage >= unit.Health and AI.KILL_VALUE or 0) + ((unit.HighNoonTurns or 0) > 0 and AI.MARK_VALUE or 0)
