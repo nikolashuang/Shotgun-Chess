@@ -46,11 +46,11 @@ local ShotgunConfig = {
             AmmoPerShot = 2,
             Blasts = 2,
 
-            MaxRange = 2,
+            MaxRange = 3,
             ArcDegrees = 64,
             PelletCount = 5,
-            MaxDamage = 3.5,
-            MinDamage = 2.5,
+            MaxDamage = 3,
+            MinDamage = 2,
         },
 
         BuckBarrel = {
