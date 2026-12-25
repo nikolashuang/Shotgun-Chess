@@ -710,7 +710,14 @@ end
 
 -- The Stealth Cloth fades a King while nothing can target him
 function PieceRigClass:SetHidden(isHidden)
-    self.Sprite.Image.ImageTransparency = isHidden and HIDDEN_TRANSPARENCY or 0
+    local transparency = isHidden and HIDDEN_TRANSPARENCY or 0
+    self.Sprite.Image.ImageTransparency = transparency
+
+    -- His shotgun fades with him (GunRigClass)
+    local gunPivot = self.Rig:FindFirstChild("GunPivot")
+    if gunPivot then
+        gunPivot:SetAttribute("GunTransparency", transparency)
+    end
 end
 
 -- A Prowler Rook vanishes completely, health bar and all, and fades back in when his Stealth ends

@@ -151,6 +151,10 @@ function GunRigClass.new(rig, sprite)
         end)
     end
 
+    self.Pivot:GetAttributeChangedSignal("GunTransparency"):Connect(function()
+        self:ApplyFade()
+    end)
+
     self.isReloading = false
     self.isReloadPosed = false
     self.LoadedShells = 0
@@ -193,6 +197,7 @@ function GunRigClass:DrawSprite()
 
     if not parts then
         NewPiece(self.Pieces, rect, 0, 0, width, height)
+        self:ApplyFade()
         return
     end
 
@@ -246,6 +251,22 @@ function GunRigClass:DrawSprite()
     end
 
     self:Apply()
+
+    self:ApplyFade()
+end
+
+-- See-through along with a hidden King (PieceRigClass:SetHidden sets GunTransparency on the pivot). Redrawing the sprite
+-- makes new pieces, so it's put back on them every time
+function GunRigClass:ApplyFade()
+    local transparency = self.Pivot:GetAttribute("GunTransparency") or 0
+
+    for _, piece in ipairs(self.Pieces:GetDescendants()) do
+        if piece:IsA("ImageLabel") then
+            piece.ImageTransparency = transparency
+        elseif piece:IsA("Frame") and piece.BackgroundTransparency < 1 then
+            piece.BackgroundTransparency = transparency
+        end
+    end
 end
 
 -- The flipped sprite is mirrored top to bottom, so "up" on the gun turns the other way

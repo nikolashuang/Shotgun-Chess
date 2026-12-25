@@ -8,30 +8,22 @@ local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionC
 local MatchClass = require(ServerScriptService.Match.MatchClass)
 local LoadoutService = require(ServerScriptService.Player.LoadoutService)
 local ExpeditionParty = require(ServerScriptService.Expedition.ExpeditionParty)
+local BossRoster = require(script.Parent.BossRoster)
 local BossRush = require(script.Parent.BossRush)
 
 local BossRemote = ReplicatedStorage.Remotes.BossRemote
 local DuelRemote = ReplicatedStorage.Remotes.DuelRemote
 
--- Each boss's board rules, by name
-local BOSSES = {
-    Monarch = require(script.Parent.MonarchBoss),
-    Reaper = require(script.Parent.ReaperBoss),
-    Bandit = require(script.Parent.BanditBoss),
-    Hunter = require(script.Parent.HunterBoss),
-    Gunslinger = require(script.Parent.GunslingerBoss),
-}
-
 -- Boss Events from the Multiplayer screen, alone or with a party. Players fight bosses whose event is running;
--- developers can host any boss for anyone they invite. Fights pay nothing yet. They start and end through DuelRemote,
--- like Practice, so the board and result screen are shared
+-- developers can host any boss for anyone they invite. Single fights pay nothing yet, only Boss Rush does. They start
+-- and end through DuelRemote, like Practice, so the board and result screen are shared
 local BossEventService = {}
 
 -- Set by Init: main's StartMatch(player, match)
 local startMatch = nil
 
 local function CanHost(player, bossName)
-    if typeof(bossName) ~= "string" or not BOSSES[bossName] and bossName ~= "BossRush" then return false end
+    if typeof(bossName) ~= "string" or not BossRoster[bossName] and bossName ~= "BossRush" then return false end
 
     return BossConfig.IsActive(bossName) or DevConfig.IsDev(player)
 end
@@ -40,7 +32,7 @@ end
 function BossEventService.CreateMatch(members, bossName, mode)
     BoardConfig.SIZE = BoardConfig.DEFAULT_SIZE
 
-    local boss = BOSSES[bossName]
+    local boss = BossRoster[bossName]
     local count = #members
     local scale = BossConfig.GetScale(count)
     local enemies = boss.GetEnemies(scale, count)

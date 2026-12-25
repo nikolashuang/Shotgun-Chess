@@ -67,7 +67,7 @@ local function PickMajor(random, options)
     return options[#options]
 end
 
--- kind is "Battle", "Elite" or "Boss"; returns a list of {Type, Column, Row}
+-- kind is "Battle" or "Elite" (bosses bring their own army, see ExpeditionBoss); returns a list of {Type, Column, Row}
 -- settings: Pool (piece types the region fields), Ambush (Mystery.Ambush: the army surrounds the King instead of
 -- lining the back rows), Taken (tiles already used, as {column, row}), NoMinimums (skip MinCount, for Siege waves),
 -- ExtraPoints (added to every piece's cost, for buffed Siege waves)
@@ -98,14 +98,10 @@ function EncounterRules.Generate(points, kind, random, settings)
         taken[GetKey(column, row)] = true
     end
 
-    -- Elites and Bosses always field the Queen on her own tile, paid from the budget; the Boss King is free
-    if kind == "Elite" or kind == "Boss" then
+    -- Elites always field the Queen on her own tile, paid from the budget
+    if kind == "Elite" then
         Place("Queen", BoardConfig.Shift(EnemyConfig.QUEEN_TILE[1], EnemyConfig.QUEEN_TILE[2]))
         points -= GetCost("Queen")
-    end
-
-    if kind == "Boss" then
-        Place("King", BoardConfig.Shift(EnemyConfig.KING_TILE[1], EnemyConfig.KING_TILE[2]))
     end
 
     -- Hold back a couple of pawns, spend most of the rest on the region's majors, then fill with pawns

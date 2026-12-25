@@ -8,12 +8,14 @@ local BossConfig = require(ReplicatedStorage.Shared.Boss.BossConfig)
 local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 local AIBoard = require(ServerScriptService.AI.AIBoard)
+local BossState = require(script.Parent.BossState)
 local MonarchBoss = require(script.Parent.MonarchBoss)
 
 local Config = BossConfig.Reaper
 local Points = ExpeditionConfig.Enemies.Points
+local SAVED_FIELDS = {"SoulPoints", "Attack", "AssimilateReadyTurn", "GraspReadyTurn", "AttackReadyTurn", "CleaveReadyTurn"}
 
--- Boss Events: Reaper starts with a full army and feeds on what dies. Souls and the damage he deals to Kings fill his
+-- Reaper starts with a full army and feeds on what dies. Souls and the damage he deals to Kings fill his
 -- Soul Bar, which he spends on an undead army (Resurrection) or his own health (Soul Consumption). His scythe
 -- attacks are marked a turn ahead. Runs as the match's Rules
 local ReaperBoss = {}
@@ -21,6 +23,9 @@ ReaperBoss.__index = ReaperBoss
 
 -- Shared with the Monarch boss
 ReaperBoss.Scale = MonarchBoss.Scale
+ReaperBoss.SendScale = MonarchBoss.SendScale
+ReaperBoss.GetPieceStats = MonarchBoss.GetPieceStats
+ReaperBoss.StepTo = MonarchBoss.StepTo
 ReaperBoss.IsKingAlive = MonarchBoss.IsKingAlive
 ReaperBoss.Announce = MonarchBoss.Announce
 ReaperBoss.GetAllies = MonarchBoss.GetAllies
@@ -87,7 +92,7 @@ end
 function ReaperBoss:Setup(match)
     self.Match = match
 
-    -- He plays by these rules, not the Expedition boss Reaper's abilities
+    -- He plays by these rules, not the class abilities of an enemy King with a shotgun
     match.Boss = nil
 
     for _, piece in pairs(match.Pieces) do
@@ -96,7 +101,34 @@ function ReaperBoss:Setup(match)
         end
     end
 
+    self:SendScale()
     self:SendSoulBar()
+end
+
+function ReaperBoss:SaveState()
+    local souls = {}
+
+    for _, soul in pairs(self.Souls) do
+        table.insert(souls, soul)
+    end
+
+    return BossState.Copy(self, {Souls = souls}, SAVED_FIELDS)
+end
+
+function ReaperBoss:RestoreState(saved)
+    local match = self.Match
+    BossState.Copy(saved, self, SAVED_FIELDS)
+
+    for _, soul in ipairs(saved.Souls) do
+        match.NextSoulId = math.max(match.NextSoulId, soul.Id + 1)
+        match:PlaceSoul(soul)
+    end
+
+    self:SendSoulBar()
+end
+
+function ReaperBoss:IsWindingUp()
+    return self.Attack ~= nil
 end
 
 -- tiles is a list of {Column, Row}
@@ -212,7 +244,7 @@ function ReaperBoss:GetSpawnTile()
         for column = king.Column - distance, king.Column + distance do
             for row = king.Row - distance, king.Row + distance do
                 local isRing = BoardRules.GetDistance(king.Column, king.Row, column, row) == distance
-                local isFree = isRing and BoardRules.IsOnBoard(column, row) and not match:IsOccupied(column, row)
+                local isFree = isRing and BoardRules.IsOnBoard(column, row) and not match:IsOccupied(column, row) and match:CanEnemySpawn(column, row)
 
                 for _, side in ipairs(sides) do
                     if BoardRules.GetDistance(side.King.Column, side.King.Row, column, row) <= 1 then
@@ -268,7 +300,7 @@ function ReaperBoss:Resurrect(budget)
         local tile = pieceType and self:GetSpawnTile()
         if not tile then break end
 
-        local stats = BossConfig.GetPieceStats(pieceType, self.PlayerScale)
+        local stats = self:GetPieceStats(pieceType)
         stats.MaxHealth = math.round(stats.MaxHealth * Config.Undead.HEALTH_SHARE)
 
         local piece = match:AddPiece(pieceType, "Black", tile.Column, tile.Row, nil, nil, nil, stats)
@@ -354,7 +386,9 @@ function ReaperBoss:Grasp()
     for _, side in ipairs(match:GetStandingSides()) do
         local distance = BoardRules.GetDistance(king.Column, king.Row, side.King.Column, side.King.Row)
 
-        if distance > 1 and distance <= grasp.RANGE and not match:IsKingHidden(side.King) then
+        local isInReach = distance > 1 and distance <= grasp.RANGE and match:CanEnemyReach(king.Column, king.Row, side.King.Column, side.King.Row)
+
+        if isInReach and not match:IsKingHidden(side.King) then
             table.insert(targets, {Side = side, Distance = distance})
         end
     end
@@ -442,7 +476,8 @@ function ReaperBoss:GetWalkTiles()
                 for row = tile.Row - 1, tile.Row + 1 do
                     local key = column * 100 + row
 
-                    if not seen[key] and BoardRules.IsOnBoard(column, row) and not match:IsOccupied(column, row) then
+                    if not seen[key] and BoardRules.IsOnBoard(column, row) and not match:IsOccupied(column, row)
+                        and match:CanEnemyStand(start.Column, start.Row, column, row) then
                         seen[key] = true
 
                         local reached = {Column = column, Row = row}
@@ -511,6 +546,8 @@ function ReaperBoss:Assimilate()
         local cost = isNear and GetSoulWorth(soul) or 0
 
         for _, move in pairs(PieceRules.GetMoves(soul.Type, "Black", king.Column, king.Row, IsBlocked)) do
+            if not match:CanEnemyStand(king.Column, king.Row, move.Column, move.Row) then continue end
+
             local score = self:ScoreTile(context, move.Column, move.Row, id) - cost
 
             if not best or score > best.Score then
@@ -543,7 +580,7 @@ function ReaperBoss:GetSlashTiles(column, row)
     local weapon = ShotgunRules.GetWeapon(Config.Slash.PATTERN)
     local _, tiles = ShotgunRules.GetFireResult(king.Column, king.Row, column - 0.5, row - 0.5, weapon, "Normal")
 
-    return tiles
+    return self.Match:GetReachableTiles(king.Column, king.Row, tiles or {})
 end
 
 function ReaperBoss:GetCleaveTiles()
@@ -561,7 +598,7 @@ function ReaperBoss:GetCleaveTiles()
         end
     end
 
-    return tiles
+    return self.Match:GetReachableTiles(king.Column, king.Row, tiles)
 end
 
 -- What the tiles would hit right now: Kings count for more than summons
@@ -661,7 +698,8 @@ function ReaperBoss:OnEnemyTurn(match)
 
     self:ResolveAttack()
 
-    if not match:HasStandingKing() or self.King:IsStunned() then
+    -- A Detonate Barrier (Siege) can finish him as his attack lands
+    if not self:IsKingAlive() or not match:HasStandingKing() or self.King:IsStunned() then
         match:SendTerrain()
         return
     end

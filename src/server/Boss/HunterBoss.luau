@@ -8,6 +8,7 @@ local BossConfig = require(ReplicatedStorage.Shared.Boss.BossConfig)
 local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local AIBoard = require(ServerScriptService.AI.AIBoard)
+local BossState = require(script.Parent.BossState)
 local MonarchBoss = require(script.Parent.MonarchBoss)
 local ReaperBoss = require(script.Parent.ReaperBoss)
 
@@ -18,8 +19,9 @@ local DIRECTIONS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, 
 local SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
 -- Numbered apart from the players' traps and the Scouts'
 local TRAP_ID_START = 300000
+local SAVED_FIELDS = {"Traps", "NextTrapId", "Attack", "ProwlTile", "FangsReadyTurn", "TrapReadyTurn", "StrikeReadyTurn"}
 
--- Boss Events: the Hunter King stalks the players through bushes that hide whoever stands in them, his own side and
+-- The Hunter King stalks the players through bushes that hide whoever stands in them, his own side and
 -- theirs alike. Every enemy turn his marked claws land, he uses one ability at most (Bare Fangs, Hunting Strike or Trap
 -- Layout), takes a step and marks his next slash. Runs as the match's Rules
 local HunterBoss = {}
@@ -27,10 +29,15 @@ HunterBoss.__index = HunterBoss
 
 -- Shared with the other bosses; his claws cover the Reaper's Scythe Slash tiles
 HunterBoss.Scale = MonarchBoss.Scale
+HunterBoss.SendScale = MonarchBoss.SendScale
+HunterBoss.StepTo = MonarchBoss.StepTo
 HunterBoss.IsKingAlive = MonarchBoss.IsKingAlive
 HunterBoss.Announce = MonarchBoss.Announce
 HunterBoss.StrikeTile = MonarchBoss.StrikeTile
 HunterBoss.GetSlashTiles = ReaperBoss.GetSlashTiles
+HunterBoss.IsWindingUp = ReaperBoss.IsWindingUp
+-- He picks his own steps, unlike the bosses the enemy AI moves
+HunterBoss.MovesItself = true
 
 local function GetKey(column, row)
     return column * 100 + row
@@ -65,6 +72,8 @@ function HunterBoss.new(scale)
     self.King = nil
     self.PlayerScale = scale
 
+    -- Off in Siege, where he hunts in the open
+    self.hasBushes = true
     -- Tile key -> which bush drawing stands there
     self.Bushes = {}
     -- Units that attacked from a bush: seen until their own next turn
@@ -92,7 +101,7 @@ end
 function HunterBoss:Setup(match)
     self.Match = match
 
-    -- He plays by these rules, not the Expedition boss Hunter's abilities
+    -- He plays by these rules, not the class abilities of an enemy King with a shotgun
     match.Boss = nil
 
     for _, piece in pairs(match.Pieces) do
@@ -101,7 +110,54 @@ function HunterBoss:Setup(match)
         end
     end
 
-    self:GrowBushes()
+    self:SendScale()
+
+    if self.hasBushes then
+        self:GrowBushes()
+    end
+end
+
+function HunterBoss:SaveState()
+    local bushes, revealed, known = {}, {}, {}
+
+    for key, look in pairs(self.Bushes) do
+        table.insert(bushes, {key, look})
+    end
+
+    for unit in pairs(self.Revealed) do
+        table.insert(revealed, BossState.GetUnitId(unit))
+    end
+
+    for unit, tile in pairs(self.ArmyKnown) do
+        table.insert(known, {Id = BossState.GetUnitId(unit), Column = tile.Column, Row = tile.Row})
+    end
+
+    return BossState.Copy(self, {Bushes = bushes, Revealed = revealed, ArmyKnown = known}, SAVED_FIELDS)
+end
+
+function HunterBoss:RestoreState(saved, newIds)
+    BossState.Copy(saved, self, SAVED_FIELDS)
+    self.Bushes, self.Revealed, self.ArmyKnown = {}, {}, {}
+
+    for _, bush in ipairs(saved.Bushes) do
+        self.Bushes[bush[1]] = bush[2]
+    end
+
+    for _, id in ipairs(saved.Revealed) do
+        local unit = BossState.FindUnit(self.Match, id, newIds)
+
+        if unit then
+            self.Revealed[unit] = true
+        end
+    end
+
+    for _, tile in ipairs(saved.ArmyKnown) do
+        local unit = BossState.FindUnit(self.Match, tile.Id, newIds)
+
+        if unit then
+            self.ArmyKnown[unit] = {Column = tile.Column, Row = tile.Row}
+        end
+    end
 end
 
 function HunterBoss:SendEffect(kind, fields)
@@ -275,7 +331,7 @@ end
 -- Everyone who slipped into or out of sight since last time. Enemies vanish from the players' board; the players' own
 -- units fade while nobody can find them
 function HunterBoss:OnSync()
-    if not self:IsKingAlive() then return end
+    if not self.hasBushes or not self:IsKingAlive() then return end
 
     local match = self.Match
     local whites, blacks = self:GetWhites(), self:GetBlacks()
@@ -425,7 +481,7 @@ function HunterBoss:GetTrapTiles()
 
     for column = king.Column - radius, king.Column + radius do
         for row = king.Row - radius, king.Row + radius do
-            local isFree = BoardRules.IsOnBoard(column, row) and not match:IsOccupied(column, row)
+            local isFree = BoardRules.IsOnBoard(column, row) and not match:IsOccupied(column, row) and match:CanEnemyStand(king.Column, king.Row, column, row)
 
             if isFree and not self:GetTrapAt(column, row) and not match:GetScoutTrapAt(column, row) then
                 local distance = GetNearestDistance(kings, column, row)
@@ -536,6 +592,7 @@ function HunterBoss:GetLanding(column, row, target)
     local landing = {Column = target.Column + stepColumn, Row = target.Row + stepRow}
 
     if not BoardRules.IsOnBoard(landing.Column, landing.Row) or match:IsOccupied(landing.Column, landing.Row) then return nil end
+    if not match:CanEnemyStand(column, row, landing.Column, landing.Row) then return nil end
 
     return landing
 end
@@ -620,7 +677,7 @@ function HunterBoss:GetStrikeTargets(aim, whites)
     local _, tiles = ShotgunRules.GetFireResult(king.Column, king.Row, aim.Column - 0.5, aim.Row - 0.5, GetStrikeWeapon(), "Normal", IsBlocking)
     local targets = {}
 
-    for _, tile in ipairs(tiles or {}) do
+    for _, tile in ipairs(self.Match:GetReachableTiles(king.Column, king.Row, tiles or {})) do
         local unit = FindWhite(tile.Column, tile.Row)
 
         if unit then
@@ -666,7 +723,7 @@ function HunterBoss:CastStrike(strike)
     self:OnUnitAttacked(king)
 
     for _, unit in ipairs(self:GetStrikeTargets(strike.Aim, self:GetWhites())) do
-        if match:RollHit(unit.Column, unit.Row) and not unit.isImmune then
+        if match:RollHit(unit.Column, unit.Row) and not unit.isImmune and not match:IsKingSheltered(unit) then
             match:StunPiece(unit, Config.Strike.STUN_TURNS, "Bolas")
             table.insert(caught, {Column = unit.Column, Row = unit.Row})
         end
@@ -722,7 +779,7 @@ function HunterBoss:AimClaw()
         local distance = BoardRules.GetDistance(king.Column, king.Row, unit.Column, unit.Row)
 
         if distance <= Config.Claw.REACH and self:CanSee(king, unit) then
-            local tiles = self:GetSlashTiles(unit.Column, unit.Row) or {}
+            local tiles = self:GetSlashTiles(unit.Column, unit.Row)
             local value = self:GetClawValue(tiles)
 
             if value > 0 and (not best or value > best.Value) then
@@ -857,7 +914,7 @@ function HunterBoss:Move()
     for _, direction in ipairs(DIRECTIONS) do
         local column, row = king.Column + direction[1], king.Row + direction[2]
 
-        if BoardRules.IsOnBoard(column, row) and not match:IsOccupied(column, row) then
+        if BoardRules.IsOnBoard(column, row) and not match:IsOccupied(column, row) and match:CanEnemyStand(king.Column, king.Row, column, row) then
             local score = self:ScoreTile(context, column, row, kings, visible)
 
             if score > best.Score then
@@ -884,7 +941,8 @@ function HunterBoss:OnEnemyTurn(match)
 
     local hasSlashed = self:ResolveClaw()
 
-    if not match:HasStandingKing() or self.King:IsStunned() then
+    -- A Detonate Barrier (Siege) can finish him as his slash lands
+    if not self:IsKingAlive() or not match:HasStandingKing() or self.King:IsStunned() then
         match:SendTerrain()
         return
     end

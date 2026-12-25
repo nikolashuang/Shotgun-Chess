@@ -94,6 +94,10 @@ function MatchClass.new(player, shotgunName, className, enemies, aiRating)
     self.RestoredAllies = nil
     -- A saved board's turn (SaveState's Turn field), picked up by Begin in place of a new turn
     self.RestoredTurn = nil
+    -- What the Rules saved of their own (a boss's cooldowns, marks, souls...), handed back to them by Setup
+    self.RestoredRules = nil
+    -- The last enemy turn the Rules acted on, so one left halfway isn't played by them twice
+    self.RulesTurn = nil
 
     -- Expedition: {Health, Damage} added to every summoned piece, a function giving a promoted enemy's
     -- max health and damage bonus for the Act, and the region whose AI weights the enemies use
@@ -114,7 +118,9 @@ function MatchClass.new(player, shotgunName, className, enemies, aiRating)
     -- InterceptPath(piece, column, row) and GetTrapAt(column, row)
     -- Siege adds: BlocksShot(match, column, row), OnBarrierAttacked(match, barrier, attacker), OnPlayerTurn(match), IsDoor(column, row) and AttackBase(match, piece, column, row) for enemies striking the base, Respawn(match,
     -- side), TakeShells(side, missing) for reloads, CanPassThrough(match, king, column, row), OnPieceKilled(match, piece,
-    -- attacker) and GetState(match, side) for the turn state
+    -- attacker), GetState(match, side) for the turn state, IsSheltered(side) for a King off the board, and AllowsEnemyMove(fromColumn, fromRow, column, row) and
+    -- IsZoneMove(fromRow, toRow) for its base zone
+    -- A boss fight in a solo Expedition is saved with SaveState() and picked up by RestoreState(saved, newIds)
     self.Rules = nil
 
     -- Board size; shared rules read it from BoardConfig, so the match sets it there whenever it runs (UseBoard)
@@ -665,7 +671,10 @@ local function ApplySavedStatus(unit, saved)
     unit.BurnDamage = saved.BurnDamage or 0
     unit.BurnTurns = saved.BurnTurns or 0
     unit.CrippleTurns = saved.CrippleTurns or 0
+    unit.CrippledOnTurn = saved.CrippledOnTurn
     unit.VulnerableTurns = saved.VulnerableTurns or 0
+    unit.isVulnerableFresh = saved.isVulnerableFresh
+    unit.HighNoonTurns = saved.HighNoonTurns or 0
     -- Regional pieces' cooldowns and the half of the board a Regent watches
     unit.SnipeTurn = saved.SnipeTurn
     unit.TrapTurn = saved.TrapTurn
@@ -685,6 +694,10 @@ end
 
 MatchClass.ApplySavedStatus = ApplySavedStatus
 
+-- What a boss fight gives its pieces: shields and damage from Rally, Morale and Unyielding, the Reaper's undead, the
+-- Bandit's clones, and who sits out the enemy turn it was left in
+local BOSS_PIECE_FIELDS = {"Shield", "RallyShield", "RallyDamage", "MoraleShield", "MoraleDamage", "UnyieldingDamage", "isUndead", "HealthShare", "isRaised", "isClone", "isResting"}
+
 local function GetSavedStatus(unit, saved)
     saved.StunTurns = unit.StunTurns
     saved.BleedDamage = unit.BleedDamage
@@ -692,7 +705,10 @@ local function GetSavedStatus(unit, saved)
     saved.BurnDamage = unit.BurnDamage
     saved.BurnTurns = unit.BurnTurns
     saved.CrippleTurns = unit.CrippleTurns
+    saved.CrippledOnTurn = unit.CrippledOnTurn
     saved.VulnerableTurns = unit.VulnerableTurns
+    saved.isVulnerableFresh = unit.isVulnerableFresh
+    saved.HighNoonTurns = unit.HighNoonTurns
     -- Pieces get new ids when a saved board is set up again; the old one links a Scout to its traps
     saved.SavedId = unit.Id
     saved.SnipeTurn = unit.SnipeTurn
@@ -719,7 +735,7 @@ function MatchClass:SaveState()
 
     for _, piece in pairs(self.Pieces) do
         if piece:IsAlive() and piece ~= king then
-            table.insert(pieces, GetSavedStatus(piece, {
+            local saved = GetSavedStatus(piece, {
                 Type = piece.Type,
                 Team = piece.Team,
                 Column = piece.Column,
@@ -728,8 +744,15 @@ function MatchClass:SaveState()
                 MaxHealth = piece.MaxHealth,
                 DamageBonus = piece.DamageBonus,
                 Class = piece.ClassName,
+                NoGun = piece.hasNoGun,
                 Companion = piece.isCompanion or nil,
-            }))
+            })
+
+            for _, field in ipairs(BOSS_PIECE_FIELDS) do
+                saved[field] = piece[field]
+            end
+
+            table.insert(pieces, saved)
         end
     end
 
@@ -758,6 +781,8 @@ function MatchClass:SaveState()
         ScoutTraps = self.ScoutTraps,
         Dynamite = self.Dynamite,
         NextScoutTrapId = self.NextScoutTrapId,
+        Rules = self.Rules and self.Rules.SaveState and self.Rules:SaveState() or nil,
+        RulesTurn = self.RulesTurn,
     }
 end
 
@@ -808,6 +833,10 @@ function MatchClass:Setup()
         local piece = self:AddPiece(enemy.Type, "Black", enemy.Column, enemy.Row, enemy.Health, nil, enemy.Class, enemy)
         ApplySavedStatus(piece, enemy)
 
+        for _, field in ipairs(BOSS_PIECE_FIELDS) do
+            piece[field] = enemy[field]
+        end
+
         if enemy.SavedId then
             newIds[enemy.SavedId] = piece.Id
         end
@@ -818,8 +847,18 @@ function MatchClass:Setup()
         trap.ScoutId = trap.ScoutId and newIds[trap.ScoutId]
     end
 
-    -- A saved board's hidden Prowlers, worn Guard Pawn shields and lit dynamite
+    -- A saved board's hidden Prowlers, shields, undead, worn Guard Pawn shields and lit dynamite
+    local undeadIds = {}
+
     for _, piece in pairs(self.Pieces) do
+        if (piece.Shield or 0) > 0 then
+            self:SendShield(piece)
+        end
+
+        if piece.isUndead then
+            table.insert(undeadIds, piece.Id)
+        end
+
         if piece.isStealthed then
             self:SendAll("PieceStealthed", piece.Id, true)
         end
@@ -829,12 +868,20 @@ function MatchClass:Setup()
         end
     end
 
+    if #undeadIds > 0 then
+        self:SendAll("PiecesUndead", undeadIds)
+    end
+
     self:SendDynamite()
 
     -- Summons keep the stats they had (summon upgrades included), so they're placed without an owner and given one after
     for _, ally in ipairs(self.RestoredAllies or {}) do
         local piece = self:AddPiece(ally.Type, "White", ally.Column, ally.Row, ally.Health, nil, ally.Class, ally)
         ApplySavedStatus(piece, ally)
+
+        if ally.SavedId then
+            newIds[ally.SavedId] = piece.Id
+        end
 
         if ally.Companion then
             piece.isCompanion = true
@@ -852,6 +899,11 @@ function MatchClass:Setup()
         self.Rules:Setup(self)
     end
 
+    if self.RestoredRules then
+        self.Rules:RestoreState(self.RestoredRules, newIds)
+        self.RestoredRules = nil
+    end
+
     -- The Fallen Knight takes his tile beside the King, or the nearest free one
     local ally = self.CompanionStart
     if ally then
@@ -866,13 +918,15 @@ function MatchClass:Setup()
     self:SendTerrain()
 end
 
-function MatchClass:GetNearestFreeTile(column, row)
+-- isAllowed(column, row) can rule tiles out
+function MatchClass:GetNearestFreeTile(column, row, isAllowed)
     for distance = 0, BoardConfig.SIZE do
         for checkRow = row - distance, row + distance do
             for checkColumn = column - distance, column + distance do
                 local isRing = BoardRules.GetDistance(column, row, checkColumn, checkRow) == distance
 
-                if isRing and BoardRules.IsOnBoard(checkColumn, checkRow) and not self:IsOccupied(checkColumn, checkRow) then
+                if isRing and BoardRules.IsOnBoard(checkColumn, checkRow) and not self:IsOccupied(checkColumn, checkRow)
+                    and (not isAllowed or isAllowed(checkColumn, checkRow)) then
                     return checkColumn, checkRow
                 end
             end
@@ -1049,6 +1103,38 @@ function MatchClass:IsOccupied(column, row)
     if self:IsWall(column, row) then return true end
 
     return self:GetPieceAt(column, row) ~= nil
+end
+
+-- Siege's base zone holds the bosses' own moves and attacks to 1 tile, like every other enemy's
+function MatchClass:CanEnemyReach(fromColumn, fromRow, column, row)
+    local rules = self.Rules
+    if not rules or not rules.AllowsEnemyMove then return true end
+
+    return rules:AllowsEnemyMove(fromColumn, fromRow, column, row)
+end
+
+-- Whether a boss on one tile could end up on another; enemies never stand on Siege's doors
+function MatchClass:CanEnemyStand(fromColumn, fromRow, column, row)
+    if self.Rules and self.Rules.IsDoor and self.Rules:IsDoor(column, row) then return false end
+
+    return self:CanEnemyReach(fromColumn, fromRow, column, row)
+end
+
+-- Nothing a boss calls in shows up inside the base zone
+function MatchClass:CanEnemySpawn(_, row)
+    return not (self.Rules and self.Rules.IsZoneMove and self.Rules:IsZoneMove(row, row))
+end
+
+function MatchClass:GetReachableTiles(column, row, tiles)
+    local reachable = {}
+
+    for _, tile in ipairs(tiles) do
+        if self:CanEnemyReach(column, row, tile.Column, tile.Row) then
+            table.insert(reachable, tile)
+        end
+    end
+
+    return reachable
 end
 
 -- In 2v2 both teammates act during their team's turn until each ends theirs
@@ -1254,13 +1340,17 @@ function MatchClass:DropSoul(piece)
     -- Siege barriers are built, not alive
     if reaperConfig.NO_SOUL[piece.Type] or piece.isRaised or piece.isStructure then return end
 
-    local reapers = self:GetReapers()
-    if #reapers == 0 then return end
+    if #self:GetReapers() == 0 then return end
 
     local soul = {Id = self.NextSoulId, Type = piece.Type, Column = piece.Column, Row = piece.Row, Turn = self.Turn, isUndead = piece.isUndead}
     self.NextSoulId += 1
     -- The capture that drops it lands on it straight away; that step mustn't trample it
     self.FreshSoulId = soul.Id
+    self:PlaceSoul(soul)
+end
+
+function MatchClass:PlaceSoul(soul)
+    local reapers = self:GetReapers()
 
     for _, reaper in ipairs(reapers) do
         reaper.Souls[soul.Id] = soul
@@ -1467,9 +1557,10 @@ function MatchClass:CastAbility(side, method, payload)
     return true
 end
 
--- Crippled, or Intimidated (Disgraced One, a unit too close to an enemy King with it): it can attack but not move
+-- Crippled, Intimidated (Disgraced One, a unit too close to an enemy King with it), or a boss held back from hunting by
+-- Siege's walls (isHeld): it can attack but not move
 function MatchClass:IsMoveBlocked(unit)
-    if unit:IsCrippled() then return true end
+    if unit:IsCrippled() or unit.isHeld then return true end
 
     for _, side in pairs(self.Sides) do
         if side.Team ~= unit.Team and self:CallAbility(side, "BlocksMove", unit) then return true end
@@ -1678,9 +1769,9 @@ function MatchClass:ApplyTurnArtifacts(side)
 
     -- The Stealth Cloth wears off once the King's next turn starts
     local king = side.King
-    if king.HiddenTurn and not self:IsKingHidden(king) then
+    if king.HiddenTurn and not self:IsKingCloaked(king) then
         king.HiddenTurn = nil
-        self:SendHidden(side, false)
+        self:SendHidden(side, self:IsKingSheltered(king))
     end
 end
 
@@ -1870,10 +1961,23 @@ function MatchClass:SendHidden(side, isHidden)
     end
 end
 
--- king defaults to the White side's
+-- Siege: down in the supply room
+function MatchClass:IsKingSheltered(king)
+    if not self.Rules or not self.Rules.IsSheltered then return false end
+
+    local side = self:GetKingSide(king)
+
+    return side ~= nil and self.Rules:IsSheltered(side)
+end
+
+-- Whether the enemies can't go for him: sheltered, or under the Stealth Cloth. king defaults to the White side's
 function MatchClass:IsKingHidden(king)
     king = king or self.King
 
+    return self:IsKingSheltered(king) or self:IsKingCloaked(king)
+end
+
+function MatchClass:IsKingCloaked(king)
     return king.HiddenTurn ~= nil and king.HiddenTurn == self.Turn
 end
 
@@ -2788,7 +2892,8 @@ function MatchClass:StartEnemyTurn()
     end
 
     -- Regional Encounters act first: snipers fire, the payload rolls on, new waves arrive
-    if self.Rules and self.Rules.OnEnemyTurn then
+    if self.Rules and self.Rules.OnEnemyTurn and self.RulesTurn ~= self.Turn then
+        self.RulesTurn = self.Turn
         self.Rules:OnEnemyTurn(self)
         if self:CheckDefeat() then return end
         if self:CheckVictory() then return end
@@ -3525,6 +3630,9 @@ function MatchClass:DamageWhiteTile(column, row, amount)
         target = self:GetPieceAt(column, row)
         if not target or target.Team ~= "White" then return nil end
     end
+
+    -- Marked tiles, blasts and arrows pass over a King in the supply room
+    if kingSide and self:IsKingSheltered(target) then return target.Health, target.Id end
 
     -- The Straw Doll belongs to the King hit, or the player who summoned the piece
     local owner = kingSide or target.Owner or self.Sides.White

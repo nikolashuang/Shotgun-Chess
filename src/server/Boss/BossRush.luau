@@ -3,6 +3,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 
 local BossConfig = require(ReplicatedStorage.Shared.Boss.BossConfig)
 local LoadoutService = require(ServerScriptService.Player.LoadoutService)
+local ProfileService = require(ServerScriptService.Player.ProfileService)
 local ExpeditionParty = require(ServerScriptService.Expedition.ExpeditionParty)
 
 local BossRemote = ReplicatedStorage.Remotes.BossRemote
@@ -241,6 +242,7 @@ function BossRush:RemovePlayer(player)
     end
 end
 
+-- Only a full clear pays, and only the players who were there for the last boss
 function BossRush:Finish(result)
     if self.isOver then return end
     self.isOver = true
@@ -253,7 +255,15 @@ function BossRush:Finish(result)
         self:Forget(player)
 
         if player.Parent then
-            DuelRemote:FireClient(player, "Result", {Victory = isVictory, Text = text, Practice = true, Gold = 0, Exp = 0})
+            local gold, exp = 0, 0
+
+            if isVictory then
+                local reward = Config.REWARD[self.Mode]
+                gold, exp = ProfileService.AddEarned(player, reward.Gold, reward.Exp)
+                ProfileService.Sync(player)
+            end
+
+            DuelRemote:FireClient(player, "Result", {Victory = isVictory, Text = text, Practice = true, Gold = gold, Exp = exp})
         end
     end
 

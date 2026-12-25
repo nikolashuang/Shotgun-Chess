@@ -7,6 +7,7 @@ local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 local ExpeditionRules = require(ReplicatedStorage.Shared.Expedition.ExpeditionRules)
 local EncounterRules = require(script.Parent.EncounterRules)
+local ExpeditionBoss = require(script.Parent.ExpeditionBoss)
 local ExpeditionParty = require(script.Parent.ExpeditionParty)
 
 -- Regional Encounters with their own board rules, each run by its own module
@@ -445,15 +446,7 @@ end
 local function GetBattleEnemies(run, node, taken)
     local region = ExpeditionRules.GetRegion(run)
     local points = ExpeditionRules.GetPoints(run, node.Type)
-    local kind = node.Type == "Battle" and "Battle" or node.Type
-    local enemies = EncounterRules.Generate(points, kind, nil, {Pool = region.EnemyPool, Taken = taken})
-
-    -- The region's boss King fights with its class
-    for _, enemy in ipairs(enemies) do
-        if enemy.Type == "King" then
-            enemy.Class = region.BossClass
-        end
-    end
+    local enemies = EncounterRules.Generate(points, node.Type, nil, {Pool = region.EnemyPool, Taken = taken})
 
     return ScaleEnemies(enemies, run.Act)
 end
@@ -650,14 +643,24 @@ local function BuildMatch(group, nodeId)
         Share(group)
     end
 
+    local isBoss = not isEncounter and node.Type == "Boss"
+
+    -- Boss fights saved before 0.10.0 were against the old boss, so they start over against the new one
+    if isBoss and saved and not saved.Rules then
+        saved = nil
+        run.SavedBattle = nil
+    end
+
     local count = #group.Players
-    local size = BoardConfig.DEFAULT_SIZE + CoopConfig.BOARD_GROWTH * (count - 1)
+    -- Bosses are fought on the usual board whatever the party's size, and grow instead
+    local size = BoardConfig.DEFAULT_SIZE + (isBoss and 0 or CoopConfig.BOARD_GROWTH * (count - 1))
 
     -- Enemy and King tiles are laid out for this board
     BoardConfig.SIZE = size
 
     local encounterModule = isEncounter and Encounters[run.Encounter.Name]
-    local rules = encounterModule and encounterModule.new(run, count) or nil
+    local boss = isBoss and ExpeditionBoss.new(run, count) or nil
+    local rules = boss and boss.Rules or encounterModule and encounterModule.new(run, count) or nil
 
     -- Ambushed mid-road: the Kings start in the middle of the board with the army all around them
     local kingColumn, kingRow = BoardConfig.Shift(BoardConfig.KING_START_COLUMN, BoardConfig.KING_START_ROW)
@@ -667,7 +670,7 @@ local function BuildMatch(group, nodeId)
     end
 
     -- Regional Encounters start the Kings where their board needs them
-    local tiles = rules and rules.KingTiles or GetKingTiles(count, kingColumn, kingRow)
+    local tiles = boss and boss.KingTiles or rules and rules.KingTiles or GetKingTiles(count, kingColumn, kingRow)
 
     local enemies = nil
     local allies = nil
@@ -675,6 +678,11 @@ local function BuildMatch(group, nodeId)
     -- The army a solo fight first rolled is kept, so starting it again can't reroll it
     local rolled = not group.Party and run.FightEnemies or nil
     if rolled and rolled.Node ~= nodeId then
+        rolled = nil
+    end
+
+    -- A boss's army is always the same, and is laid out again every time
+    if boss then
         rolled = nil
     end
 
@@ -686,6 +694,8 @@ local function BuildMatch(group, nodeId)
         for _, piece in ipairs(saved.Pieces) do
             table.insert(piece.Team == "White" and allies or enemies, piece)
         end
+    elseif boss then
+        enemies = boss.Enemies
     elseif rolled then
         enemies = rolled.Enemies
     elseif isEncounter then
@@ -694,7 +704,7 @@ local function BuildMatch(group, nodeId)
         enemies = GetBattleEnemies(run, node, tiles)
     end
 
-    if enemies and not group.Party and not saved and not rolled then
+    if enemies and not group.Party and not saved and not rolled and not boss then
         run.FightEnemies = {Node = nodeId, Enemies = enemies}
         Changed(group.Players[1])
     end
@@ -710,7 +720,7 @@ local function BuildMatch(group, nodeId)
     end
 
     local match = nil
-    local rating = run.Mode == "Elite" and ExpeditionConfig.ELITE_AI_RATING or ExpeditionConfig.AI_RATING
+    local rating = boss and boss.Rating or run.Mode == "Elite" and ExpeditionConfig.ELITE_AI_RATING or ExpeditionConfig.AI_RATING
 
     if group.Party then
         match = MatchClass.newCoop(members, enemies, rating, size)
@@ -725,6 +735,11 @@ local function BuildMatch(group, nodeId)
     match.Music = (not isEncounter and (node.Type == "Battle" or node.Type == "Elite")) and "Battle" or nil
     match.RegionAI = ExpeditionRules.GetRegion(run)
     match.ScaleEnemy = function(pieceType)
+        if boss then
+            local stats = boss.StatsFor(pieceType)
+            return stats.MaxHealth, stats.DamageBonus
+        end
+
         return ExpeditionRules.GetEnemyHealth(pieceType, act), ExpeditionRules.GetEnemyDamageBonus(pieceType, act)
     end
 
@@ -767,6 +782,8 @@ local function BuildMatch(group, nodeId)
         side.UltimateCharge = saved.UltimateCharge
         match.Turn = saved.Turn
         match.RestoredTurn = saved.TurnState
+        match.RestoredRules = saved.Rules
+        match.RulesTurn = saved.RulesTurn
         match.ScoutTraps = saved.ScoutTraps or {}
         match.NextScoutTrapId = saved.NextScoutTrapId or match.NextScoutTrapId
         match.Dynamite = saved.Dynamite or {}
@@ -785,7 +802,7 @@ local function BuildMatch(group, nodeId)
             local memberRun = group.Runs[player]
             if GetRun(player) ~= memberRun then return end
 
-            if rules then
+            if rules and not boss then
                 local king = sides[player].King
                 memberRun.Health = math.max(math.min(king.Health, memberRun.Health), 1)
 

@@ -512,10 +512,12 @@ local BossConfig = {
     -- Every boss in one run, with Doctor Rook between the fights
     BossRush = {
         DisplayName = "Boss Rush",
-        -- Open to players; until then only developers can start one
-        ACTIVE = false,
+        -- Open to players; otherwise only developers can start one
+        ACTIVE = true,
         -- Fought in this order, each Act's bosses shuffled
         ACTS = {{"Monarch", "Hunter"}, {"Gunslinger", "Bandit"}, {"Reaper"}},
+        -- Gold and XP each player gets for beating every boss in one run; nothing for less
+        REWARD = {Normal = {Gold = 2000, Exp = 1000}, Elite = {Gold = 3000, Exp = 1500}},
         -- Share of max health a fallen King gets back up with when his party wins
         REVIVE_HEALTH = 0.5,
 
@@ -531,13 +533,17 @@ local BossConfig = {
     },
 }
 
--- A boss King's piece only carries his class
-function BossConfig.GetByClass(className)
+-- A boss King's piece, an Expedition region and a Siege boss wave only carry his class
+function BossConfig.GetNameByClass(className)
     for _, name in ipairs(BossConfig.ORDER) do
-        if BossConfig[name].Class == className then return BossConfig[name] end
+        if BossConfig[name].Class == className then return name end
     end
 
     return nil
+end
+
+function BossConfig.GetByClass(className)
+    return BossConfig[BossConfig.GetNameByClass(className)]
 end
 
 function BossConfig.GetScale(playerCount)

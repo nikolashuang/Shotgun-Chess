@@ -174,8 +174,8 @@ local function GetPieceProfile(piece)
     if piece.Type == "King" and piece.ShotgunName == "None" then
         -- Boss Events Kings hit with their own weapon (the Monarch's Royal Scepter)
         local boss = BossConfig.GetByClass(piece.ClassName)
-        -- His attacks grow with the party like his health does
-        local scale = boss and (piece.Rig.MaxHealth or boss.HEALTH) / boss.HEALTH
+        -- His attacks grow with the party, but not with Expedition's Acts or Siege's waves
+        local scale = piece.BossScale or 1
 
         damage = boss and boss.Scepter and string.format("Royal Scepter: %d dmg", BossConfig.Scale(boss.Scepter.DAMAGE, scale))
             or boss and boss.Slash and string.format("Slash %d dmg, Cleave %d dmg", BossConfig.Scale(boss.Slash.DAMAGE, scale), BossConfig.Scale(boss.Cleave.DAMAGE, scale))

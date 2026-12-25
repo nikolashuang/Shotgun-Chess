@@ -7,16 +7,19 @@ local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local BossConfig = require(ReplicatedStorage.Shared.Boss.BossConfig)
 local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local AIBoard = require(ServerScriptService.AI.AIBoard)
+local BossState = require(script.Parent.BossState)
 local MonarchBoss = require(script.Parent.MonarchBoss)
 
 local Config = BossConfig.Bandit
 local AI = Config.AI
 -- He vanishes by the Prowler Rook's rules
 local StealthConfig = PieceConfig.ProwlerRook
+local SAVED_FIELDS = {"hasStealth", "StealthEndTurn", "StealthReadyTurn", "Smokes", "SmokeEndTurn", "SmokeReadyTurn", "CloneReadyTurn", "ChainReadyTurn", "hasCalledBackup"}
+local SAVED_UNIT_FIELDS = {"Attack", "CrippleReadyTurn", "isRevealed", "hasCrippled"}
 
 local DIRECTIONS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}}
 
--- Boss Events: the Bandit King fights alone, hunting whoever is isolated. Every enemy turn he may use one ability
+-- The Bandit King fights alone, hunting whoever is isolated. Every enemy turn he may use one ability
 -- (chain, smoke, clones or Stealth), takes a step and marks his next attack, each picked by what the board makes of it.
 -- With a King in reach he Cripples instead, without warning.
 -- His clones run through the same code with nothing real behind it. Runs as the match's Rules
@@ -25,8 +28,12 @@ BanditBoss.__index = BanditBoss
 
 -- Shared with the Monarch boss
 BanditBoss.Scale = MonarchBoss.Scale
+BanditBoss.SendScale = MonarchBoss.SendScale
+BanditBoss.GetPieceStats = MonarchBoss.GetPieceStats
 BanditBoss.IsKingAlive = MonarchBoss.IsKingAlive
 BanditBoss.Announce = MonarchBoss.Announce
+-- He picks his own steps, unlike the bosses the enemy AI moves
+BanditBoss.MovesItself = true
 
 local function GetKey(column, row)
     return column * 100 + row
@@ -91,16 +98,58 @@ end
 function BanditBoss:Setup(match)
     self.Match = match
 
-    -- He plays by these rules, not the Expedition boss Bandit's abilities
+    -- He plays by these rules, not the class abilities of an enemy King with a shotgun
     match.Boss = nil
 
     for _, piece in pairs(match.Pieces) do
-        if piece.Team == "Black" and piece.Type == "King" then
+        if piece.Team == "Black" and piece.Type == "King" and not piece.isClone then
             self.King = piece
         end
     end
 
     self.Self = NewUnit(self.King, true, 1)
+    self:SendScale()
+end
+
+function BanditBoss:SaveState()
+    local clones = {}
+
+    for _, clone in ipairs(self.Clones) do
+        table.insert(clones, BossState.Copy(clone, {Id = clone.Piece.Id}, SAVED_UNIT_FIELDS))
+    end
+
+    return BossState.Copy(self, {Self = BossState.Copy(self.Self, {}, SAVED_UNIT_FIELDS), Clones = clones}, SAVED_FIELDS)
+end
+
+function BanditBoss:RestoreState(saved, newIds)
+    BossState.Copy(saved, self, SAVED_FIELDS)
+    BossState.Copy(saved.Self, self.Self, SAVED_UNIT_FIELDS)
+
+    for _, savedClone in ipairs(saved.Clones) do
+        local piece = self.Match.Pieces[newIds[savedClone.Id]]
+
+        if piece then
+            piece.StatusSource = self.King
+            table.insert(self.Clones, BossState.Copy(savedClone, NewUnit(piece, false, 1), SAVED_UNIT_FIELDS))
+        end
+    end
+
+    if #self.Smokes > 0 then
+        self:SendEffect("Smoke Screens", {Tiles = self.Smokes})
+    end
+end
+
+function BanditBoss:IsWindingUp()
+    return self.Self.Attack ~= nil
+end
+
+function BanditBoss:StepTo(column, row)
+    local king = self.King
+    if self.Match:InterceptWhite(king, column, row) then return end
+
+    king.Column, king.Row = column, row
+    self:SendEffect("Step", {Id = king.Id, Column = column, Row = row})
+    self.Match:OnUnitMoved(king)
 end
 
 function BanditBoss:SendEffect(kind, fields)
@@ -189,16 +238,16 @@ end
 
 --ATTACK SHAPES--
 
--- The straight line in one direction, stopping before one of his own side
+-- The straight line in one direction, stopping before one of his own side or a wall
 function BanditBoss:GetLineTiles(unit, column, row, direction, range)
     local tiles = {}
 
     for step = 1, range do
         local tileColumn, tileRow = column + direction[1] * step, row + direction[2] * step
-        if not BoardRules.IsOnBoard(tileColumn, tileRow) then break end
+        if not BoardRules.IsOnBoard(tileColumn, tileRow) or not self.Match:CanEnemyReach(column, row, tileColumn, tileRow) then break end
 
         local blocker = self.Match:GetPieceAt(tileColumn, tileRow)
-        if blocker and blocker ~= unit.Piece and blocker.Team == "Black" then break end
+        if blocker and blocker ~= unit.Piece and (blocker.Team == "Black" or blocker.isStructure) then break end
 
         table.insert(tiles, {Column = tileColumn, Row = tileRow})
     end
@@ -299,7 +348,9 @@ function BanditBoss:GetBestAttack(unit, column, row, whites)
         local _, hitTiles = GetThrow(column, row, aimed, IsWhiteTile)
         local value = 0
 
-        for _, tile in ipairs(hitTiles or {}) do
+        throwTiles = match:GetReachableTiles(column, row, throwTiles or {})
+
+        for _, tile in ipairs(match:GetReachableTiles(column, row, hitTiles or {})) do
             local target = FindWhite(whites, tile.Column, tile.Row)
 
             if target then
@@ -307,7 +358,7 @@ function BanditBoss:GetBestAttack(unit, column, row, whites)
             end
         end
 
-        Consider("Dagger Throw", value, throwTiles or {}, {Column = aimed.Column, Row = aimed.Row})
+        Consider("Dagger Throw", value, throwTiles, {Column = aimed.Column, Row = aimed.Row})
     end
 
     return best
@@ -365,7 +416,7 @@ function BanditBoss:LandThrow(unit, attack, whites, hits)
 
     local pellets, hitTiles = GetThrow(piece.Column, piece.Row, attack.Aim, IsWhiteTile)
 
-    for _, tile in ipairs(hitTiles or {}) do
+    for _, tile in ipairs(self.Match:GetReachableTiles(piece.Column, piece.Row, hitTiles or {})) do
         local target = FindWhite(whites, tile.Column, tile.Row)
 
         if target then
@@ -406,13 +457,13 @@ end
 --CRIPPLE--
 
 -- The free tile past the target, or the closest one to it still next to the target
-function BanditBoss:GetTileBehind(target, direction)
+function BanditBoss:GetTileBehind(piece, target, direction)
     local behindColumn, behindRow = target.Column + direction[1], target.Row + direction[2]
     local best, bestDistance = nil, math.huge
 
     for column = target.Column - 1, target.Column + 1 do
         for row = target.Row - 1, target.Row + 1 do
-            if BoardRules.IsOnBoard(column, row) and not self.Match:IsOccupied(column, row) then
+            if BoardRules.IsOnBoard(column, row) and not self.Match:IsOccupied(column, row) and self.Match:CanEnemyStand(piece.Column, piece.Row, column, row) then
                 local distance = (column - behindColumn) ^ 2 + (row - behindRow) ^ 2
 
                 if distance < bestDistance then
@@ -480,7 +531,7 @@ function BanditBoss:CastCripple(unit, cripple)
             target.Unit:Cripple(Config.Cripple.TURNS, match.Turn)
         end
 
-        effect.Landing = self:GetTileBehind(target, direction)
+        effect.Landing = self:GetTileBehind(piece, target, direction)
     end
 
     if effect.Landing then
@@ -560,7 +611,7 @@ function BanditBoss:CastSmoke()
 
         for column = 1 + radius, BoardConfig.SIZE - radius do
             for row = 1 + radius, BoardConfig.SIZE - radius do
-                local isClear = true
+                local isClear = match:CanEnemySpawn(column, row - radius)
 
                 for _, center in ipairs(centers) do
                     if BoardRules.GetDistance(column, row, center.Column, center.Row) <= radius * 2 then
@@ -654,7 +705,7 @@ function BanditBoss:CastDoppelganger()
 
     for column = king.Column - range, king.Column + range do
         for row = king.Row - range, king.Row + range do
-            if BoardRules.IsOnBoard(column, row) and not match:IsOccupied(column, row) then
+            if BoardRules.IsOnBoard(column, row) and not match:IsOccupied(column, row) and match:CanEnemyStand(king.Column, king.Row, column, row) then
                 table.insert(free, {Column = column, Row = row})
             end
         end
@@ -724,6 +775,7 @@ function BanditBoss:GetBestSwing()
 
     for index, target in ipairs(whites) do
         local isInReach = target.isKing and BoardRules.GetDistance(king.Column, king.Row, target.Column, target.Row) <= Config.Chain.RANGE
+            and match:CanEnemyReach(king.Column, king.Row, target.Column, target.Row)
         if not isInReach or match:IsKingHidden(target.Unit) or match:GetHitChance(target.Column, target.Row) < 1 then continue end
 
         local friendsBefore = CountFriendsNear(whites, target.Unit, target.Column, target.Row)
@@ -791,7 +843,7 @@ function BanditBoss:CallBackup()
         for row = 1, BoardConfig.SIZE do
             local isEdge = column == 1 or row == 1 or column == BoardConfig.SIZE or row == BoardConfig.SIZE
 
-            if isEdge and not match:IsOccupied(column, row) and self:GetNearestKingDistance(whites, column, row) > 1 then
+            if isEdge and not match:IsOccupied(column, row) and match:CanEnemySpawn(column, row) and self:GetNearestKingDistance(whites, column, row) > 1 then
                 table.insert(edges, {Column = column, Row = row})
             end
         end
@@ -819,7 +871,7 @@ function BanditBoss:CallBackup()
     end
 
     for _, tile in ipairs(placed) do
-        local rook = match:AddPiece(Config.Backup.PIECE, "Black", tile.Column, tile.Row, nil, nil, nil, BossConfig.GetPieceStats(Config.Backup.PIECE, self.PlayerScale))
+        local rook = match:AddPiece(Config.Backup.PIECE, "Black", tile.Column, tile.Row, nil, nil, nil, self:GetPieceStats(Config.Backup.PIECE))
 
         -- Called in the middle of the enemy turn, they wait for the next one
         rook.isResting = match.Phase == "EnemyTurn" or nil
@@ -962,6 +1014,7 @@ function BanditBoss:Move(unit, context)
 
     local function Consider(column, row, isTeleport)
         if not BoardRules.IsOnBoard(column, row) or match:IsOccupied(column, row) then return end
+        if not match:CanEnemyStand(piece.Column, piece.Row, column, row) then return end
 
         local score = self:ScoreTile(unit, context, whites, column, row) - (isTeleport and AI.TELEPORT_COST or 0)
 

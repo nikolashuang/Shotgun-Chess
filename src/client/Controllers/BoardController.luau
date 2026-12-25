@@ -1919,6 +1919,8 @@ function BoardController.Init(actionPanelController)
             BoardController.RefreshPreview()
         elseif action == "BossAmmo" then
             PieceController.SetAmmo(...)
+        elseif action == "BossScale" then
+            PieceController.SetBossScale(...)
         elseif action == "SoulBarChanged" then
             PieceController.SetSoulBar(...)
         elseif action == "PiecesUndead" then

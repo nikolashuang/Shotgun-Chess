@@ -208,7 +208,6 @@ end
 
 function ExpeditionRules.GetPoints(run, nodeType)
     if nodeType == "Elite" then return ScaleForParty(run, run.Points + EnemyConfig.ELITE_BONUS) end
-    if nodeType == "Boss" then return ScaleForParty(run, run.Points + EnemyConfig.BOSS_BONUS) end
 
     return ExpeditionRules.GetAllocation(run)
 end

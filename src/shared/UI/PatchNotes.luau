@@ -1,10 +1,42 @@
 -- Game version shown in the corner of every screen, and the patch notes on the main menu
 -- Bump the last number for each release (a day can have several), and the middle one (resetting the last) only for a huge update
 local PatchNotes = {
-    VERSION = "0.9.8",
+    VERSION = "0.10.0",
 
     -- Newest first
     Releases = {
+        {
+            Version = "0.10.0",
+            Date = "Dec 25",
+            Title = "Boss Events and Boss Rush",
+            Notes = {
+                "Boss Events is a new mode under Multiplayer, and its first event is open to everyone: Boss Rush. Play it alone or with a party of up to 4, in Normal or Elite.",
+                "Boss Rush: fight all 5 new bosses in one run. The Monarch and the Hunter King come first, then the Gunslinger King and the Bandit King, and the Reaper is last. Each Act's bosses come in a random order.",
+                "Boss Rush: your health carries over from boss to boss. After each one, Doctor Rook rolls in on his Medical Wagon and offers a full heal, or +3 max health for the rest of the run.",
+                "Boss Rush: beating all 5 bosses pays every player 2000 Gold and 1000 XP, or 3000 Gold and 1500 XP in Elite.",
+                "The Monarch commands his army with a Royal Scepter: he calls in formations, orders marked attacks and rains down arrows. When he's badly hurt he brings in his Queen behind a shield.",
+                "The Hunter King stalks you through bushes that hide anyone inside, you included. Watch for his hidden traps, his bolas and Bare Fangs, a lunge that leaves you Vulnerable.",
+                "The Gunslinger King rides a horse and swaps between a revolver and a Winchester. His lasso ties you up and drags you along behind him.",
+                "The Bandit King hunts Kings who stand alone. He hides in smoke, sends out copies of himself, cripples you and swings you around on his chain.",
+                "The Reaper feeds on the souls of the dead and the damage he deals to you, then spends them to raise an undead army or heal himself.",
+                "Boss attacks mark the tiles they're about to hit, and a warning appears over your King when he's standing on one.",
+                "New status effects: Crippled (you can't move, but can do everything else) and Vulnerable (you take 25% more damage). They show over health bars with the turns left, and so does Bleed.",
+                "Expedition: every Act now ends with the new version of its region's boss, with his own army and all of his abilities. In co-op, bosses are fought on the 10x10 board and get 25% stronger for every extra player.",
+                "Expedition: leaving a boss fight midway saves everything about it, so you pick it up exactly where you left off.",
+                "Siege: boss waves now bring the new bosses and their own armies on top of the wave. They go after your Kings first. If they can't reach one, they break through your barriers and attack the base.",
+                "Siege: the Hunter King fights without his bushes.",
+                "Siege fix: Detonate Barriers now explode when enemies break them.",
+                "Siege: bosses take 70% less damage from Detonate Barriers, the Ballista, Explosive Slug blasts and Venomous Slug poison.",
+                "Siege: Kings are now invisible to enemies while they're in the supply room, so they can't be hit there or dragged out. In co-op, teammates see that King turn see-through on the board until he comes back up.",
+                "Siege: bosses are much tougher. They have 50 health on wave 10 (was 15), 78 on wave 30 and 108 on wave 50, plus 25% for every extra player.",
+                "Siege: Minsky and Markel's wagon now rolls onto the board for the intermission, and rolls off when it ends.",
+                "Monarch: Loyalty now makes every Queen cost 4 energy, not just the first.",
+                "Monarch: Morale's shield is now 2 + 20% of each unit's max health (was 2), and it covers your teammates and their pieces too.",
+                "Monarch: Unyielding now adds 50% of one shell's damage from your shotgun (was a flat 2), and it covers your teammates and their pieces too.",
+                "Double Barrel: range is now 3 (was 2), and each barrel deals 3 damage up close and 2 at max range (was 3.5 and 2.5). Damage bonuses now count for both barrels.",
+                "You can now invite anyone in the server to your party, even if they're in a singleplayer game or another party. Players in a multiplayer game show as Busy.",
+            },
+        },
         {
             Version = "0.9.8",
             Date = "Dec 20",

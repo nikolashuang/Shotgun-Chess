@@ -264,6 +264,14 @@ function PieceController.SetAmmo(id, ammo)
     piece.Ammo = ammo
 end
 
+-- How much a boss's attacks have grown with the party, for his info card
+function PieceController.SetBossScale(id, scale)
+    local piece = pieces[id]
+    if not piece then return end
+
+    piece.BossScale = scale
+end
+
 function PieceController.SetMarked(id, isMarked)
     local piece = pieces[id]
     if not piece then return end

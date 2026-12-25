@@ -117,12 +117,14 @@ local SiegeConfig = {
     FIRST_BOSS = 10,
     BOSS_EVERY = 20,
     TWO_QUEENS_FROM = 40,
-    -- Boss Kings fight with their Expedition region's class: the first three follow the Acts (either region's boss),
-    -- then each is a random one of the five
+    -- The Boss Events bosses by their class, each with his own army on top of the wave's points: the first three follow
+    -- the Acts (either region's boss), then each is a random one of the five
     BOSS_ORDER = {{"Monarch", "Hunter"}, {"Outlaw", "Gunslinger"}, {"Reaper"}},
     BOSS_CLASSES = {"Monarch", "Hunter", "Outlaw", "Gunslinger", "Reaper"},
-    -- Bosses' base health; it scales with the waves like every other enemy's (50, 78, 108, 138...)
-    BOSS_HEALTH = 50,
+    -- What a boss deals to a barrier in his way or the base's doors when he can't reach a King; grows with the party
+    BOSS_STRIKE = 5,
+    -- Taken off what a boss takes from a Detonate Barrier, a Ballista, and Explosive and Venomous Slugs (not the shot itself)
+    BOSS_RESISTANCE = 0.7,
     -- The enemies every wave starts from; beating a boss adds all of his region's pieces for the rest of the run
     POOL = {"Pawn", "Knight", "Bishop", "Rook"},
     -- From wave SCALE_FROM, every SCALE_EVERY waves (11, 21, 31...) enemies get SCALE_HEALTH more health (each step
@@ -160,11 +162,11 @@ local SiegeConfig = {
         -- An enemy takes THORNS of its max health every time it attacks it
         SpikedBarrier = {DisplayName = "Spiked Barrier", Description = "Blocks enemies. Enemies take 15% of their max health every time they hit it.", THORNS = 0.15},
         -- Destroyed by an enemy, it blows up on every enemy within BLAST tiles for BLAST_DAMAGE + BLAST_SHARE of its max health
-        DetonateBarrier = {DisplayName = "Detonate Barrier", Description = "Blocks enemies. When an enemy destroys it, it explodes in a 3x3 for 5 damage + 85% of each enemy's max health.",
+        DetonateBarrier = {DisplayName = "Detonate Barrier", Description = "Blocks enemies. When an enemy destroys it, it explodes in a 3x3 for 5 damage + 85% of each enemy's max health. Bosses take 70% less.",
             BLAST = 1, BLAST_DAMAGE = 5, BLAST_SHARE = 0.85},
         -- A King next to it fires a bolt RANGE tiles straight up the board, DAMAGE + SHARE of each enemy's max health to
         -- every enemy on the way, then it reloads for COOLDOWN of his turns. Players can't shoot through it
-        BallistaBarrier = {DisplayName = "Ballista", Description = "Blocks enemies and your shots. Stand next to it and click it to fire 6 tiles up the board for 10 damage + 75% of each enemy's max health. 1 energy, then 3 turns to reload.",
+        BallistaBarrier = {DisplayName = "Ballista", Description = "Blocks enemies and your shots. Stand next to it and click it to fire 6 tiles up the board for 10 damage + 75% of each enemy's max health. Bosses take 70% less. 1 energy, then 3 turns to reload.",
             BlocksShots = true, RANGE = 6, DAMAGE = 10, SHARE = 0.75, COST = 1, COOLDOWN = 3},
     },
     -- The Gunsmith in the supply room: each upgrade is +DAMAGE shotgun damage or room for AMMO more shots for that King.
@@ -174,10 +176,10 @@ local SiegeConfig = {
     -- Special shells sold by Markel, carried in the Inventory apart from the bag. A picked slug is what Reload loads
     Slugs = {
         -- Poison is a burn of POISON of the piece's max health a turn: a new hit restarts it
-        Venomous = {DisplayName = "Venomous Slugs", Description = "Poisons what it hits: 20% of its max health a turn for 3 turns. A new hit restarts it.", POISON = 0.2, TURNS = 3},
+        Venomous = {DisplayName = "Venomous Slugs", Description = "Poisons what it hits: 20% of its max health a turn for 3 turns. A new hit restarts it. Bosses take 70% less.", POISON = 0.2, TURNS = 3},
         -- Every piece hit blows up: itself for HIT_DAMAGE + HIT_SHARE of its max health, the enemies around it for
         -- BLAST_DAMAGE + BLAST_SHARE of theirs plus the shot's damage on the piece hit
-        Explosive = {DisplayName = "Explosive Slugs", Description = "Every piece hit explodes: it takes 10 + 75% of its max health on top of the shot, and enemies around it take 5 + 50% of their max health + the shot's damage.",
+        Explosive = {DisplayName = "Explosive Slugs", Description = "Every piece hit explodes: it takes 10 + 75% of its max health on top of the shot, and enemies around it take 5 + 50% of their max health + the shot's damage. Bosses take 70% less from the explosion.",
             BLAST = 1, HIT_DAMAGE = 10, HIT_SHARE = 0.75, BLAST_DAMAGE = 5, BLAST_SHARE = 0.5},
         -- Each Heavy shell does SHARE more of its own damage, rounded up
         Heavy = {DisplayName = "Heavy Slugs", Description = "+50% shotgun damage.", SHARE = 0.5},

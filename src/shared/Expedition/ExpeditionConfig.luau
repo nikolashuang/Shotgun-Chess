@@ -77,7 +77,6 @@ local ExpeditionConfig = {
         Points = {Pawn = 1, Knight = 3, Bishop = 3, Rook = 5, Queen = 9, King = 0, Necromancer = 7, Regent = 4, GuardPawn = 2, ArcherBishop = 3, ScoutPawn = 2, GraveKnight = 5, ProwlerRook = 5, SkirmisherPawn = 2, SharpshooterKnight = 5, DynamiterPawn = 3, FallenPawn = 1, FallenBishop = 3, FallenRook = 5},
 
         ELITE_BONUS = 6,
-        BOSS_BONUS = 12,
         -- Winning a Normal or Elite Battle raises the allocation; encounter fights don't
         POINTS_PER_BATTLE = 3,
 
@@ -91,7 +90,6 @@ local ExpeditionConfig = {
         -- Enemies spawn from FIRST_ROW to the back row
         FIRST_ROW = 7,
         QUEEN_TILE = {5, 10},
-        KING_TILE = {6, 10},
 
         -- Most of a unique piece one encounter can field
         MaxCount = {Queen = 1, Necromancer = 2, Regent = 2, GuardPawn = 5, ArcherBishop = 3, ScoutPawn = 3, GraveKnight = 2,

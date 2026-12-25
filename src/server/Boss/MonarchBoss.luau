@@ -4,12 +4,14 @@ local BoardRules = require(ReplicatedStorage.Shared.Board.BoardRules)
 local PieceRules = require(ReplicatedStorage.Shared.Board.PieceRules)
 local BossConfig = require(ReplicatedStorage.Shared.Boss.BossConfig)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
+local BossState = require(script.Parent.BossState)
 
 local Config = BossConfig.Monarch
 local Points = ExpeditionConfig.Enemies.Points
 local FORWARD = PieceRules.GetForward("Black")
+local SAVED_FIELDS = {"isPhaseTwo", "ShieldEndTurn", "ScepterMarks", "ScepterFrom", "Horn", "UnyieldingEndTurn", "UnyieldingReadyTurn"}
 
--- Boss Events: Monarch commands his army instead of shooting. He summons formations (Royal Decree), and at 35%
+-- Monarch commands his army instead of shooting. He summons formations (Royal Decree), and at 35%
 -- health brings in Maiden's Plan behind a shield. Every attack he orders is marked a turn or more ahead (Royal
 -- Scepter, Infantry's Judgement, King's Horn) so the player can step out of it. Runs as the match's Rules
 local MonarchBoss = {}
@@ -37,6 +39,8 @@ function MonarchBoss.new(scale)
     self.Match = nil
     self.King = nil
     self.PlayerScale = scale
+    -- Turns that passed before he arrived (Siege), so his timers start from his own first turn
+    self.TurnOffset = 0
 
     self.isPhaseTwo = false
     -- Enemy turn Maiden's Plan's shield runs out on
@@ -62,7 +66,7 @@ end
 function MonarchBoss:Setup(match)
     self.Match = match
 
-    -- Monarch plays by these rules, not the Expedition boss Monarch's abilities
+    -- Monarch plays by these rules, not the class abilities of an enemy King with a shotgun
     match.Boss = nil
 
     for _, piece in pairs(match.Pieces) do
@@ -70,10 +74,63 @@ function MonarchBoss:Setup(match)
             self.King = piece
         end
     end
+
+    self:SendScale()
+end
+
+-- For his info card, which shows what his attacks deal
+function MonarchBoss:SendScale()
+    self.Match:SendAll("BossScale", self.King.Id, self.PlayerScale)
+end
+
+function MonarchBoss:SaveState()
+    return BossState.Copy(self, {
+        JudgementMarks = self.JudgementMarks,
+        MoraleIds = self.MoraleIds,
+        UnyieldingIds = self.UnyieldingIds,
+    }, SAVED_FIELDS)
+end
+
+function MonarchBoss:RestoreState(saved, newIds)
+    BossState.Copy(saved, self, SAVED_FIELDS)
+
+    self.MoraleIds = BossState.MapIds(saved.MoraleIds, newIds)
+    self.UnyieldingIds = BossState.MapIds(saved.UnyieldingIds, newIds)
+    self.JudgementMarks = {}
+
+    for _, mark in ipairs(saved.JudgementMarks) do
+        local restored = table.clone(mark)
+        restored.PieceId = newIds[mark.PieceId]
+
+        if restored.PieceId then
+            table.insert(self.JudgementMarks, restored)
+        end
+    end
 end
 
 function MonarchBoss:Scale(value)
     return BossConfig.Scale(value, self.PlayerScale)
+end
+
+-- A piece he brings in, scaled for the party; Expedition and Siege set StatsFor to add the Act's or the wave's growth
+function MonarchBoss:GetPieceStats(pieceType)
+    if self.StatsFor then return self.StatsFor(pieceType) end
+
+    return BossConfig.GetPieceStats(pieceType, self.PlayerScale)
+end
+
+-- One tile at a time, for Siege, where he walks round or up to the walls
+function MonarchBoss:StepTo(column, row)
+    local king = self.King
+    if self.Match:InterceptWhite(king, column, row) then return end
+
+    king.Column, king.Row = column, row
+    self.Match:SendAll("PieceMoved", king.Id, column, row)
+    self.Match:OnUnitMoved(king)
+end
+
+function MonarchBoss:IsWindingUp()
+    return #self.ScepterMarks > 0
 end
 
 function MonarchBoss:IsKingAlive()
@@ -100,11 +157,12 @@ function MonarchBoss:GetAllies()
     return allies
 end
 
+-- A Siege wave's own pieces don't use up his army limit
 function MonarchBoss:GetArmyPoints()
     local total = 0
 
     for _, piece in ipairs(self:GetAllies()) do
-        total += Points[piece.Type] or 0
+        total += piece.isWavePiece and 0 or Points[piece.Type] or 0
     end
 
     return total
@@ -137,12 +195,14 @@ function MonarchBoss:SpawnFormation(name)
         local column = king.Column + entry[2]
         local row = king.Row + entry[3] * FORWARD
 
-        if not BoardRules.IsOnBoard(column, row) or match:IsOccupied(column, row) then
-            column, row = match:GetNearestFreeTile(column, row)
+        if not BoardRules.IsOnBoard(column, row) or match:IsOccupied(column, row) or not match:CanEnemySpawn(column, row) then
+            column, row = match:GetNearestFreeTile(column, row, function(freeColumn, freeRow)
+                return match:CanEnemySpawn(freeColumn, freeRow)
+            end)
         end
 
         if column then
-            local piece = match:AddPiece(entry[1], "Black", column, row, nil, nil, nil, BossConfig.GetPieceStats(entry[1], self.PlayerScale))
+            local piece = match:AddPiece(entry[1], "Black", column, row, nil, nil, nil, self:GetPieceStats(entry[1]))
 
             if isEnemyTurn then
                 piece.isResting = true
@@ -158,7 +218,7 @@ function MonarchBoss:CastDecree()
     local match = self.Match
     local decree = Config.Decree
 
-    if self.isPhaseTwo or not IsDue(match.Turn, decree.FIRST_TURN, decree.EVERY) then return end
+    if self.isPhaseTwo or not IsDue(match.Turn - self.TurnOffset, decree.FIRST_TURN, decree.EVERY) then return end
 
     local room = self:Scale(Config.ARMY_LIMIT) - self:GetArmyPoints()
     local options = {}
@@ -197,7 +257,7 @@ end
 
 --BUFFS--
 
-function MonarchBoss:ExpireBuffs()
+function MonarchBoss:EndMorale()
     local match = self.Match
 
     for _, id in ipairs(self.MoraleIds) do
@@ -212,18 +272,28 @@ function MonarchBoss:ExpireBuffs()
     end
 
     self.MoraleIds = {}
+end
+
+function MonarchBoss:EndUnyielding()
+    for _, id in ipairs(self.UnyieldingIds) do
+        local piece = self.Match.Pieces[id]
+
+        if piece then
+            piece.UnyieldingDamage = nil
+        end
+    end
+
+    self.UnyieldingIds = {}
+    self.UnyieldingEndTurn = nil
+end
+
+function MonarchBoss:ExpireBuffs()
+    local match = self.Match
+
+    self:EndMorale()
 
     if self.UnyieldingEndTurn and match.Turn >= self.UnyieldingEndTurn then
-        for _, id in ipairs(self.UnyieldingIds) do
-            local piece = match.Pieces[id]
-
-            if piece then
-                piece.UnyieldingDamage = nil
-            end
-        end
-
-        self.UnyieldingIds = {}
-        self.UnyieldingEndTurn = nil
+        self:EndUnyielding()
     end
 
     if self.ShieldEndTurn and match.Turn >= self.ShieldEndTurn then
@@ -239,7 +309,7 @@ function MonarchBoss:CastMorale()
     local morale = Config.Morale
     local king = self.King
 
-    if not IsDue(match.Turn, morale.FIRST_TURN, morale.EVERY) then return end
+    if not IsDue(match.Turn - self.TurnOffset, morale.FIRST_TURN, morale.EVERY) then return end
 
     for _, piece in ipairs(self:GetAllies()) do
         if BoardRules.GetDistance(king.Column, king.Row, piece.Column, piece.Row) <= morale.RANGE then
@@ -416,7 +486,7 @@ function MonarchBoss:AimHorn()
     local match = self.Match
     local horn = Config.Horn
 
-    if self.Horn or not IsDue(match.Turn, horn.FIRST_TURN, horn.EVERY) then return end
+    if self.Horn or not IsDue(match.Turn - self.TurnOffset, horn.FIRST_TURN, horn.EVERY) then return end
 
     local sides = match:GetStandingSides()
     if #sides == 0 then return end
@@ -544,7 +614,7 @@ function MonarchBoss:GetJudgementTiles(piece, zone)
         local blocker = match:GetPieceAt(tile.Column, tile.Row)
         local isAlly = blocker ~= nil and blocker.Team == "Black"
 
-        if not isAlly then
+        if not isAlly and match:CanEnemyReach(piece.Column, piece.Row, tile.Column, tile.Row) then
             local function IsBlocked(column, row)
                 return (column == tile.Column and row == tile.Row) or match:IsOccupied(column, row)
             end
@@ -647,7 +717,8 @@ function MonarchBoss:OnEnemyTurn(match)
 
     local justStruck = self:ResolveJudgement()
 
-    if not match:HasStandingKing() or self.King:IsStunned() then
+    -- A Detonate Barrier (Siege) can finish him as his attack lands
+    if not self:IsKingAlive() or not match:HasStandingKing() or self.King:IsStunned() then
         match:SendTerrain()
         return
     end
@@ -659,6 +730,16 @@ function MonarchBoss:OnEnemyTurn(match)
     self:AimScepter()
     self:AimJudgement(justStruck)
 
+    match:SendTerrain()
+end
+
+-- Nothing of his outlives him; in Siege his army fights on
+function MonarchBoss:OnPieceKilled(match, piece)
+    if piece ~= self.King then return end
+
+    self:EndMorale()
+    self:EndUnyielding()
+    self.ScepterMarks, self.JudgementMarks, self.Horn = {}, {}, nil
     match:SendTerrain()
 end
 

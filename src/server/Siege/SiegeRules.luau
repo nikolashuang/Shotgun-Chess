@@ -10,8 +10,8 @@ local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionC
 local SiegeConfig = require(ReplicatedStorage.Shared.Siege.SiegeConfig)
 local SupplyRoomFloor = require(ReplicatedStorage.Shared.UI.SupplyRoomFloor)
 local EncounterRules = require(ServerScriptService.Expedition.EncounterRules)
-local BossAbilityService = require(ServerScriptService.AI.BossAbilityService)
 local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
+local SiegeBoss = require(script.Parent.SiegeBoss)
 local SiegeShop = require(script.Parent.SiegeShop)
 local SiegeWalk = require(script.Parent.SiegeWalk)
 
@@ -45,6 +45,9 @@ function SiegeRules.new(isBuilder, template)
     -- 0 until the opening intermission's Ready brings wave 1
     self.Wave = 0
     self.Bosses = 0
+    -- The boss on the board (SiegeBoss), and the one RollWave made for the wave being sent
+    self.Boss = nil
+    self.IncomingBoss = nil
     -- What waves are rolled from; beaten bosses' regions add their pieces
     self.Pool = table.clone(SiegeConfig.POOL)
     -- After a boss or Elite wave no new waves come until every enemy is dead, then the intermission waits for Ready
@@ -171,26 +174,54 @@ function SiegeRules:CountPlayers(match)
     return math.max(count, 1)
 end
 
--- {Type, Column, Row, Class, MaxHealth, DamageBonus, isBig} for every piece of the wave; match is nil for the first
--- wave, sized for players. isBig marks the boss and an Elite wave's Queens
+-- The boss King and his own army, on their Boss Event tiles or the nearest free ones at the back
+function SiegeRules:RollBoss(wave, players, taken)
+    local boss, army = SiegeBoss.Create(self:RollBossClass(), wave, players)
+    local placed = {}
+
+    for index, enemy in ipairs(army) do
+        local column, row = BoardConfig.Shift(enemy.Column, enemy.Row)
+
+        for _, tile in ipairs(taken) do
+            if tile[1] == column and tile[2] == row then
+                column = nil
+                break
+            end
+        end
+
+        if column then
+            table.insert(taken, {column, row})
+        else
+            column, row = TakeBackTile(taken)
+        end
+
+        if column then
+            enemy.Column, enemy.Row = column, row
+            enemy.isBig = index == 1
+            enemy.isBossArmy = true
+            table.insert(placed, enemy)
+        elseif index == 1 then
+            -- No room for him at all
+            return {}
+        end
+    end
+
+    self.IncomingBoss = boss
+    self.Bosses += 1
+
+    return placed
+end
+
+-- {Type, Column, Row, Class, MaxHealth, DamageBonus, NoGun, isBig, isBossArmy} for every piece of the wave; match is nil
+-- for the first wave, sized for players. isBig marks the boss and an Elite wave's Queens
 function SiegeRules:RollWave(wave, match, players)
     local taken = GetTaken(match)
     local extras = {}
 
-    if SiegeConfig.IsBossWave(wave) then
-        local column, row = TakeBackTile(taken)
+    players = players or (match and self:CountPlayers(match)) or 1
 
-        if column then
-            table.insert(extras, {
-                Type = "King",
-                Column = column,
-                Row = row,
-                Class = self:RollBossClass(),
-                MaxHealth = SiegeConfig.BOSS_HEALTH,
-                isBig = true,
-            })
-            self.Bosses += 1
-        end
+    if SiegeConfig.IsBossWave(wave) then
+        extras = self:RollBoss(wave, players, taken)
     elseif SiegeConfig.IsEliteWave(wave) then
         local queens = wave >= SiegeConfig.TWO_QUEENS_FROM and 2 or 1
 
@@ -201,8 +232,6 @@ function SiegeRules:RollWave(wave, match, players)
             end
         end
     end
-
-    players = players or (match and self:CountPlayers(match)) or 1
 
     local enemies = EncounterRules.Generate(SiegeConfig.GetWavePoints(wave, players), "Battle", self.Random, {
         Pool = self.Pool,
@@ -223,7 +252,7 @@ function SiegeRules:RollWave(wave, match, players)
             enemy.MaxHealth = SiegeConfig.Grow(health, steps, SiegeConfig.SCALE_HEALTH, SiegeConfig.SCALE_HEALTH_CAP)
 
             if enemy.Type ~= "King" then
-                enemy.DamageBonus = SiegeConfig.SCALE_DAMAGE * steps
+                enemy.DamageBonus = (enemy.DamageBonus or 0) + SiegeConfig.SCALE_DAMAGE * steps
             end
         end
     end
@@ -265,10 +294,11 @@ function SiegeRules:SendWave(match)
     self.Ready = {}
 
     for _, enemy in ipairs(self:RollWave(self.Wave, match)) do
-        local stats = (enemy.MaxHealth or enemy.DamageBonus) and {MaxHealth = enemy.MaxHealth, DamageBonus = enemy.DamageBonus} or nil
+        local stats = (enemy.MaxHealth or enemy.DamageBonus) and {MaxHealth = enemy.MaxHealth, DamageBonus = enemy.DamageBonus, NoGun = enemy.NoGun} or nil
         local piece = match:AddPiece(enemy.Type, "Black", enemy.Column, enemy.Row, nil, nil, enemy.Class, stats)
         -- Arriving in the enemies' turn, they only start acting on the next; arriving in the player's, on the coming one
         piece.isResting = match.Phase ~= "PlayerTurn"
+        piece.isWavePiece = not enemy.isBossArmy
 
         if enemy.isBig then
             self.isHolding = true
@@ -277,10 +307,9 @@ function SiegeRules:SendWave(match)
 
     self:SweepBoard(match)
 
-    -- A boss King brings his class's abilities with him
-    if SiegeConfig.IsBossWave(self.Wave) then
-        match.HasEnemyKing = true
-        match.Boss = BossAbilityService.New(match)
+    if self.IncomingBoss then
+        SiegeBoss.Begin(self, match, self.IncomingBoss)
+        self.IncomingBoss = nil
     end
 
     local call = SiegeConfig.IsBossWave(self.Wave) and "Boss Wave %d" or SiegeConfig.IsEliteWave(self.Wave) and "Elite Wave %d" or "Wave %d"
@@ -555,8 +584,7 @@ function SiegeRules:DevIntermission(match)
         end
     end
 
-    self:ClearBossSouls(match)
-    match.Boss = nil
+    SiegeBoss.End(self, match)
     self.isHolding = true
     self:CheckCleared(match)
     match:SendTurnState()
@@ -900,10 +928,23 @@ function SiegeRules:Revive(match, side, kingId)
     match:SendTurnState()
 end
 
--- A King getting back up isn't held by a stun from before he fell, so he can use his turn
+-- A King getting back up isn't held by anything from before he fell, so he can use his turn
 function SiegeRules:ShakeOffStun(match, king)
+    self:CutLasso(king)
     king.StunTurns = 0
+    king.CrippleTurns = 0
+    king.VulnerableTurns = 0
+    king.HighNoonTurns = 0
     match:ClearEndedStuns()
+end
+
+-- The Gunslinger boss can't haul a King out of the supply room or back from where he fell
+function SiegeRules:CutLasso(king)
+    local tether = self.Boss and self.Boss.Tether
+
+    if tether and tether.Unit == king then
+        self.Boss:RemoveTether()
+    end
 end
 
 -- Gets a downed King back up with REVIVE_HEALTH of his health, ready to take his turn
@@ -954,17 +995,22 @@ end
 
 --BASE--
 
+-- A King down in the supply room is off the board: nothing up there can target, move or hurt him
+function SiegeRules:IsSheltered(side)
+    return self:GetKing(side).isInRoom
+end
+
 -- Enemies never stand on the doors
 function SiegeRules:IsDoor(column, row)
     return SiegeConfig.IsDoor(column, row)
 end
 
--- An enemy strikes a door like a piece: it lunges, the base takes its damage, and it goes back to its tile
-function SiegeRules:AttackBase(match, piece, column, row)
+-- An enemy strikes a door like a piece: it lunges, the base takes its damage (or damage, for a boss), and it goes back
+-- to its tile
+function SiegeRules:AttackBase(match, piece, column, row, damage)
     if not self:IsDoor(column, row) then return end
 
-    local damage = piece:GetDamage() + BossAbilityService.GetDamageBonus(match.Boss)
-    self.BaseHealth = math.max(self.BaseHealth - damage, 0)
+    self.BaseHealth = math.max(self.BaseHealth - (damage or piece:GetDamage()), 0)
 
     match:SendAll("BaseAttacked", piece.Id, column, row, self.BaseHealth)
 end
@@ -1009,12 +1055,19 @@ function SiegeRules:AllowsEnemyMove(fromColumn, fromRow, toColumn, toRow)
     return BoardRules.GetDistance(fromColumn, fromRow, toColumn, toRow) <= 1
 end
 
+-- The boss acts before the wave plans
+function SiegeRules:OnEnemyTurn(match)
+    if self.Boss then
+        SiegeBoss.TakeTurn(self, match)
+    end
+end
+
 --KILLS--
 
 function SiegeRules:OnPieceKilled(match, piece, attacker)
     -- A Detonate Barrier only goes off when the enemies break it, never when the players do
     if piece.Type == "DetonateBarrier" then
-        if match.ActiveTeam == "Black" then
+        if match.Phase == "EnemyTurn" then
             self:Detonate(match, piece)
         end
 
@@ -1039,9 +1092,8 @@ function SiegeRules:OnPieceKilled(match, piece, attacker)
         king.Silver += silver
     end
 
-    if match.Boss and match.Boss.King == piece then
-        self:ClearBossSouls(match)
-        match.Boss = nil
+    if self.Boss and self.Boss.King == piece then
+        SiegeBoss.End(self, match)
         self:AddBossRegion(piece.ClassName)
     end
 
@@ -1050,12 +1102,11 @@ end
 
 -- A boss Reaper's souls dissolve with him, except the ones a player's Reaper can still take
 function SiegeRules:ClearBossSouls(match)
-    local boss = match.Boss
-    if not boss or not boss.Souls then return end
+    if not self.Souls then return end
 
     local dissolved = {}
 
-    for soulId in pairs(boss.Souls) do
+    for soulId in pairs(self.Souls) do
         local isClaimed = false
 
         for _, side in ipairs(match:GetTeamSides("White")) do
@@ -1071,7 +1122,7 @@ function SiegeRules:ClearBossSouls(match)
         end
     end
 
-    boss.Souls = {}
+    self.Souls = nil
     if #dissolved == 0 then return end
 
     match:TakeSouls(dissolved)
@@ -1104,6 +1155,15 @@ end
 
 --BARRIERS--
 
+-- A flat part plus a share of the enemy's max health, from a barrier or a slug (extra is added to it); bosses (the only
+-- enemy Kings) shrug most of it off
+local function GetSiegeDamage(target, flat, share, extra)
+    local damage = SiegeConfig.GetPercentDamage(target, flat, share) + (extra or 0)
+    if target.Type ~= "King" then return damage end
+
+    return math.round(damage * (1 - SiegeConfig.BOSS_RESISTANCE))
+end
+
 -- Detonate Barrier: every enemy in the blast takes its damage; nobody gets Silver for these kills
 function SiegeRules:Detonate(match, barrier)
     local config = SiegeConfig.Barriers.DetonateBarrier
@@ -1114,7 +1174,7 @@ function SiegeRules:Detonate(match, barrier)
             local target = match:GetPieceAt(column, row)
 
             if target and target.Team == "Black" then
-                match:DamagePiece(target, SiegeConfig.GetPercentDamage(target, config.BLAST_DAMAGE, config.BLAST_SHARE))
+                match:DamagePiece(target, GetSiegeDamage(target, config.BLAST_DAMAGE, config.BLAST_SHARE))
                 match:SendAll("PieceDamaged", target.Id, target.Health)
             end
         end
@@ -1177,7 +1237,7 @@ function SiegeRules:FireBallista(match, side, pieceId)
         local target = match:GetPieceAt(tile[1], tile[2])
 
         if target and target.Team == "Black" then
-            match:DamagePiece(target, SiegeConfig.GetPercentDamage(target, config.DAMAGE, config.SHARE), side, false)
+            match:DamagePiece(target, GetSiegeDamage(target, config.DAMAGE, config.SHARE), side, false)
             match:SendAll("PieceDamaged", target.Id, target.Health)
         end
     end
@@ -1208,6 +1268,9 @@ function SiegeRules:EnterSupply(match, side)
     local king = self:GetKing(side)
     local x, y = table.unpack(SupplyRoomFloor.ARRIVE)
     king.isInRoom, king.RoomSpot, king.Walk = true, {x, y}, nil
+    self:CutLasso(side.King)
+    -- See-through on his teammates' boards until he's back up
+    match:SendHidden(side, true)
 
     local others = {}
     for _, other in ipairs(match:GetTeamSides("White")) do
@@ -1278,6 +1341,7 @@ function SiegeRules:LeaveSupply(match, side)
     if not king.isInRoom then return end
 
     king.isInRoom = false
+    match:SendHidden(side, match:IsKingHidden(side.King))
     self:SendRoomKing(match, side, "Leave")
 
     local hasSatOut = king.hasSatOut
@@ -1377,7 +1441,7 @@ end
 function SiegeRules:OnSlugHit(piece, slugs)
     if slugs.Venomous then
         local venom = SiegeConfig.Slugs.Venomous
-        piece:ApplyBurn(SiegeConfig.GetPercentDamage(piece, 0, venom.POISON), venom.TURNS)
+        piece:ApplyBurn(GetSiegeDamage(piece, 0, venom.POISON), venom.TURNS)
     end
 end
 
@@ -1405,8 +1469,8 @@ function SiegeRules:OnSlugsFired(match, side, slugs, hits)
 
                 if target and target.Team == "Black" then
                     local isCenter = column == center.Column and row == center.Row
-                    local blast = isCenter and SiegeConfig.GetPercentDamage(target, config.HIT_DAMAGE, config.HIT_SHARE)
-                        or SiegeConfig.GetPercentDamage(target, config.BLAST_DAMAGE, config.BLAST_SHARE) + shotDamage
+                    local blast = isCenter and GetSiegeDamage(target, config.HIT_DAMAGE, config.HIT_SHARE)
+                        or GetSiegeDamage(target, config.BLAST_DAMAGE, config.BLAST_SHARE, shotDamage)
                     match:DamagePiece(target, blast, side, true)
                     match:SendAll("PieceDamaged", target.Id, target.Health)
                 end
@@ -1725,7 +1789,7 @@ function SiegeRules:GetState(match, side)
     }
 end
 
--- The base zone with the doors down to the supply room, and the intermission's camp
+-- The base zone with the doors down to the supply room, the intermission's camp, and the boss's marked attacks
 function SiegeRules:GetTerrain()
     local tiles = {}
 
@@ -1740,7 +1804,9 @@ function SiegeRules:GetTerrain()
         table.insert(tiles, {tile[1], tile[2], "Camp"})
     end
 
-    return {Tiles = tiles}
+    local marks = self.Boss and self.Boss.GetTerrain and self.Boss:GetTerrain() or {}
+
+    return {Tiles = tiles, BossMarks = marks.BossMarks, BossWarning = marks.BossWarning}
 end
 
 return SiegeRules

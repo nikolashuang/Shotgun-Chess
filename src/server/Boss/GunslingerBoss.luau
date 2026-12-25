@@ -9,6 +9,7 @@ local BossConfig = require(ReplicatedStorage.Shared.Boss.BossConfig)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local AIBoard = require(ServerScriptService.AI.AIBoard)
+local BossState = require(script.Parent.BossState)
 local MonarchBoss = require(script.Parent.MonarchBoss)
 
 local Config = BossConfig.Gunslinger
@@ -24,8 +25,10 @@ local WEAPONS = {
 local WEAPON_ORDER = {"Revolver", "Rifle"}
 -- On horseback he moves like the Fallen Knight: a King's step or a Knight's jump
 local MOUNT = "FallenKnight"
+local SAVED_FIELDS = {"Ammo", "LastWeapon", "LassoReadyTurn", "DynamiteReadyTurn", "HighNoonReadyTurn"}
+local SAVED_TETHER_FIELDS = {"EndTurn", "CastTurn", "OtherCripple"}
 
--- Boss Events: the Gunslinger King rides between firing lines with a revolver and a Winchester. Every enemy turn he
+-- The Gunslinger King rides between firing lines with a revolver and a Winchester. Every enemy turn he
 -- moves once and does one thing: fires, reloads both guns, throws a lasso or throws dynamite. Whoever he has lassoed is
 -- dragged onto the tile he just left. High Noon marks up to two Kings on top of that. Runs as the match's Rules
 local GunslingerBoss = {}
@@ -33,8 +36,11 @@ GunslingerBoss.__index = GunslingerBoss
 
 -- Shared with the other bosses
 GunslingerBoss.Scale = MonarchBoss.Scale
+GunslingerBoss.SendScale = MonarchBoss.SendScale
 GunslingerBoss.IsKingAlive = MonarchBoss.IsKingAlive
 GunslingerBoss.Announce = MonarchBoss.Announce
+-- He picks his own moves, unlike the bosses the enemy AI moves
+GunslingerBoss.MovesItself = true
 
 local function GetKey(column, row)
     return column * 100 + row
@@ -91,7 +97,7 @@ end
 function GunslingerBoss:Setup(match)
     self.Match = match
 
-    -- He plays by these rules, not the Expedition boss Gunslinger's abilities
+    -- He plays by these rules, not the class abilities of an enemy King with a shotgun
     match.Boss = nil
 
     for _, piece in pairs(match.Pieces) do
@@ -100,7 +106,35 @@ function GunslingerBoss:Setup(match)
         end
     end
 
+    self:SendScale()
     self:SendAmmo()
+end
+
+-- Only solo fights are saved, so the King on the rope is always the player's
+function GunslingerBoss:SaveState()
+    return BossState.Copy(self, {
+        Tether = self.Tether and BossState.Copy(self.Tether, {}, SAVED_TETHER_FIELDS) or nil,
+    }, SAVED_FIELDS)
+end
+
+function GunslingerBoss:RestoreState(saved)
+    BossState.Copy(saved, self, SAVED_FIELDS)
+    self:SendAmmo()
+
+    if saved.Tether then
+        local unit = self.Match.King
+        self.Tether = BossState.Copy(saved.Tether, {Unit = unit}, SAVED_TETHER_FIELDS)
+        self:SendEffect("Lasso", {TargetId = unit.Id, Column = unit.Column, Row = unit.Row, isCaught = true})
+    end
+end
+
+-- He never marks a tile before he shoots
+function GunslingerBoss:IsWindingUp()
+    return false
+end
+
+function GunslingerBoss:StepTo(column, row)
+    self:MoveTo({Column = column, Row = row})
 end
 
 function GunslingerBoss:SendEffect(kind, fields)
@@ -180,8 +214,11 @@ function GunslingerBoss:GetShot(weaponName, column, row, aim, byTile)
         return byTile[GetKey(tileColumn, tileRow)] ~= nil
     end
 
-    return ShotgunRules.GetLineHits(column, row, aim.Column - 0.5, aim.Row - 0.5, weapon.Range, self:Scale(Config.GUN_DAMAGE[weaponName]),
+    local hits, tiles = ShotgunRules.GetLineHits(column, row, aim.Column - 0.5, aim.Row - 0.5, weapon.Range, self:Scale(Config.GUN_DAMAGE[weaponName]),
         ClassInfo.DeadlyRounds.DamageLossPerEnemy, IsTarget)
+    if not hits then return nil end
+
+    return self.Match:GetReachableTiles(column, row, hits), tiles
 end
 
 -- The best line for a gun from a tile, or nil
@@ -292,6 +329,7 @@ function GunslingerBoss:GetBestLasso(column, row, targets)
     for _, target in ipairs(targets) do
         local distance = BoardRules.GetDistance(column, row, target.Column, target.Row)
         if not target.isKing or target.Unit.isImmune or distance > Config.Lasso.RANGE then continue end
+        if not self.Match:CanEnemyReach(column, row, target.Column, target.Row) then continue end
 
         local score = AI.LASSO_VALUE
 
@@ -582,7 +620,9 @@ function GunslingerBoss:ChoosePlan()
         end
 
         for _, move in ipairs(PieceRules.GetMoves(MOUNT, king.Team, king.Column, king.Row, IsBlocked)) do
-            table.insert(options, move)
+            if match:CanEnemyStand(king.Column, king.Row, move.Column, move.Row) then
+                table.insert(options, move)
+            end
         end
     end
 

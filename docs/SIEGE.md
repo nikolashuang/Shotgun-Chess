@@ -72,7 +72,8 @@ Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `
     - Wave 30: Bandit (Cliffside) or Gunslinger (Outskirts).
     - Wave 50: Reaper (Gravehollow).
   - From wave 70 on, a random one of the 5. Nikolas will add custom bosses later.
-  - **Boss health:** every boss has 50 base health (Dec 22) and scales with the waves like every other enemy: 50 on wave 10, 78 on wave 30, 108 on wave 50, 138 on wave 70.
+  - **Since 0.10.0 (Dec 25 2026):** the Boss Events bosses, each with his own army on top of the wave's points (`SiegeBoss.luau`). The Hunter has no bushes. They go for Kings first; with none they can walk to, they break barriers and hit the doors for 5 (`BOSS_STRIKE`). Walls stop their leaps and teleports, and the base zone's 1-tile rule applies to them.
+  - **Boss health:** every boss has 50 base health (Dec 22), +25% per extra player, and scales with the waves like every other enemy: 50 on wave 10, 78 on wave 30, 108 on wave 50, 138 on wave 70.
 - **Elite waves: 20, 40, 60…** add a Queen on top of the wave's points, and 2 Queens from wave 40.
 - **No new waves while a boss or an Elite wave's Queens are alive.**
 - **Opening intermission (Dec 14):** the run starts in an intermission with no enemies, so the Kings can set up; Ready brings wave 1. It has no wagon camp: Minsky and Markel don't show up and there's no restock (shells and bandages). Kings can still walk around freely. The HUD reads "Setting up" instead of a wave number, "Set up your defenses - press Ready to start wave 1" stays on the board until wave 1 comes, and the Ready button's outline pulses gold until pressed.

@@ -2,6 +2,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 
+local BossConfig = require(ReplicatedStorage.Shared.Boss.BossConfig)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 local ExpeditionRules = require(ReplicatedStorage.Shared.Expedition.ExpeditionRules)
 local ExpeditionArt = require(ReplicatedStorage.Shared.Expedition.ExpeditionArt)
@@ -320,6 +321,11 @@ end
 
 local function FormatNode(run, node)
     local typeName = ExpeditionConfig.TypeNames[node.Type]
+
+    -- Bosses bring their own army
+    if node.Type == "Boss" then
+        return string.format("%s\n%s", typeName, BossConfig.GetByClass(ExpeditionRules.GetRegion(run).BossClass).DisplayName)
+    end
 
     if ExpeditionRules.IsBattle(node.Type) then
         local points = ExpeditionRules.GetPoints(run, node.Type)
