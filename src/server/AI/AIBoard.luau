@@ -303,7 +303,7 @@ function AIBoard.GetKingDamage(context, column, row, ignorePiece)
         if distance >= 1 and not isShielded then
             if canShoot and distance <= weapon.MaxRange then
                 local originX, originY = ShotgunRules.GetKingOrigin(tile.Column, tile.Row)
-                local damage = ShotgunRules.GetDamage(distance, weapon) * weapon.Blasts + context.PlayerDamageBonus
+                local damage = (ShotgunRules.GetDamage(distance, weapon) + context.PlayerDamageBonus) * weapon.Blasts
 
                 if weapon.Pierces then
                     local blockers = ShotgunRules.CountBlockers(originX, originY, column, row, IsBlocking)

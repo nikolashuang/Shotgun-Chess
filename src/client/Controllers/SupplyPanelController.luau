@@ -71,7 +71,7 @@ end
 --GUNSMITH--
 
 local function UpdateGunsmith()
-    upgradeButtons.Damage.Detail.Text = string.format("+%d shotgun damage\nNow +%d", SiegeConfig.Gunsmith.DAMAGE, siege.GunDamage)
+    upgradeButtons.Damage.Detail.Text = string.format("+%d shotgun damage\nNow +%d", siege.DamageUpgrade, siege.GunDamage)
     upgradeButtons.Ammo.Detail.Text = string.format("+%d shell%s in your gun\nNow %d", siege.AmmoUpgrade, siege.AmmoUpgrade == 1 and "" or "s", siege.MaxAmmo)
     upgradeButtons.Bag.Detail.Text = siege.UpgradePrices.Bag and string.format("+%d room in your bag\nNow %d", SiegeConfig.BAG_STEP, siege.BagSize)
         or string.format("Your bag is full size\n%d", siege.BagSize)

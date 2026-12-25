@@ -179,7 +179,7 @@ local SiegeConfig = {
         -- BLAST_DAMAGE + BLAST_SHARE of theirs plus the shot's damage on the piece hit
         Explosive = {DisplayName = "Explosive Slugs", Description = "Every piece hit explodes: it takes 10 + 75% of its max health on top of the shot, and enemies around it take 5 + 50% of their max health + the shot's damage.",
             BLAST = 1, HIT_DAMAGE = 10, HIT_SHARE = 0.75, BLAST_DAMAGE = 5, BLAST_SHARE = 0.5},
-        -- SHARE more of the shot's damage, for the share of the shot's shells that are Heavy
+        -- Each Heavy shell does SHARE more of its own damage, rounded up
         Heavy = {DisplayName = "Heavy Slugs", Description = "+50% shotgun damage.", SHARE = 0.5},
     },
     SLUG_ORDER = {"Venomous", "Explosive", "Heavy"},
@@ -623,6 +623,11 @@ function SiegeConfig.GetSellPrice(name)
     local price = SiegeConfig.Minsky.Artifacts[name] or SiegeConfig.Minsky.Dolls[name] or 0
 
     return math.floor(price * SiegeConfig.Minsky.SELL_SHARE)
+end
+
+-- What the Heavy shells in a shot add to a hit; damage is the whole shot's, split evenly between its shells
+function SiegeConfig.GetHeavyDamage(damage, heavyShells, shells)
+    return math.ceil(math.max(damage, 0) / shells * SiegeConfig.Slugs.Heavy.SHARE) * math.min(heavyShells or 0, shells)
 end
 
 -- Barrier and slug damage: flat + share of the piece's max health, rounded up

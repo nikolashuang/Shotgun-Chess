@@ -3,6 +3,7 @@ local Players = game:GetService("Players")
 
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 local ExpeditionRules = require(ReplicatedStorage.Shared.Expedition.ExpeditionRules)
+local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
 local ExpeditionRun = require(script.Parent.ExpeditionRun)
 local EncounterText = require(script.Parent.EncounterText)
@@ -104,8 +105,16 @@ local function GetDevEncounters()
     local encounters = {
         {"Battle", "Battle", "Battle"},
         {"Elite", "Elite Battle", "Battle"},
-        {"Boss", "Boss Battle", "Battle (region's Boss)"},
     }
+
+    -- Every region's Boss, sent by its region's name
+    for act, actConfig in ipairs(ExpeditionConfig.Acts) do
+        for _, regionName in ipairs(actConfig.Pool) do
+            local bossRegion = ExpeditionConfig.Regions[regionName]
+            local bossName = ClassConfig.GetDisplayName(bossRegion.BossClass) .. " King"
+            table.insert(encounters, {regionName, bossName, string.format("Boss: %s (Act %d)", bossRegion.DisplayName, act)})
+        end
+    end
 
     for _, name in ipairs(ExpeditionConfig.Mystery.ENCOUNTERS) do
         local text = EncounterText.Panels[name]

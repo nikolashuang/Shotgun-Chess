@@ -94,7 +94,7 @@ end
 function MonarchClass:GetUnyieldingDamage()
     local king = self.Side.King
 
-    return math.ceil(ShotgunRules.GetFullDamage(king.Shotgun, king.DamageBonus) * MonarchConfig.Unyielding.DamageShare)
+    return math.ceil(ShotgunRules.GetShellDamage(king.Shotgun, king.DamageBonus) * MonarchConfig.Unyielding.DamageShare)
 end
 
 function MonarchClass:GetAllyDamageBonus(unit)

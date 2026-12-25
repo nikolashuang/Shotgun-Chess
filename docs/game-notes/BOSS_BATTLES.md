@@ -146,7 +146,7 @@ Gunslinger King is a mounted ranged boss who rides between firing lines with a r
 - No warning before a shot. One reload fills both guns; hover him to see the bullets he has left
 
 ## Lasso
-- Ropes a King within 3 tiles for 2 turns, 5 turn cooldown. He's Rooted, but can do everything else
+- Ropes a King within 3 tiles for 2 turns, 5 turn cooldown. He's Crippled, so he can't move, but can do everything else
 - Every time Gunslinger rides off, the King is dragged onto the tile he left for 1 damage. If that tile is taken, nothing happens
 
 ## Dynamite

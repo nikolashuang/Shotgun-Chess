@@ -26,7 +26,7 @@ local ClassConfig = {
                 Turns = 2,
             },
 
-            -- Share of the King's current shotgun damage (point blank, upgrades included) every attack gains, rounded up
+            -- Share of one shell's damage from the King's current shotgun (point blank, upgrades included) every attack gains, rounded up
             Unyielding = {
                 DamageShare = 0.5,
             },

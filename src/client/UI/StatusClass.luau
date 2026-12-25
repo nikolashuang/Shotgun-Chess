@@ -39,7 +39,6 @@ local EFFECT_Z = 5
 local STATUSES = {
     {Key = "Bleed", Sprites = BanditSprites, Icon = "IconBleed", Name = "Bleeding", Color = Color3.fromHex("FF5A52")},
     {Key = "Cripple", Sprites = BanditSprites, Icon = "IconCripple", Name = "Crippled", Color = Color3.fromHex("C9D1DC")},
-    {Key = "Root", Sprites = HunterSprites, Icon = "IconRoot", Name = "Rooted", Color = Color3.fromHex("D09A5E")},
     {Key = "Vulnerable", Sprites = HunterSprites, Icon = "IconVulnerable", Name = "Vulnerable", Color = Color3.fromHex("FF8A7A")},
     -- Stays up while it lasts, with or without the health bar: the Gunslinger boss's guns hit whoever wears it harder
     {Key = "HighNoon", Sprites = GunslingerSprites, Icon = "IconHighNoon", Name = "High Noon", Color = Color3.fromHex("FFD86B"), isPinned = true},

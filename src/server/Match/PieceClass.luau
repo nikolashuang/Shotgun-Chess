@@ -26,10 +26,10 @@ function PieceClass.new(id, pieceType, team, column, row)
     -- Minsky's Flame Doll; a new burn restarts rather than stacks
     self.BurnDamage = 0
     self.BurnTurns = 0
-    -- Can't move, but can still do everything else (the Bandit boss's Cripple)
+    -- Can't move, but can still do everything else (the Bandit boss's Cripple, the Hunter boss's traps, the Gunslinger
+    -- boss's lasso)
     self.CrippleTurns = 0
-    -- The Hunter boss's traps: Rooted is held in place like Crippled, Vulnerable takes more damage
-    self.RootTurns = 0
+    -- Takes more damage (the Hunter boss)
     self.VulnerableTurns = 0
     -- Marked by the Gunslinger boss, whose own guns hit it harder
     self.HighNoonTurns = 0
@@ -73,28 +73,20 @@ function PieceClass:ApplyBleed(damage, turns)
     self.BleedTurns = math.max(self.BleedTurns, turns)
 end
 
-function PieceClass:Cripple(turns)
+-- onTurn is the match's turn, so being caught during its own turn doesn't use the Cripple up before the next one
+function PieceClass:Cripple(turns, onTurn)
     self.CrippleTurns = math.max(self.CrippleTurns, turns)
+    self.CrippledOnTurn = onTurn
 end
 
 function PieceClass:IsCrippled()
     return self.CrippleTurns > 0
 end
 
--- onTurn is the match's turn, so being caught during its own turn doesn't use the Root up before the next one
-function PieceClass:Root(turns, onTurn)
-    self.RootTurns = math.max(self.RootTurns, turns)
-    self.RootedOnTurn = onTurn
-end
+function PieceClass:TickCripple(turn)
+    if self.CrippledOnTurn == turn then return end
 
-function PieceClass:IsRooted()
-    return self.RootTurns > 0
-end
-
-function PieceClass:TickRoot(turn)
-    if self.RootedOnTurn == turn then return end
-
-    self.RootTurns = math.max(self.RootTurns - 1, 0)
+    self.CrippleTurns = math.max(self.CrippleTurns - 1, 0)
 end
 
 -- Adds to the turns left. isFresh keeps one landed during the enemy turn from ticking at the end of that same turn

@@ -37,28 +37,55 @@ local DASH_TIME = 0.14
 -- Seconds an attack holds the attacker in place before he walks off
 local ATTACK_TIME = 0.45
 
-local CHAIN_THROW_TIME = 0.26
+local CHAIN_THROW_TIME = 0.5
+-- Swung out from his side: how far round from the King it starts, and how long the chain is there, in tiles
+local THROW_SWEEP = math.rad(150)
+local THROW_START = 0.6
+-- Share of the throw the chain's end runs behind his hand, so it whips round last, and how far the middle has run past
+-- the King when it does (a share of the chain's length)
+local THROW_LAG = 0.5
+local THROW_BOW = 0.14
+-- The chain's end whipping round the King before he's swung
+local CHAIN_WRAP_TIME = 0.3
 local SWING_TIME = 0.6
 -- The chain slackening once the King is let go, then snaking back to the Bandit's hand
-local CHAIN_RETURN_TIME = 0.28
+local CHAIN_RETURN_TIME = 0.42
+-- How much of that it spends coming off him
+local UNWRAP_SHARE = 0.5
 
 -- Tiles between the centers of two links
-local LINK_SPACING = 6.5 / TILE_PIXELS
+local LINK_SPACING = 5 / TILE_PIXELS
+-- Made up front, enough for the longest throw and its loosened coils
+local LINK_COUNT = 64
+-- Links out of sight wait off the board: hiding one shows a frame before the others have moved, which would leave gaps
+local PARKED = UDim2.fromScale(-9, -9)
 -- Points the chain's curve is measured at before the links are strung along it
 local CURVE_STEPS = 24
--- Waves running down it: tiles to either side, how many fit along it, how many pass a second, and how much of their
--- height is left after a second
-local WAVE_HEIGHT = 0.42
+-- Waves running down it on the way back: tiles to either side, how many fit along it, and how many pass a second
+local WAVE_HEIGHT = 0.3
 local WAVE_COUNT = 1.4
 local WAVE_SPEED = 3.2
-local WAVE_CALM = 0.02
--- The middle trails behind the end that's swinging, as a share of the chain's length: more the faster it turns, on a
--- spring, so it whips through as the swing stops
+-- Dragging the King, the middle runs ahead of him, as a share of the chain's length: more the faster it turns, on a
+-- spring, so it settles as he slows
 local BOW_PER_SPEED = 0.045
 local BOW_MAX = 0.32
 local BOW_STIFFNESS = 320
 local BOW_DAMPING = 13
 local BOW_STEP = 1 / 120
+
+-- The coils round the King's body, in tiles: how far the top one sits above BODY_LIFT, their width and flatness, the drop
+-- from one to the next, and how wide the loose end flies as it goes round
+local WRAP_ANGLE = math.rad(1500)
+local WRAP_TOP = 0.04
+local WRAP_RADIUS = 0.34
+local WRAP_SQUASH = 0.24
+local WRAP_PITCH = 0.16
+local WRAP_LOOSE = 0.3
+local WRAP_STEPS = 96
+-- Links past this (the sine of their angle) are round the back, hidden by his body
+local WRAP_BEHIND = -0.2
+-- The chain still shows this far round him where it arrives, so it never stops short of his body
+local WRAP_ENTRY = math.rad(50)
 
 -- The number over whoever was hit; clones show theirs just the same
 local NUMBER_FONT = Font.new("rbxasset://fonts/families/Fondamento.json", Enum.FontWeight.Bold)
@@ -339,36 +366,41 @@ end
 
 --CHAIN--
 
--- A chain of separate links from the Bandit's hand to its hook, bending and rippling between them
+-- A chain of separate links from the Bandit's hand, bending and rippling on its way to whatever its end is wrapped round
 local function NewChain(column, row)
+    local frame = Instance.new("Frame")
+    frame.Name = "Chain"
+    frame.BackgroundTransparency = 1
+    frame.Size = UDim2.fromScale(1, 1)
+    frame.ZIndex = LAYER_Z
+    frame.Interactable = false
+    frame.Parent = layer
+
+    local links = {}
+
+    for index = 1, LINK_COUNT do
+        links[index] = BanditSprites.New(index % 2 == 0 and "LinkFlat" or "LinkEdge", frame, PARKED, 1 / BoardConfig.SIZE, 1)
+    end
+
     return {
         Column = column,
         Row = row,
-        Links = {},
-        Hook = BanditSprites.New("Hook", layer, UDim2.new(), 1 / BoardConfig.SIZE, LAYER_Z + 1),
+        Frame = frame,
+        Links = links,
         Time = 0,
-        Wave = WAVE_HEIGHT,
+        Wave = 0,
         Bow = 0,
         BowSpeed = 0,
         Angle = nil,
     }
 end
 
-local function DestroyChain(chain)
-    for _, image in ipairs(chain.Links) do
-        image:Destroy()
-    end
-
-    chain.Hook:Destroy()
-end
-
 local function StepChain(chain, angle, deltaTime)
     local turned = chain.Angle and (angle - chain.Angle + math.pi) % (math.pi * 2) - math.pi or 0
-    local pull = deltaTime > 0 and math.clamp(-turned / deltaTime * BOW_PER_SPEED, -BOW_MAX, BOW_MAX) or 0
+    local pull = deltaTime > 0 and math.clamp(turned / deltaTime * BOW_PER_SPEED, -BOW_MAX, BOW_MAX) or 0
 
     chain.Angle = angle
     chain.Time += deltaTime
-    chain.Wave *= WAVE_CALM ^ deltaTime
 
     -- Small fixed steps, so a slow frame can't throw the spring off
     for _ = 1, math.min(math.ceil(deltaTime / BOW_STEP), 30) do
@@ -377,9 +409,101 @@ local function StepChain(chain, angle, deltaTime)
     end
 end
 
--- Moves the hook to a tile position and strings the links back from it to his hand
-local function PlaceChain(chain, toColumn, toRow, deltaTime)
-    local across, up = toColumn - chain.Column, toRow - chain.Row
+-- A point on the coils round a King at a tile position: angle is where on him, back how far round it is from the chain's end
+local function GetWrapPoint(column, row, angle, back, loose)
+    local radius = WRAP_RADIUS + loose
+    local height = WRAP_TOP - WRAP_PITCH * back / (math.pi * 2)
+
+    return Vector2.new(column + math.cos(angle) * radius, row + height + math.sin(angle) * radius * WRAP_SQUASH)
+end
+
+-- from and to are the points of the chain it lies between
+local function PlaceLink(link, spot, from, to, isHidden)
+    if not link then return end
+
+    link.Position = isHidden and PARKED or ToBoardPosition(spot.X, spot.Y, BODY_LIFT)
+    link.Rotation = math.deg(math.atan2(from.X - to.X, from.Y - to.Y))
+end
+
+-- Strings links along the points, from the chain's end back to his hand
+local function PlaceLinks(chain, points, hidden)
+    local count = 0
+    local nextAt = 0
+    local passed = 0
+
+    for step = 1, #points - 1 do
+        local from, to = points[step], points[step + 1]
+        local gap = (to - from).Magnitude
+
+        while gap > 0 and nextAt <= passed + gap do
+            count += 1
+            PlaceLink(chain.Links[count], from:Lerp(to, (nextAt - passed) / gap), from, to, hidden[step])
+            nextAt += LINK_SPACING
+        end
+
+        passed += gap
+    end
+
+    -- The last one is always in his hand, wherever the spacing ran out
+    count += 1
+    PlaceLink(chain.Links[count], points[#points], points[#points - 1], points[#points], false)
+
+    for index = count + 1, #chain.Links do
+        chain.Links[index].Position = PARKED
+    end
+end
+
+-- The point on a King the chain runs to: the side facing the Bandit
+local function GetMeetPoint(chain, toColumn, toRow, wound)
+    local entry = math.atan2(chain.Row - toRow, chain.Column - toColumn)
+    return GetWrapPoint(toColumn, toRow, entry, math.abs(wound), 0)
+end
+
+-- The chain swung at a King, thrown from 0 to 1. Each part of it follows the one nearer his hand, a little later.
+-- side: 1 is counterclockwise
+local function PlaceThrow(chain, toColumn, toRow, thrown, side)
+    local meet = GetMeetPoint(chain, toColumn, toRow, 0)
+    local across, up = meet.X - chain.Column, meet.Y - chain.Row
+    local meetAngle = math.atan2(up, across)
+    local fullLength = math.sqrt(across * across + up * up)
+    local length = THROW_START + (fullLength - THROW_START) * TweenService:GetValue(thrown, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+    local points = {}
+
+    chain.Bow = side * THROW_BOW * thrown ^ 2
+
+    for step = 0, CURVE_STEPS do
+        local share = 1 - step / CURVE_STEPS
+        local swept = math.clamp(thrown * (1 + THROW_LAG) - THROW_LAG * share, 0, 1) ^ 2
+        local angle = meetAngle - side * THROW_SWEEP * (1 - swept)
+        local bow = chain.Bow * length * math.sin(share * math.pi)
+
+        table.insert(points, Vector2.new(
+            chain.Column + math.cos(angle) * length * share - math.sin(angle) * bow,
+            chain.Row + math.sin(angle) * length * share + math.cos(angle) * bow
+        ))
+    end
+
+    PlaceLinks(chain, points, {})
+end
+
+-- Runs the chain to a tile position, then on round the King there for wound radians: positive is counterclockwise. loose is
+-- how far its end still flies out
+local function PlaceChain(chain, toColumn, toRow, wound, loose, deltaTime)
+    local entry = math.atan2(chain.Row - toRow, chain.Column - toColumn)
+    local points, hidden = {}, {}
+
+    if wound ~= 0 then
+        for step = 0, WRAP_STEPS - 1 do
+            local wrapShare = step / WRAP_STEPS
+            local wrapAngle = entry + wound * (1 - wrapShare)
+
+            table.insert(points, GetWrapPoint(toColumn, toRow, wrapAngle, math.abs(wound) * wrapShare, loose * (1 - wrapShare)))
+            hidden[#points] = math.sin(wrapAngle) > WRAP_BEHIND and math.abs(wound) * (1 - wrapShare) > WRAP_ENTRY
+        end
+    end
+
+    local meet = GetMeetPoint(chain, toColumn, toRow, wound)
+    local across, up = meet.X - chain.Column, meet.Y - chain.Row
     local length = math.max(math.sqrt(across * across + up * up), 0.05)
     local angle = math.atan2(up, across)
     StepChain(chain, angle, deltaTime)
@@ -387,55 +511,28 @@ local function PlaceChain(chain, toColumn, toRow, deltaTime)
     -- Both ends are held; what's between them is pushed to the side
     local sideColumn, sideRow = -math.sin(angle), math.cos(angle)
     local wave = chain.Wave * math.min(length / 2, 1)
-    local points = {}
 
     for step = 0, CURVE_STEPS do
         local share = 1 - step / CURVE_STEPS
         local ripple = math.sin((share * WAVE_COUNT - chain.Time * WAVE_SPEED) * math.pi * 2) * wave
         local side = (chain.Bow * length + ripple) * math.sin(share * math.pi)
 
-        points[step + 1] = Vector2.new(chain.Column + across * share + sideColumn * side, chain.Row + up * share + sideRow * side)
+        table.insert(points, Vector2.new(chain.Column + across * share + sideColumn * side, chain.Row + up * share + sideRow * side))
     end
 
-    local count = 0
-    local nextAt = LINK_SPACING * 0.75
-    local passed = 0
-
-    for step = 1, CURVE_STEPS do
-        local from, to = points[step], points[step + 1]
-        local gap = (to - from).Magnitude
-
-        while gap > 0 and nextAt <= passed + gap do
-            local spot = from:Lerp(to, (nextAt - passed) / gap)
-            count += 1
-
-            if not chain.Links[count] then
-                chain.Links[count] = BanditSprites.New(count % 2 == 0 and "LinkFlat" or "LinkEdge", layer, UDim2.new(), 1 / BoardConfig.SIZE, LAYER_Z)
-            end
-
-            local link = chain.Links[count]
-            link.Position = ToBoardPosition(spot.X, spot.Y, BODY_LIFT)
-            link.Rotation = math.deg(math.atan2(from.X - to.X, from.Y - to.Y))
-            link.Visible = true
-            nextAt += LINK_SPACING
-        end
-
-        passed += gap
-    end
-
-    for index = count + 1, #chain.Links do
-        chain.Links[index].Visible = false
-    end
-
-    local tip = points[1] - points[2]
-    chain.Hook.Position = ToBoardPosition(toColumn, toRow, BODY_LIFT)
-    chain.Hook.Rotation = math.deg(math.atan2(tip.X, tip.Y))
+    PlaceLinks(chain, points, hidden)
 end
 
--- Chain Reposition: the chain catches the King, swings him round the Bandit to his new tile, then snakes back
+-- Chain Reposition: the chain is swung out from the Bandit's side and wraps round the King, swings him round the Bandit
+-- to his new tile, then comes off him and snakes back
 function BanditEffectsController.PlaySwing(kingRig, swing)
     local fromColumn, fromRow = kingRig.Column, kingRig.Row
     kingRig.Column, kingRig.Row = swing.Column, swing.Row
+
+    -- The damage comes in before the throw; he only flinches once the chain hits
+    if kingRig.Sprite.Anim == "Hit" then
+        kingRig.Sprite:Play("Idle")
+    end
 
     WhenFree(swing.BanditId, function()
         local bandit = PieceController.Get(swing.BanditId)
@@ -452,19 +549,26 @@ function BanditEffectsController.PlaySwing(kingRig, swing)
         local endAcross, endUp = swing.Column - centerColumn, swing.Row - centerRow
         local endRadius = math.sqrt(endAcross ^ 2 + endUp ^ 2)
         local turn = math.rad(swing.Angle)
+        -- Thrown from the side away from where he'll end up, and wound the same way round
+        local throwSide = math.sign(turn)
 
         local chain = NewChain(centerColumn, centerRow)
         local throwTime = SpeedController.Scale(CHAIN_THROW_TIME)
+        local wrapTime = SpeedController.Scale(CHAIN_WRAP_TIME)
         local swingTime = SpeedController.Scale(SWING_TIME)
         local returnTime = SpeedController.Scale(CHAIN_RETURN_TIME)
+        local swingStart = throwTime + wrapTime
         local startTime = time()
         local lastTime = startTime
+        -- He winds up leaning away from the King, or from the side the chain comes from when the King's straight up or down
+        local leanFrom = startAcross ~= 0 and startAcross or math.cos(startAngle - throwSide * THROW_SWEEP)
+        local windUp = leanFrom < 0 and LEAN or -LEAN
         local hasCaught = false
         local hasLanded = false
 
-        busyUntil[swing.BanditId] = startTime + throwTime + swingTime + returnTime
+        busyUntil[swing.BanditId] = startTime + swingStart + swingTime + returnTime
 
-        while chain.Hook.Parent do
+        while chain.Frame.Parent do
             local now = time()
             local elapsed = now - startTime
             -- The chain moves faster along with everything else on a faster speed setting
@@ -472,13 +576,16 @@ function BanditEffectsController.PlaySwing(kingRig, swing)
             lastTime = now
 
             if elapsed < throwTime then
-                local out = TweenService:GetValue(elapsed / throwTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-                PlaceChain(chain, centerColumn + startAcross * out, centerRow + startUp * out, deltaTime)
-            elseif elapsed < throwTime + swingTime then
+                local thrown = elapsed / throwTime
+                PlaceThrow(chain, fromColumn, fromRow, thrown, throwSide)
+                -- Furthest over about a third of the way in, and upright again as the chain hits
+                bandit.Rig:SetTilt(windUp * math.sin(thrown ^ 0.6 * math.pi))
+            elseif elapsed < swingStart + swingTime then
                 if not kingRig.Rig.Parent then break end
 
                 if not hasCaught then
                     hasCaught = true
+                    bandit.Rig:SetTilt(0)
                     SoundController.Play("Slash")
 
                     for _, hit in ipairs(swing.Hits) do
@@ -487,19 +594,20 @@ function BanditEffectsController.PlaySwing(kingRig, swing)
                     kingRig.Sprite:Play("Hit")
                 end
 
-                local eased = TweenService:GetValue((elapsed - throwTime) / swingTime, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+                local wrapped = math.min((elapsed - throwTime) / wrapTime, 1)
+                local swung = math.max(elapsed - swingStart, 0) / swingTime
+                local eased = TweenService:GetValue(swung, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
                 local angle = startAngle + turn * eased
                 local radius = startRadius + (endRadius - startRadius) * eased
                 local column, row = centerColumn + radius * math.cos(angle), centerRow + radius * math.sin(angle)
 
                 kingRig:PlaceAt(column, row)
-                PlaceChain(chain, column, row, deltaTime)
+
+                local wound = throwSide * (WRAP_ANGLE * wrapped - math.abs(turn) * eased)
+                PlaceChain(chain, column, row, wound, WRAP_LOOSE * (1 - wrapped), deltaTime)
             else
                 if not hasLanded then
                     hasLanded = true
-                    -- Let go, it ripples again on the way back
-                    chain.Wave = WAVE_HEIGHT
-
                     -- Moved again since, he's left to that
                     if kingRig.Rig.Parent and kingRig.Column == swing.Column and kingRig.Row == swing.Row then
                         kingRig:SetTile(swing.Column, swing.Row)
@@ -507,17 +615,24 @@ function BanditEffectsController.PlaySwing(kingRig, swing)
                     end
                 end
 
-                local back = math.min((elapsed - throwTime - swingTime) / returnTime, 1)
+                local back = math.min((elapsed - swingStart - swingTime) / returnTime, 1)
                 if back >= 1 then break end
 
-                local out = 1 - TweenService:GetValue(back, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-                PlaceChain(chain, centerColumn + endAcross * out, centerRow + endUp * out, deltaTime)
+                -- Slack once he's let go, it ripples more and more, and settles into the Bandit's hand
+                chain.Wave = WAVE_HEIGHT * math.sin(back * math.pi)
+
+                local held = math.max(1 - back / UNWRAP_SHARE, 0)
+                local pulled = math.max(back - UNWRAP_SHARE, 0) / (1 - UNWRAP_SHARE)
+                local out = 1 - TweenService:GetValue(pulled, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+                local wound = throwSide * (WRAP_ANGLE - math.abs(turn)) * held
+
+                PlaceChain(chain, centerColumn + endAcross * out, centerRow + endUp * out, wound, WRAP_LOOSE * (1 - held), deltaTime)
             end
 
             RunService.RenderStepped:Wait()
         end
 
-        DestroyChain(chain)
+        chain.Frame:Destroy()
     end)
 end
 

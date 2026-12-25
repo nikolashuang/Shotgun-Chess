@@ -1369,14 +1369,9 @@ function SiegeRules:SpendSlugs(side, shells)
     return slugs
 end
 
--- The share of a shot's damage its Heavy Slugs add, for the share of its shells that are Heavy
-function SiegeRules:GetSlugShare(slugs, shells)
-    return SiegeConfig.Slugs.Heavy.SHARE * math.min((slugs.Heavy or 0) / math.max(shells, 1), 1)
-end
-
 -- What the Heavy Slugs add to a hit of damage
 function SiegeRules:GetSlugDamage(slugs, damage, shells)
-    return math.ceil(math.max(damage, 0) * self:GetSlugShare(slugs, shells))
+    return SiegeConfig.GetHeavyDamage(damage, slugs.Heavy, shells)
 end
 
 function SiegeRules:OnSlugHit(piece, slugs)
@@ -1709,16 +1704,16 @@ function SiegeRules:GetState(match, side)
             Bag = SiegeConfig.GetUpgradePrice(king.Upgrades.Bag, "Bag"),
         },
         -- What each Gunsmith upgrade has added so far
-        GunDamage = side.King.DamageBonus,
+        GunDamage = side.King.DamageBonus * side.King.Shotgun.Blasts,
+        DamageUpgrade = SiegeConfig.Gunsmith.DAMAGE * side.King.Shotgun.Blasts,
         MaxAmmo = side.King:GetMaxAmmo(),
         AmmoUpgrade = SiegeConfig.Gunsmith.AMMO * ShotgunRules.GetAmmoCost(side.King.Shotgun),
         -- Build Mode's stock, the team's
         Barriers = self.Barriers,
         Slugs = king.Slugs,
         LoadSlug = king.LoadSlug,
-        -- The special slugs in the next shot and what they add to its damage
+        -- The special slugs in the next shot
         NextSlugs = nextSlugs,
-        NextSlugShare = nextSlugs and self:GetSlugShare(nextSlugs, ShotgunRules.GetAmmoCost(side.King.Shotgun)) or 0,
         Active = king.Active,
         Repair = self:GetRepair(side),
         Markel = self.Shop and self.Shop:GetMarkelStock(side) or nil,

@@ -372,7 +372,7 @@ local BossConfig = {
             MAX_ACTIVE = 9,
             -- Of the max health of whoever steps on it, at least 1
             HEALTH_SHARE = 0.1,
-            ROOT_TURNS = 1,
+            CRIPPLE_TURNS = 1,
             VULNERABLE_TURNS = 2,
             COOLDOWN = 3,
         },

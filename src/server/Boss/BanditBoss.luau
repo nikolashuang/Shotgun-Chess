@@ -477,7 +477,7 @@ function BanditBoss:CastCripple(unit, cripple)
 
     if self:StrikeTarget(unit, self:GetWhites(), target, Config.Cripple.DAMAGE, Config.Cripple.BLEED_TURNS, hits) then
         if unit.isReal and target.Unit:IsAlive() and not target.Unit.isImmune then
-            target.Unit:Cripple(Config.Cripple.TURNS)
+            target.Unit:Cripple(Config.Cripple.TURNS, match.Turn)
         end
 
         effect.Landing = self:GetTileBehind(target, direction)

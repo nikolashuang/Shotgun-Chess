@@ -72,6 +72,7 @@ local function FormatDamage(value)
 end
 
 -- The run's shotgun damage at each tile of range, close to far, with the run's bonus in it and shown after
+-- Upgrades add to each blast, so the Double Barrel gets them twice
 local function DrawShotgunRow(run, upgrades)
     local shotgunName = run.Shotgun or Players.LocalPlayer:GetAttribute("Shotgun")
     if not ShotgunRules.GetWeapon(shotgunName) then
@@ -82,12 +83,12 @@ local function DrawShotgunRow(run, upgrades)
     local damages = {}
 
     for distance = ShotgunConfig.MIN_RANGE, weapon.MaxRange do
-        table.insert(damages, FormatDamage(ShotgunRules.GetDamage(distance, weapon) * weapon.Blasts + upgrades.Damage))
+        table.insert(damages, FormatDamage((ShotgunRules.GetDamage(distance, weapon) + upgrades.Damage) * weapon.Blasts))
     end
 
     local row = runPanel.Shotgun
     AtlasImage.SetRect(row.Icon, SpriteConfig.Guns[shotgunName].Rect)
-    row.Amount.Text = string.format("%s dmg (%+d)", table.concat(damages, " / "), upgrades.Damage)
+    row.Amount.Text = string.format("%s dmg (%+d)", table.concat(damages, " / "), upgrades.Damage * weapon.Blasts)
 end
 
 function RunPanel.Update(run)

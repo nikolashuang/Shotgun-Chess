@@ -127,7 +127,7 @@ local function Update(state)
     UpdateClock()
 
     if isMyTurn then
-        local held = state.KingCrippled and " - Crippled" or state.KingRooted and " - Rooted" or ""
+        local held = state.KingCrippled and " - Crippled" or ""
         turnLabel.Text = string.format("Turn %d%s", state.Turn, held)
         turnLabel.TextColor3 = PLAYER_COLOR
     elseif state.Phase == "Stunned" then

@@ -365,7 +365,7 @@ end
 -- The King's step costs energy like any action; Assimilate's bonus moves are free
 local function CanMove()
     if not IsMyTurn() then return false end
-    if turnState.KingCrippled or turnState.KingRooted then return false end
+    if turnState.KingCrippled then return false end
     if IsAssimilating() or turnState.FreePlay then return true end
 
     return not turnState.HasMoved and turnState.Energy >= GetMoveCost()
@@ -517,7 +517,7 @@ local function FilterAffordable(piece, tiles)
 end
 
 local function GetCommandMoves(piece)
-    if piece.StatusTurns and (piece.StatusTurns.Cripple > 0 or piece.StatusTurns.Root > 0) then return {} end
+    if piece.StatusTurns and piece.StatusTurns.Cripple > 0 then return {} end
     -- Too close to a rival Disgraced One to move
     if DisgracedEffectsController.IsIntimidated(piece.Team, piece.Rig.Column, piece.Rig.Row) then return {} end
 
@@ -633,16 +633,18 @@ local function GetShotDamage(piece, weapon, shotType)
     local column, row = piece.Rig.Column, piece.Rig.Row
     local damage = ShotgunRules.GetHitDamage(weapon, shotType, BoardRules.GetDistance(kingColumn, kingRow, column, row))
 
-    damage += turnState.NextShotBonus or 0
+    local shotBonus = turnState.NextShotBonus or 0
     -- Unyielding (Monarch) adds to the King's own hits too, until he attacks
-    damage += turnState.KingDamageBonus or 0
-    damage += (turnState.DamageBonus or 0) * (shotType == "Knife" and 1 or weapon.Blasts)
-
+    shotBonus += turnState.KingDamageBonus or 0
+    shotBonus += turnState.DamageBonus or 0
 
     -- Damage upgrades raise Opportunist's bonus too
     if turnState.Class == "Outlaw" and IsIsolated(piece) then
-        damage += OutlawConfig.Opportunist.Damage + (turnState.DamageBonus or 0)
+        shotBonus += OutlawConfig.Opportunist.Damage + (turnState.DamageBonus or 0)
     end
+
+    -- Every bonus adds to each blast, so the Double Barrel gets it twice
+    damage += shotBonus * (shotType == "Knife" and 1 or weapon.Blasts)
 
     if weapon.Pierces and shotType ~= "Knife" then
         local originX, originY = ShotgunRules.GetKingOrigin(kingColumn, kingRow)
@@ -651,9 +653,9 @@ local function GetShotDamage(piece, weapon, shotType)
 
     damage = math.max(damage, 0)
 
-    -- Heavy Slugs loaded for this shot add a share of the hit
-    if turnState.Siege and shotType ~= "Knife" then
-        damage += math.ceil(damage * (turnState.Siege.NextSlugShare or 0))
+    -- Heavy Slugs loaded for this shot add a share of their own shell's damage
+    if turnState.Siege and turnState.Siege.NextSlugs and shotType ~= "Knife" then
+        damage += SiegeConfig.GetHeavyDamage(damage, turnState.Siege.NextSlugs.Heavy, ShotgunRules.GetAmmoCost(weapon))
     end
 
     return ScaleDamage(damage, turnState.ShotScale)
@@ -1410,10 +1412,10 @@ local function OnBossAbility(_, abilityName)
     ShowBoardCall(abilityName .. "!")
 end
 
--- fromColumn, fromRow: the King who threw the bolas (a teammate's Hunter in co-op)
+-- fromColumn, fromRow: the King who threw the bolas (a teammate's Hunter in co-op). Without them they're just shown wrapped
 local function OnPieceStunned(id, isStunned, kind, fromColumn, fromRow)
     -- Bolas fly from the king first, then wrap the piece
-    if isStunned and kind == "Bolas" then
+    if isStunned and kind == "Bolas" and fromColumn then
         BoardEffectsController.ThrowBolas(id, fromColumn, fromRow)
         return
     end
@@ -1467,42 +1469,66 @@ local function OnPieceAdded(id, pieceType, team, column, row, _health, _maxHealt
     ShotgunController.AttachEnemyGun(PieceController.Get(id).Rig.Rig, column, row, shotgunName)
 end
 
--- shotType is only sent for other players' Kings, so a rival's Knife swing doesn't rack the slide
-local function OnEnemyShotFired(shooterId, pellets, hitTiles, damaged, shotType)
+-- shotType and blasts are only sent for other players' Kings: a rival's Knife swing doesn't rack the slide, and his
+-- Double Barrel is seen firing twice, each blast dealing an equal share of the damage
+local function OnEnemyShotFired(shooterId, pellets, hitTiles, damaged, shotType, blasts)
     local shooter = PieceController.Get(shooterId)
     if not shooter then return end
 
+    local blastCount = blasts or 1
+    local shooterColumn, shooterRow = shooter.Rig.Column, shooter.Rig.Row
     local damageByTile = {}
+    local startHealths = {}
 
     for _, result in pairs(damaged) do
+        local target = result.Id and PieceController.Get(result.Id)
+        local targetRig = target and target.Rig or (not result.Id and kingRig) or nil
+
         damageByTile[BoardRules.GetTileName(result.Column, result.Row)] = result
+        startHealths[result] = targetRig and targetRig.Health or result.Health
     end
 
     if shotType == "Slash" then
-        DisgracedEffectsController.PlaySlash(shooter.Rig.Column, shooter.Rig.Row, pellets, damaged)
+        DisgracedEffectsController.PlaySlash(shooterColumn, shooterRow, pellets, damaged)
         pellets = {}
-    else
-        SoundController.Play("Shot")
     end
 
-    ShotgunController.PlayShot(pellets, hitTiles, function(column, row)
-        local result = damageByTile[BoardRules.GetTileName(column, row)]
-        if not result then return end
+    local function PlayBlast(blast)
+        if shotType ~= "Slash" then
+            SoundController.Play("Shot")
+        end
 
-        local function Land()
-            if result.Id then
-                PieceController.ApplyDamage(result.Id, result.Health, result.Death or (shotType == "Slash" and SLASH_DEATH or nil))
-            else
-                DamageKing(result.Health)
+        ShotgunController.PlayShot(pellets, hitTiles, function(column, row)
+            local result = damageByTile[BoardRules.GetTileName(column, row)]
+            if not result then return end
+
+            local function Land()
+                local health = result.Health
+
+                if blast < blastCount then
+                    health = startHealths[result] - (startHealths[result] - result.Health) * blast / blastCount
+                end
+
+                if result.Id then
+                    PieceController.ApplyDamage(result.Id, health, result.Death or (shotType == "Slash" and SLASH_DEATH or nil))
+                else
+                    DamageKing(health)
+                end
             end
-        end
 
-        if result.Delay then
-            task.delay(result.Delay, Land)
-        else
-            Land()
-        end
-    end, shooter.Rig.Column, shooter.Rig.Row, shooter.Rig.Rig, shotType == "Knife")
+            if result.Delay then
+                task.delay(result.Delay, Land)
+            else
+                Land()
+            end
+        end, shooterColumn, shooterRow, shooter.Rig.Rig, shotType == "Knife")
+    end
+
+    PlayBlast(1)
+
+    for blast = 2, blastCount do
+        task.delay(SpeedController.Scale((blast - 1) * BLAST_INTERVAL), PlayBlast, blast)
+    end
 end
 
 -- Another Gunslinger pulling out his revolver or Winchester, or putting it away
@@ -1606,8 +1632,8 @@ function BoardController.Init(actionPanelController)
         -- Untargeted ultimates fire as soon as they're selected
         if AbilityController.OnSelected(actionPanel.SelectedAction) then return end
 
-        if actionPanel.SelectedAction == "Move" and IsMyTurn() and (turnState.KingCrippled or turnState.KingRooted) then
-            ShowWarning(turnState.KingCrippled and "Crippled: can't move" or "Rooted: can't move")
+        if actionPanel.SelectedAction == "Move" and IsMyTurn() and turnState.KingCrippled then
+            ShowWarning("Crippled: can't move")
             actionPanel.ClearSelection()
             return
         end

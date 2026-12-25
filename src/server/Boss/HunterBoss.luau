@@ -392,15 +392,15 @@ local function GetNearestDistance(tiles, column, row)
     return nearest
 end
 
--- Vulnerable adds up with what's left of it, and Rooted only holds the unit in place
-function HunterBoss:Afflict(unit, vulnerableTurns, rootTurns)
+-- Vulnerable adds up with what's left of it, and Crippled only holds the unit in place
+function HunterBoss:Afflict(unit, vulnerableTurns, crippleTurns)
     local match = self.Match
     if not unit:IsAlive() or unit.isImmune then return end
 
     unit:AddVulnerable(vulnerableTurns, match.Phase == "EnemyTurn")
 
-    if rootTurns then
-        unit:Root(rootTurns, match.Turn)
+    if crippleTurns then
+        unit:Cripple(crippleTurns, match.Turn)
     end
 end
 
@@ -486,7 +486,7 @@ function HunterBoss:OnUnitMoved(unit)
         match:SendAll("KingAttacked", nil, health)
     end
 
-    self:Afflict(unit, Config.Traps.VULNERABLE_TURNS, Config.Traps.ROOT_TURNS)
+    self:Afflict(unit, Config.Traps.VULNERABLE_TURNS, Config.Traps.CRIPPLE_TURNS)
 end
 
 -- A commanded piece whose line crosses a trap stops there and springs it; knights jump over them

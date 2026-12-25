@@ -1597,9 +1597,33 @@ local function IsMysteryName(name)
     return table.find(MysteryConfig.ENCOUNTERS, name) ~= nil or ExpeditionConfig.Exclusives[name] ~= nil
 end
 
+-- Dev shortcut: puts the run at the start of an Act's map, dropping whatever was open
+local function JumpToAct(run, act)
+    run.Act = act
+    run.Path = {}
+    run.Encounter = nil
+    run.SavedBattle = nil
+    run.FightEnemies = nil
+    run.Points = ExpeditionRules.GetStartPoints(run.Mode, act)
+end
+
 -- Dev panel: opens any encounter right away on the next node, dropping whatever was left open (for the whole party)
+-- A region's name moves the run to that region and opens its Boss, with every King at full health
 local function DevOpen(group, value)
     local run = group.Lead
+    local bossRegion = ExpeditionConfig.Regions[value]
+
+    if bossRegion then
+        run.Regions[bossRegion.Act] = value
+        JumpToAct(run, bossRegion.Act)
+
+        for _, groupRun in pairs(group.Runs) do
+            groupRun.Health = groupRun.MaxHealth
+        end
+
+        value = "Boss"
+    end
+
     local isMystery = IsMysteryName(value)
     if not isMystery and not DEV_NODE_TYPES[value] then return end
 
@@ -1668,12 +1692,7 @@ local function DevAction(player, action, value)
     elseif action == "DevAct" then
         if not ExpeditionConfig.Acts[value] then return end
 
-        run.Act = value
-        run.Path = {}
-        run.Encounter = nil
-        run.SavedBattle = nil
-        run.FightEnemies = nil
-        run.Points = ExpeditionRules.GetStartPoints(run.Mode, value)
+        JumpToAct(run, value)
     end
 
     ChangedGroup(group)

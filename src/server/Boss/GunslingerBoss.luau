@@ -78,7 +78,7 @@ function GunslingerBoss.new(scale)
     -- He'd rather not fire the same gun twice in a row
     self.LastWeapon = nil
 
-    -- The King on his rope: {Unit, EndTurn, CastTurn, OtherRoot}, or nil
+    -- The King on his rope: {Unit, EndTurn, CastTurn, OtherCripple}, or nil
     self.Tether = nil
 
     self.LassoReadyTurn = 1
@@ -330,19 +330,19 @@ function GunslingerBoss:CastLasso(unit)
         Unit = unit,
         CastTurn = match.Turn,
         EndTurn = match.Turn + Config.Lasso.TURNS,
-        OtherRoot = unit.RootTurns,
+        OtherCripple = unit.CrippleTurns,
     }
 
-    unit:Root(Config.Lasso.TURNS, match.Turn)
+    unit:Cripple(Config.Lasso.TURNS, match.Turn)
 end
 
--- The rope comes off, and so does its Rooted; one from anywhere else keeps what it had left
+-- The rope comes off, and so does its Crippled; one from anywhere else keeps what it had left
 function GunslingerBoss:RemoveTether()
     local tether = self.Tether
     if not tether then return end
 
     self.Tether = nil
-    tether.Unit.RootTurns = math.max(tether.OtherRoot - (self.Match.Turn - tether.CastTurn), 0)
+    tether.Unit.CrippleTurns = math.max(tether.OtherCripple - (self.Match.Turn - tether.CastTurn), 0)
     self:SendEffect("LassoEnd", {})
 end
 
@@ -406,7 +406,7 @@ function GunslingerBoss:GetBestDynamite(targets, byTile)
 
                 if distance <= DynamiteConfig.BLAST then
                     if other.isKing then
-                        local isHeld = other.Unit:IsRooted() or other.Unit:IsCrippled()
+                        local isHeld = other.Unit:IsCrippled()
                         score += AI.DYNAMITE_KING_VALUE * (isHeld and AI.DYNAMITE_HELD_SCALE or 1) * other.Chance
                     else
                         score += AI.DYNAMITE_SUMMON_VALUE * other.Chance

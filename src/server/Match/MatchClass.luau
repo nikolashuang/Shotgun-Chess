@@ -52,7 +52,7 @@ local SCOUT_TRAP_ID_START = 200000
 local ArtifactPool = ExpeditionConfig.Artifacts.Pool
 
 -- Statuses shown over health bars, by the unit's field that counts their turns
-local STATUS_FIELDS = {Bleed = "BleedTurns", Cripple = "CrippleTurns", Root = "RootTurns", Vulnerable = "VulnerableTurns", HighNoon = "HighNoonTurns"}
+local STATUS_FIELDS = {Bleed = "BleedTurns", Cripple = "CrippleTurns", Vulnerable = "VulnerableTurns", HighNoon = "HighNoonTurns"}
 
 -- Horn Flute and Cavalry Drape let these actions be used more than once a turn
 local REPEAT_ARTIFACTS = {Command = "HornFlute", Summon = "CavalryDrape"}
@@ -501,7 +501,6 @@ function MatchClass:GetTurnState(side)
         HideThreats = self.HideThreats or nil,
         KingStunned = side.King:IsStunned(),
         KingCrippled = side.King:IsCrippled(),
-        KingRooted = side.King:IsRooted(),
         -- Ended, but the team is still going, so the End Turn can be taken back
         CanResume = self:CanResumeTurn(side),
         -- Co-op and 2v2: who on this side's team has ended their turn, shown under End Turn
@@ -596,7 +595,8 @@ function MatchClass:SyncStatus()
         end
 
         -- Unyielding shows its extra damage instead of turns: a Monarch's on his team, or the Monarch boss's on his army
-        turns.Unyielding = self:GetAllyBonus(unit) + (unit.UnyieldingDamage or 0)
+        -- A King's gun adds it to each blast
+        turns.Unyielding = self:GetAllyBonus(unit) * (unit.Shotgun and unit.Shotgun.Blasts or 1) + (unit.UnyieldingDamage or 0)
         isChanged = isChanged or (shown.Unyielding or 0) ~= turns.Unyielding
 
         if isChanged then
@@ -665,7 +665,6 @@ local function ApplySavedStatus(unit, saved)
     unit.BurnDamage = saved.BurnDamage or 0
     unit.BurnTurns = saved.BurnTurns or 0
     unit.CrippleTurns = saved.CrippleTurns or 0
-    unit.RootTurns = saved.RootTurns or 0
     unit.VulnerableTurns = saved.VulnerableTurns or 0
     -- Regional pieces' cooldowns and the half of the board a Regent watches
     unit.SnipeTurn = saved.SnipeTurn
@@ -693,7 +692,6 @@ local function GetSavedStatus(unit, saved)
     saved.BurnDamage = unit.BurnDamage
     saved.BurnTurns = unit.BurnTurns
     saved.CrippleTurns = unit.CrippleTurns
-    saved.RootTurns = unit.RootTurns
     saved.VulnerableTurns = unit.VulnerableTurns
     -- Pieces get new ids when a saved board is set up again; the old one links a Scout to its traps
     saved.SavedId = unit.Id
@@ -1469,10 +1467,9 @@ function MatchClass:CastAbility(side, method, payload)
     return true
 end
 
--- Crippled, Rooted, or Intimidated (Disgraced One, a unit too close to an enemy King with it): it can attack but not
--- move
+-- Crippled, or Intimidated (Disgraced One, a unit too close to an enemy King with it): it can attack but not move
 function MatchClass:IsMoveBlocked(unit)
-    if unit:IsCrippled() or unit:IsRooted() then return true end
+    if unit:IsCrippled() then return true end
 
     for _, side in pairs(self.Sides) do
         if side.Team ~= unit.Team and self:CallAbility(side, "BlocksMove", unit) then return true end
@@ -1511,8 +1508,8 @@ function MatchClass:InterceptPath(side, piece, column, row)
     return BossAbilityService.InterceptPath(self.Boss, piece, column, row)
 end
 
--- kind is the look of the stun ("Stars" or "Bolas"); bolas are thrown on the attacker's and their teammates'
--- screens, flying from the attacker's King, while rivals only see stars
+-- kind is the look of the stun ("Stars" or "Bolas"); bolas fly from the attacker's King on their and their teammates'
+-- screens, and everyone else sees them wrapped round the piece
 function MatchClass:StunPiece(piece, turns, kind, attacker)
     piece:Stun(turns)
     piece.isStunShown = true
@@ -1531,11 +1528,8 @@ function MatchClass:StunPiece(piece, turns, kind, attacker)
         end
 
         local look = kind or "Stars"
-        if look == "Bolas" and (not attacker or side.Team ~= attacker.Team) then
-            look = "Stars"
-        end
 
-        if look == "Bolas" then
+        if look == "Bolas" and attacker and side.Team == attacker.Team then
             self:SendTo(side, "PieceStunned", piece.Id, true, look, attacker.King.Column, attacker.King.Row)
         else
             self:SendTo(side, "PieceStunned", piece.Id, true, look)
@@ -2232,7 +2226,9 @@ function MatchClass:Fire(side, targetX, targetY, mode)
     end)
 
     -- Bonuses are worked out before anyone is hit, so a kill can't change whether a neighbor counts as isolated
+    -- Every bonus adds to each blast, so a Double Barrel gets it twice
     local bonuses = {}
+    local blasts = shotType == "Knife" and 1 or weapon.Blasts
     local originX, originY = ShotgunRules.GetKingOrigin(king.Column, king.Row)
 
     for _, piece in ipairs(targets) do
@@ -2241,8 +2237,8 @@ function MatchClass:Fire(side, targetX, targetY, mode)
         -- Unyielding (Monarch) adds to the King's own hits too
         bonuses[piece] += self:GetAllyBonus(king)
 
-        -- Gun Maintenance adds to each blast, so a Double Barrel gets it twice
-        bonuses[piece] += king.DamageBonus * (shotType == "Knife" and 1 or weapon.Blasts)
+        bonuses[piece] += king.DamageBonus
+        bonuses[piece] *= blasts
 
         -- Piercing blasts (Deadly Rounds) lose damage for every enemy they pass through on the way
         if weapon.Pierces and shotType ~= "Knife" then
@@ -2314,7 +2310,7 @@ function MatchClass:Fire(side, targetX, targetY, mode)
             table.insert(seen, {Id = hit.Piece ~= other.King and hit.Piece.Id or nil, Column = hit.Column, Row = hit.Row, Health = hit.Health})
         end
 
-        self:SendTo(other, "EnemyShotFired", king.Id, pellets, hitTiles, seen, shotType)
+        self:SendTo(other, "EnemyShotFired", king.Id, pellets, hitTiles, seen, shotType, blasts)
     end
 
     -- Knocked back enemies can land in traps
@@ -2768,14 +2764,12 @@ function MatchClass:StartEnemyTurn()
             king:TickStun()
         end
 
-        king.CrippleTurns = math.max(king.CrippleTurns - 1, 0)
-        king:TickRoot(self.Turn)
+        king:TickCripple(self.Turn)
     end
 
     for _, piece in pairs(self.Pieces) do
         if piece.Team == "White" and piece.Type ~= "King" then
-            piece.CrippleTurns = math.max(piece.CrippleTurns - 1, 0)
-            piece:TickRoot(self.Turn)
+            piece:TickCripple(self.Turn)
         end
     end
 

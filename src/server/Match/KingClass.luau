@@ -43,7 +43,6 @@ function KingClass.new(player, column, row, shotgunName, className, team)
     self.BurnDamage = 0
     self.BurnTurns = 0
     self.CrippleTurns = 0
-    self.RootTurns = 0
     self.VulnerableTurns = 0
     self.HighNoonTurns = 0
 
@@ -53,14 +52,12 @@ function KingClass.new(player, column, row, shotgunName, className, team)
     return self
 end
 
--- Bleed, Cripple, Root, Vulnerable and stun work the same as on pieces
+-- Bleed, Cripple, Vulnerable and stun work the same as on pieces
 KingClass.ApplyBleed = PieceClass.ApplyBleed
 KingClass.ApplyBurn = PieceClass.ApplyBurn
 KingClass.Cripple = PieceClass.Cripple
 KingClass.IsCrippled = PieceClass.IsCrippled
-KingClass.Root = PieceClass.Root
-KingClass.IsRooted = PieceClass.IsRooted
-KingClass.TickRoot = PieceClass.TickRoot
+KingClass.TickCripple = PieceClass.TickCripple
 KingClass.AddVulnerable = PieceClass.AddVulnerable
 KingClass.IsVulnerable = PieceClass.IsVulnerable
 KingClass.TickVulnerable = PieceClass.TickVulnerable

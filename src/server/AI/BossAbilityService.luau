@@ -103,7 +103,7 @@ function Classes.Monarch.Use(boss, kind)
         match:SendAll("AbilitySound", "Morale")
     else
         local weapon = ShotgunRules.GetWeapon(ShotgunConfig.ENEMY_KING, boss.ClassName)
-        boss.DamageBonus = math.ceil(ShotgunRules.GetFullDamage(weapon, 0) * MonarchConfig.Unyielding.DamageShare)
+        boss.DamageBonus = math.ceil(ShotgunRules.GetShellDamage(weapon, 0) * MonarchConfig.Unyielding.DamageShare)
         match:SendAll("AbilitySound", "Unyielding")
     end
 
