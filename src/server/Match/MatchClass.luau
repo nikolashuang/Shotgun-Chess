@@ -27,6 +27,7 @@ local BossConfig = require(ReplicatedStorage.Shared.Boss.BossConfig)
 
 -- Each class's passive, special and ultimate live in its own component
 local ClassComponents = {
+    Classic = require(script.Parent.Classes.ClassicClass),
     Reaper = require(script.Parent.Classes.ReaperClass),
     Hunter = require(script.Parent.Classes.HunterClass),
     Gunslinger = require(script.Parent.Classes.GunslingerClass),
@@ -57,13 +58,8 @@ local STATUS_FIELDS = {Bleed = "BleedTurns", Cripple = "CrippleTurns", Vulnerabl
 -- Horn Flute and Cavalry Drape let these actions be used more than once a turn
 local REPEAT_ARTIFACTS = {Command = "HornFlute", Summon = "CavalryDrape"}
 
--- Siege's dolls scale a hit by a share (side.ShotScale, SummonScale, TakenScale), rounded to the nearest point and
--- never below 1
-local function ScaleDamage(amount, scale)
-    if not scale or scale == 1 or amount <= 0 then return amount end
-
-    return math.max(math.floor(amount * scale + 0.5), 1)
-end
+-- For side.ShotScale, SummonScale, TakenScale and AbilityScale
+local ScaleDamage = ShotgunRules.ScaleDamage
 
 local EnergyConfig = CombatConfig.Energy
 local UltimateConfig = CombatConfig.Ultimate
@@ -489,6 +485,7 @@ function MatchClass:GetTurnState(side)
         ShotgunTuning = side.King.Tuning,
         Class = side.ClassName,
         Shotgun = side.King.ShotgunName,
+        GunSkin = side.King.GunSkin,
         Ammo = side.King.Ammo,
         MaxAmmo = side.King:GetMaxAmmo(),
         Heat = self:HasArtifact("FlameDoll", side) and side.Heat or nil,
@@ -520,6 +517,7 @@ function MatchClass:GetTurnState(side)
         SummonDamageBonus = side.SummonBonus and side.SummonBonus.Damage or 0,
         -- Siege's dolls scale the King's and summons' hits, so the damage previews do too
         ShotScale = side.ShotScale,
+        AbilityScale = side.AbilityScale,
         SummonScale = side.SummonScale,
         SummonHealthBonus = side.SummonBonus and side.SummonBonus.Health or 0,
         SummonCosts = self:GetSummonCosts(side),
@@ -823,8 +821,8 @@ function MatchClass:Setup()
         local king = side.King
         side:Send("KingMoved", king.Column, king.Row)
 
-        -- Other Kings come with their shotgun and class so everyone can see what they are running and wearing
-        self:SendOthers(side, "PieceAdded", king.Id, king.Type, king.Team, king.Column, king.Row, king.Health, king.MaxHealth, king.ShotgunName, nil, side.ClassName)
+        -- Other Kings come with their shotgun, its skin and their class so everyone can see what they are running and wearing
+        self:SendOthers(side, "PieceAdded", king.Id, king.Type, king.Team, king.Column, king.Row, king.Health, king.MaxHealth, king.ShotgunName, nil, side.ClassName, nil, king.GunSkin)
     end
 
     local newIds = {}
@@ -1225,6 +1223,11 @@ function MatchClass:GetTakenDamage(unit, amount)
     return math.round(amount * (1 + BossConfig.Hunter.Vulnerable.DAMAGE))
 end
 
+-- A King's ability hit with the Hunter's Souvenir's stacks on it (the dolls only scale shots)
+function MatchClass:GetAbilityDamage(side, amount)
+    return ScaleDamage(amount, side.AbilityScale)
+end
+
 -- attacker is the side dealing the damage, if any; isKingHit marks damage that builds that side's ultimate charge:
 -- its King's own weapons (shotgun, knife, bleed, revolver) and attacks by the pieces it summoned
 -- fromRow is the row the hit comes from, for a Guard Pawn's shield (nil for hits it can't block)
@@ -1241,6 +1244,11 @@ function MatchClass:DamagePiece(piece, amount, attacker, isKingHit, fromRow, isT
     if piece.isClone then return self.Rules:BreakClone(piece, amount) end
 
     amount = self:GetTakenDamage(piece, amount)
+
+    -- Resolve (Classic) on a duel King
+    if piece.Type == "King" then
+        amount = ClassConfig.ReduceDamage(piece.ClassName, amount)
+    end
 
     -- A Guard Pawn's shield takes the whole hit, even the one that breaks it
     if fromRow and self:IsShieldBlocked(piece, fromRow) then
@@ -1929,8 +1937,8 @@ function MatchClass:ShareDamage(side, target, amount)
     end
 end
 
--- A Black piece killed by the player: the Stealth Cloth hides the King after his own kills, and the Gluttonous
--- Doll counts every kill except pieces a Necromancer raised
+-- A Black piece killed by the player: the Stealth Cloth hides the King after his own kills, and the Soul Lantern and
+-- the Gluttonous Doll count every kill except pieces a Necromancer raised
 function MatchClass:OnPlayerKill(attacker, piece, isKingHit)
     if attacker.Team ~= "White" then return end
 
@@ -1939,10 +1947,24 @@ function MatchClass:OnPlayerKill(attacker, piece, isKingHit)
         self:SendHidden(attacker, true)
     end
 
-    if piece.isRaised or not self:HasArtifact("GluttonousDoll", attacker) then return end
+    if piece.isRaised then return end
+
+    local log = attacker.ArtifactLog
+
+    if self:HasArtifact("SoulLantern", attacker) then
+        local lantern = ArtifactPool.SoulLantern
+        log.LanternKills += 1
+
+        if log.LanternKills >= lantern.KILLS then
+            log.LanternKills -= lantern.KILLS
+            attacker:AddEnergy(lantern.ENERGY)
+            self:ShowArtifact("SoulLantern", attacker)
+        end
+    end
+
+    if not self:HasArtifact("GluttonousDoll", attacker) then return end
 
     local doll = ArtifactPool.GluttonousDoll
-    local log = attacker.ArtifactLog
     log.GluttonKills += 1
 
     if log.GluttonKills < doll.KILLS then return end
@@ -2352,6 +2374,9 @@ function MatchClass:Fire(side, targetX, targetY, mode)
 
     side.NextShotBonus = 0
 
+    -- A kill that adds a Hunter's Souvenir stack only counts from the next shot
+    local shotScale = side.ShotScale
+
     for _, piece in ipairs(targets) do
         local column, row = piece.Column, piece.Row
         local distance = BoardRules.GetDistance(king.Column, king.Row, column, row)
@@ -2362,7 +2387,7 @@ function MatchClass:Fire(side, targetX, targetY, mode)
             hitDamage += self.Rules:GetSlugDamage(slugs, hitDamage, shotShells)
         end
 
-        hitDamage = ScaleDamage(hitDamage, side.ShotScale)
+        hitDamage = ScaleDamage(hitDamage, shotScale)
 
         -- A hit on a Guard Pawn's shield leaves no bleed, burn, slug effect or knockback
         local isGuarded = self:IsShieldBlocked(piece, king.Row)
@@ -2639,9 +2664,9 @@ function MatchClass:Command(side, pieceId, column, row)
         local isKill = self:DamagePiece(target, damage, side, true, piece.Row)
         local isCapture = isKill and not PieceRules.IsWide(target.Type)
 
-        if isKill and not self.isFreePlay and self:HasArtifact("HuntersSouvenir", side) then
-            side:AddEnergy(ArtifactPool.HuntersSouvenir.ENERGY)
-            self:ShowArtifact("HuntersSouvenir", side)
+        if isKill and not self.isFreePlay and self:HasArtifact("PieceOffering", side) then
+            side:AddEnergy(ArtifactPool.PieceOffering.ENERGY)
+            self:ShowArtifact("PieceOffering", side)
         end
 
         if isCapture then
@@ -2942,7 +2967,10 @@ function MatchClass:StartEnemyTurn()
     -- The rest wait until the King has been dragged in; like the other animations, that follows the player's speed setting
     local graspTime = graspCount * GraveConfig.GRASP_TIME / (self.Player:GetAttribute("GameSpeed") or 1)
 
-    task.delay(MatchConfig.ENEMY_THINK_TIME + graspTime, function()
+    -- The Monarch's Royal Decree keeps pace with its sound, so it takes the same time at any speed
+    local castTime = self.Rules and self.Rules.CastTime or 0
+
+    task.delay(MatchConfig.ENEMY_THINK_TIME + graspTime + castTime, function()
         if not self.isActive then return end
         if self.Turn ~= turn then return end
 
@@ -3683,6 +3711,9 @@ function MatchClass:HurtKing(side, amount)
     elseif amount > 0 and self:HasArtifact("DoubleEdgedDoll", side) then
         amount += ArtifactPool.DoubleEdgedDoll.TAKEN
     end
+
+    -- Resolve (Classic)
+    amount = ClassConfig.ReduceDamage(king.ClassName, amount)
 
     -- Siege's Vigor Potions
     if self.Rules and self.Rules.ReduceDamage then

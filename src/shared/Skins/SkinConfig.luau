@@ -1,29 +1,45 @@
--- Cosmetic skins and the crates that drop them
+-- Cosmetic skins and the crates that drop them. Skins never change stats, hitboxes or timings
 -- Board skins color the light and dark tiles; Epic and Legendary boards also show one pixel image of the whole board
 -- (art/skins/boards, 16 pixels per tile, row 10 at the top), each tile cut to its own square; 0 until uploaded
 local SkinConfig = {
     DEFAULT_BOARD = "Classic",
+    DEFAULT_GUN = "Default",
 
-    -- Lowest to highest; a rarity a crate has no skins for drops the next one down instead
-    RARITY_ORDER = {"Common", "Rare", "Epic", "Legendary"},
+    -- Lowest to highest
+    RARITY_ORDER = {"Common", "Uncommon", "Rare", "Epic", "Legendary"},
     Rarities = {
-        Common = {DisplayName = "Common", Color = Color3.fromHex("E9E3D6"), Weight = 80},
-        Rare = {DisplayName = "Rare", Color = Color3.fromHex("6FA8DC"), Weight = 15},
-        Epic = {DisplayName = "Epic", Color = Color3.fromHex("B07CD8"), Weight = 4.5},
-        Legendary = {DisplayName = "Legendary", Color = Color3.fromHex("F2B544"), Weight = 0.5},
+        Common = {DisplayName = "Common", Color = Color3.fromHex("E9E3D6")},
+        Uncommon = {DisplayName = "Uncommon", Color = Color3.fromHex("8CC084")},
+        Rare = {DisplayName = "Rare", Color = Color3.fromHex("6FA8DC")},
+        Epic = {DisplayName = "Epic", Color = Color3.fromHex("B07CD8")},
+        Legendary = {DisplayName = "Legendary", Color = Color3.fromHex("F2B544")},
     },
 
     -- Duplicates refund this share of the gold paid for that crate
     DUPLICATE_REFUND = 0.1,
 
+    -- Every crate is its own roll: it has its own Odds and only drops skins of its own Kind. A crate without Odds stays
+    -- closed (gun and piece crates aren't designed yet). A rarity its Kind has no skins for drops the next one down
     CRATE_ORDER = {"Gameboard", "Shotgun", "Piece"},
     Crates = {
-        Gameboard = {DisplayName = "Gameboard Crate", Kind = "Board", Price = 1000, TenPrice = 8000},
+        Gameboard = {DisplayName = "Gameboard Crate", Kind = "Board", Price = 1000, TenPrice = 8000,
+            Odds = {Common = 80, Rare = 15, Epic = 4.5, Legendary = 0.5}},
         Shotgun = {DisplayName = "Gun Skin Crate", Kind = "Shotgun", Price = 1000, TenPrice = 8000},
         Piece = {DisplayName = "Piece Skin Crate", Kind = "Piece", Price = 1000, TenPrice = 8000},
     },
 
-    -- Kind -> skin list; Shotgun and Piece skins aren't designed yet, so their crates can't open
+    -- Painted by art/tools/build_gun_skins.py over the guns' own sprites. Detail is sheet pixels per sprite pixel
+    GUN_SHEETS = {
+        Basic = {AssetId = "rbxassetid://123433428974023", Detail = 1},
+        Rare = {AssetId = "rbxassetid://86959423485930", Detail = 4},
+    },
+    -- In sprite pixels: each gun's X on a sheet, and the height of a row. A skin's Row is a pair: unflipped, then flipped
+    GUN_SHEET_LAYOUT = {
+        Columns = {Pump = 0, DoubleBarrel = 42, BuckBarrel = 78, LongBarrel = 124, KnifeShotty = 180},
+        RowHeight = 18,
+    },
+
+    -- Kind -> skin list
     Skins = {
         Board = {
             Classic = {DisplayName = "Classic", Rarity = "Common", Starter = true},
@@ -63,7 +79,31 @@ local SkinConfig = {
                 },
             },
         },
-        Shotgun = {},
+        -- A gun skin fits every shotgun. Sheet and Row say where it's painted; Colors recolors the moving parts' filler
+        -- pixels (GunPartsConfig), original hex -> the skin's. Guns = {Pump = {...}} overrides any of them for one gun
+        Shotgun = {
+            Default = {DisplayName = "Default", Rarity = "Common", Starter = true},
+
+            Crimson = {DisplayName = "Crimson", Rarity = "Common", Sheet = "Basic", Row = 0},
+            Azure = {DisplayName = "Azure", Rarity = "Common", Sheet = "Basic", Row = 1},
+            Onyx = {DisplayName = "Onyx", Rarity = "Common", Sheet = "Basic", Row = 2,
+                Colors = {["4E566B"] = "4A4654", ["8A93A6"] = "706B7A"}},
+            Moss = {DisplayName = "Moss", Rarity = "Common", Sheet = "Basic", Row = 3},
+
+            Battleworn = {DisplayName = "Battleworn", Rarity = "Uncommon", Sheet = "Basic", Row = 4,
+                Colors = {["171D32"] = "1F1D22", ["4E566B"] = "55524F", ["8A93A6"] = "7D7B78"}},
+            Gilded = {DisplayName = "Gilded", Rarity = "Uncommon", Sheet = "Basic", Row = 5,
+                Colors = {["171D32"] = "2A1A14", ["4E566B"] = "C08A2A", ["8A93A6"] = "F0BE4A"}},
+            Jade = {DisplayName = "Jade", Rarity = "Uncommon", Sheet = "Basic", Row = 6,
+                Colors = {["171D32"] = "0F2420", ["4E566B"] = "1F7355", ["8A93A6"] = "3FA277"}},
+
+            Porcelain = {DisplayName = "Porcelain", Rarity = "Rare", Sheet = "Rare", Row = 0,
+                Colors = {["171D32"] = "18234A", ["4E566B"] = "E4E4E2", ["8A93A6"] = "9DB6E4"}},
+            DragonEtching = {DisplayName = "Dragon Etching", Rarity = "Rare", Sheet = "Rare", Row = 1,
+                Colors = {["171D32"] = "15131A", ["4E566B"] = "2B2B35", ["8A93A6"] = "E3AE3E"}},
+            Sovereign = {DisplayName = "Sovereign", Rarity = "Rare", Sheet = "Rare", Row = 2,
+                Colors = {["171D32"] = "141219", ["4E566B"] = "2A2B37", ["8A93A6"] = "D8A83F"}},
+        },
         Piece = {},
     },
 
@@ -74,6 +114,7 @@ local SkinConfig = {
     BOARD_IMAGE_TILES = 10,
 
     BOARD_ORDER = {"Classic", "Crimson", "Azure", "Onyx", "Moss", "BlackGold", "IvoryCrimson", "Buckshot", "Ruined", "Castle", "Shrine"},
+    GUN_ORDER = {"Default", "Crimson", "Azure", "Onyx", "Moss", "Battleworn", "Gilded", "Jade", "Porcelain", "DragonEtching", "Sovereign"},
 }
 
 -- Starter skins are owned by everyone and never drop
@@ -93,7 +134,7 @@ end
 
 function SkinConfig.CanOpen(crateId)
     local crate = SkinConfig.Crates[crateId]
-    if not crate then return false end
+    if not crate or not crate.Odds then return false end
 
     for _, rarity in ipairs(SkinConfig.RARITY_ORDER) do
         if #SkinConfig.GetDroppable(crate.Kind, rarity) > 0 then return true end
@@ -108,7 +149,7 @@ function SkinConfig.Roll(crateId, rarityRoll, skinRoll)
     local total = 0
 
     for _, rarity in ipairs(SkinConfig.RARITY_ORDER) do
-        total += SkinConfig.Rarities[rarity].Weight
+        total += crate.Odds[rarity] or 0
     end
 
     -- Highest rarity first, so the rare end of the roll is checked against the smallest weights
@@ -117,7 +158,10 @@ function SkinConfig.Roll(crateId, rarityRoll, skinRoll)
 
     for i = #SkinConfig.RARITY_ORDER, 1, -1 do
         local rarity = SkinConfig.RARITY_ORDER[i]
-        threshold -= SkinConfig.Rarities[rarity].Weight
+        local weight = crate.Odds[rarity]
+        if not weight then continue end
+
+        threshold -= weight
 
         if rarityRoll * total >= threshold then
             picked = rarity

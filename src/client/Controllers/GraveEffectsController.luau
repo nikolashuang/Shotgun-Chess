@@ -17,6 +17,10 @@ local DRAG_SHARE = 0.28
 local OPEN_SHARE = 0.55
 local RISE_SHARE = 0.42
 
+-- Seconds into its sound that it bursts, timed to the hand closing. The sound plays at one speed, so on a faster Speed
+-- setting it just starts sooner
+local SOUND_BURST = 0.4
+
 -- In tiles
 -- How far the hand sits past the King, so its fingers reach the end of the way
 local HAND_REACH = 0.05
@@ -238,8 +242,15 @@ local function PlayGrasp(grasp, token)
     TornGround.New(path)
 
     local hand = nil
+    local windupTime = total * WINDUP_SHARE
+    local hasSounded = false
 
-    local isDone = Animate(total * WINDUP_SHARE, token, function(windupAlpha)
+    local isDone = Animate(windupTime, token, function(windupAlpha)
+        if windupAlpha * windupTime >= windupTime - SOUND_BURST and not hasSounded then
+            hasSounded = true
+            SoundController.Play("DeathsGrasp")
+        end
+
         TornGround.Open(path, windupAlpha / OPEN_SHARE * path.Length)
         casterRig:SetTilt(-lean * math.min(windupAlpha * 2, 1))
 

@@ -79,6 +79,10 @@ function PieceRules.IsJumper(pieceType)
     return JUMPERS[pieceType] == true
 end
 
+function PieceRules.IsSlider(pieceType)
+    return SLIDES[pieceType] ~= nil
+end
+
 function PieceRules.GetForward(team)
     return team == "White" and 1 or -1
 end

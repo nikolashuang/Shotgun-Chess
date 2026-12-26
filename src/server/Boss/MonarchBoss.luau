@@ -2,6 +2,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local BoardRules = require(ReplicatedStorage.Shared.Board.BoardRules)
 local PieceRules = require(ReplicatedStorage.Shared.Board.PieceRules)
+local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local BossConfig = require(ReplicatedStorage.Shared.Boss.BossConfig)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 local BossState = require(script.Parent.BossState)
@@ -9,7 +10,7 @@ local BossState = require(script.Parent.BossState)
 local Config = BossConfig.Monarch
 local Points = ExpeditionConfig.Enemies.Points
 local FORWARD = PieceRules.GetForward("Black")
-local SAVED_FIELDS = {"isPhaseTwo", "ShieldEndTurn", "ScepterMarks", "ScepterFrom", "Horn", "UnyieldingEndTurn", "UnyieldingReadyTurn"}
+local SAVED_FIELDS = {"isPhaseTwo", "ShieldEndTurn", "ScepterMarks", "ScepterFrom", "ScepterAim", "Horn", "UnyieldingEndTurn", "UnyieldingReadyTurn"}
 
 -- Monarch commands his army instead of shooting. He summons formations (Royal Decree), and at 35%
 -- health brings in Maiden's Plan behind a shield. Every attack he orders is marked a turn or more ahead (Royal
@@ -51,6 +52,8 @@ function MonarchBoss.new(scale)
     self.JudgementMarks = {}
     -- Monarch's tile when he wound up the swing, where it's drawn from even if he has moved since
     self.ScepterFrom = nil
+    -- The tile he swings toward
+    self.ScepterAim = nil
     -- The arrow barrage on its way: {Column, Row, TurnsLeft} around its center
     self.Horn = nil
 
@@ -59,6 +62,9 @@ function MonarchBoss.new(scale)
     self.UnyieldingIds = {}
     self.UnyieldingEndTurn = nil
     self.UnyieldingReadyTurn = 1
+
+    -- Extra seconds the enemies wait this turn, for his cast to finish
+    self.CastTime = 0
 
     return self
 end
@@ -232,6 +238,8 @@ function MonarchBoss:CastDecree()
     if #options == 0 then return end
 
     self:SpawnFormation(options[match.Random:NextInteger(1, #options)])
+    self.CastTime = decree.CAST_TIME
+    match:SendAll("MonarchFx", {Kind = "Decree", KingId = self.King.Id})
 end
 
 -- Maiden's Plan: once, the moment Monarch drops to 35%. It ignores the army limit and ends Royal Decree
@@ -241,6 +249,7 @@ function MonarchBoss:StartPhaseTwo()
 
     self.isPhaseTwo = true
     self:SpawnFormation("MaidensPlan")
+    self.Match:SendAll("AbilitySound", "MaidensPlan")
 
     king.Shield = (king.Shield or 0) + self:Scale(plan.SHIELD)
     -- Through this player turn and the next, then gone at the start of that enemy turn
@@ -323,6 +332,7 @@ function MonarchBoss:CastMorale()
     end
 
     if #self.MoraleIds > 0 then
+        match:SendAll("AbilitySound", "Morale")
         self:Announce("Morale")
     end
 end
@@ -358,6 +368,7 @@ function MonarchBoss:CastUnyielding()
 
     self.UnyieldingEndTurn = match.Turn + unyielding.TURNS
     self.UnyieldingReadyTurn = match.Turn + unyielding.COOLDOWN
+    match:SendAll("AbilitySound", "Unyielding")
     self:Announce("Unyielding")
 end
 
@@ -440,7 +451,7 @@ function MonarchBoss:ResolveScepter()
     local damage = self:Scale(self.isPhaseTwo and scepter.PHASE_TWO_DAMAGE or scepter.DAMAGE)
     local struck = {}
 
-    self.Match:SendAll("MonarchFx", {Kind = "Scepter", Column = self.ScepterFrom[1], Row = self.ScepterFrom[2], KingId = self.King.Id})
+    self.Match:SendAll("MonarchFx", {Kind = "Scepter", Column = self.ScepterFrom[1], Row = self.ScepterFrom[2], Aim = self.ScepterAim, KingId = self.King.Id})
 
     for _, mark in ipairs(marks) do
         self:StrikeTile(mark.Column, mark.Row, damage, struck)
@@ -457,6 +468,7 @@ function MonarchBoss:ResolveJudgement()
     self.JudgementMarks = {}
 
     local struckPieces = {}
+    local hasStruck = false
 
     for _, mark in ipairs(marks) do
         local piece = match.Pieces[mark.PieceId]
@@ -465,10 +477,18 @@ function MonarchBoss:ResolveJudgement()
         if isReady then
             struckPieces[piece] = true
 
-            if match:GetWhiteKingAt(mark.Column, mark.Row) or match:GetPieceAt(mark.Column, mark.Row) then
+            local target = match:GetPieceAt(mark.Column, mark.Row)
+
+            if match:GetWhiteKingAt(mark.Column, mark.Row) or target then
+                hasStruck = hasStruck or not target or target.Team == "White"
                 match:EnemyAttack(piece, mark.Column, mark.Row)
             end
         end
+    end
+
+    -- One sound for the whole volley, however many pieces strike
+    if hasStruck then
+        match:SendAll("MonarchFx", {Kind = "Judgement"})
     end
 
     for piece in pairs(struckPieces) do
@@ -498,31 +518,57 @@ function MonarchBoss:AimHorn()
     self:Announce("King's Horn")
 end
 
-local function IsWhiteAt(match, column, row)
-    if match:GetWhiteKingAt(column, row) then return true end
+-- The bosses' shared swing toward a tile (BossConfig.Swing); it isn't stopped by what it hits
+function MonarchBoss:GetSlashTiles(column, row)
+    local king = self.King
+    local _, tiles = ShotgunRules.GetFireResult(king.Column, king.Row, column - 0.5, row - 0.5, BossConfig.GetSwingWeapon(), "Normal")
 
-    local piece = match:GetPieceAt(column, row)
-    return piece ~= nil and piece.Team == "White"
+    return self.Match:GetReachableTiles(king.Column, king.Row, tiles or {})
 end
 
--- Royal Scepter: wound up when a white unit stands in the 3 tiles in front of him
-function MonarchBoss:AimScepter()
+-- What a swing over the tiles would hit right now: Kings count for more than summons
+function MonarchBoss:GetScepterValue(tiles)
     local match = self.Match
-    local king = self.King
-    local row = king.Row + FORWARD
-    local tiles = {}
-    local hasTarget = false
+    local value = 0
 
-    for column = king.Column - 1, king.Column + 1 do
-        if BoardRules.IsOnBoard(column, row) then
-            table.insert(tiles, {Column = column, Row = row})
-            hasTarget = hasTarget or IsWhiteAt(match, column, row)
+    for _, tile in ipairs(tiles) do
+        local side = match:GetWhiteKingAt(tile.Column, tile.Row)
+        local piece = match:GetPieceAt(tile.Column, tile.Row)
+
+        if side then
+            value += match:IsKingHidden(side.King) and 0 or Config.KING_VALUE
+        elseif piece and piece.Team == "White" then
+            value += 1
         end
     end
 
-    if hasTarget then
-        self.ScepterMarks = tiles
-        self.ScepterFrom = {king.Column, king.Row}
+    return value
+end
+
+-- Royal Scepter: wound up in whichever direction would hit the most, when a white unit is in reach
+function MonarchBoss:AimScepter()
+    local king = self.King
+    local range = BossConfig.Swing.RANGE
+    local bestValue = 0
+
+    for column = king.Column - range, king.Column + range do
+        for row = king.Row - range, king.Row + range do
+            local isOwn = column == king.Column and row == king.Row
+            if isOwn or not BoardRules.IsOnBoard(column, row) then continue end
+
+            -- Only aimed at someone, so the swing is drawn toward who it's meant for
+            if self:GetScepterValue({{Column = column, Row = row}}) == 0 then continue end
+
+            local tiles = self:GetSlashTiles(column, row)
+            local value = self:GetScepterValue(tiles)
+
+            if value > bestValue then
+                bestValue = value
+                self.ScepterMarks = tiles
+                self.ScepterFrom = {king.Column, king.Row}
+                self.ScepterAim = {column, row}
+            end
+        end
     end
 end
 
@@ -530,15 +576,11 @@ local function GetKey(column, row)
     return column * 100 + row
 end
 
--- Every tile any boss attack will land on, by key
-function MonarchBoss:GetMarkedKeys()
+-- Tiles his own attacks will land on, by key
+function MonarchBoss:GetOwnMarkedKeys()
     local keys = {}
 
     for _, mark in ipairs(self.ScepterMarks) do
-        keys[GetKey(mark.Column, mark.Row)] = true
-    end
-
-    for _, mark in ipairs(self.JudgementMarks) do
         keys[GetKey(mark.Column, mark.Row)] = true
     end
 
@@ -546,6 +588,17 @@ function MonarchBoss:GetMarkedKeys()
         for _, tile in ipairs(self:GetHornTiles()) do
             keys[GetKey(tile.Column, tile.Row)] = true
         end
+    end
+
+    return keys
+end
+
+-- Every tile any boss attack will land on, by key
+function MonarchBoss:GetMarkedKeys()
+    local keys = self:GetOwnMarkedKeys()
+
+    for _, mark in ipairs(self.JudgementMarks) do
+        keys[GetKey(mark.Column, mark.Row)] = true
     end
 
     return keys
@@ -586,6 +639,9 @@ function MonarchBoss:KeepEscape()
         end
 
         if isTrapped then
+            -- Lifting a mark the scepter or the arrows also cover would free nothing
+            local ownKeys = self:GetOwnMarkedKeys()
+
             for index = #self.JudgementMarks, 1, -1 do
                 local mark = self.JudgementMarks[index]
                 local isReachable = false
@@ -596,7 +652,7 @@ function MonarchBoss:KeepEscape()
                     end
                 end
 
-                if isReachable then
+                if isReachable and not ownKeys[GetKey(mark.Column, mark.Row)] then
                     table.remove(self.JudgementMarks, index)
                     break
                 end
@@ -709,6 +765,7 @@ end
 -- Before the enemies plan: buffs wear off, last turn's marked attacks land, then Monarch casts and marks the next
 -- ones. Stunned, he casts nothing that turn
 function MonarchBoss:OnEnemyTurn(match)
+    self.CastTime = 0
     if not self:IsKingAlive() then return end
 
     self:ExpireBuffs()

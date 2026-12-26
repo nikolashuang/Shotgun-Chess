@@ -4,6 +4,7 @@ local TweenService = game:GetService("TweenService")
 local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
 local EffectSpriteClass = require(script.Parent.Parent.UI.EffectSpriteClass)
 local PieceController = require(script.Parent.PieceController)
+local SoundController = require(script.Parent.SoundController)
 local SpeedController = require(script.Parent.SpeedController)
 
 -- In tiles
@@ -284,6 +285,7 @@ function BoardEffectsController.SpringTrap(trapId, pieceId, health)
         if not trap then return end
 
         trap.Effect:Destroy()
+        SoundController.Play("TrapSnap")
 
         local snap = NewEffect("TrapSnap", GetLayer("Overhead", 7), trap.Column, trap.Row, -TRAP_SNAP_LIFT)
         snap:PlayOnce(function()
@@ -414,6 +416,8 @@ end
 
 -- A spinning bolas from one tile to another, then onDone if there is one
 function BoardEffectsController.FlyBolas(fromColumn, fromRow, column, row, onDone)
+    SoundController.Play("RopeWhoosh")
+
     local bolas = NewEffect("Bolas", GetLayer("Overhead", 7), fromColumn, fromRow, -0.4)
     local target = ToBoardPosition(column, row) - UDim2.fromScale(0, 0.4 / BoardConfig.SIZE)
 

@@ -46,7 +46,7 @@ function DisgracedOneClass:Hurt(piece, damage, delay, buildsCharge, death)
     local match = self.Match
     if piece.isImmune then return end
 
-    match:DamagePiece(piece, damage, self.Side, buildsCharge)
+    match:DamagePiece(piece, match:GetAbilityDamage(self.Side, damage), self.Side, buildsCharge)
 
     task.delay(delay, function()
         match:ShowDamage(piece, nil, death)

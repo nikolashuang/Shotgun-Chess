@@ -706,6 +706,9 @@ function PieceRigClass:ShowShieldBubble()
     bubble.BasePosition = UDim2.fromScale(0.5, (GetHeadTop(self.PieceType) + BODY_BOTTOM) / 2)
 
     self.ShieldEffect = bubble
+
+    -- Shields going up together play it once (SoundController skips repeats)
+    SoundController.Play("Morale")
 end
 
 -- The Stealth Cloth fades a King while nothing can target him
@@ -789,8 +792,12 @@ function PieceRigClass:RemoveShieldBubble()
     fade:Play()
 end
 
--- Green ring and rising plus signs from the piece's feet (Reaper's High)
-function PieceRigClass:PlayHeal()
+-- Green ring and rising plus signs from the piece's feet. isSilent: a barrier being repaired isn't a heal
+function PieceRigClass:PlayHeal(isSilent)
+    if not isSilent then
+        SoundController.PlayHeal()
+    end
+
     local heal = EffectSpriteClass.new("Heal", self.Rig)
     heal.Image.Size = UDim2.fromScale(heal.Width, heal.Height)
     heal.Image.ZIndex = 4
@@ -954,6 +961,7 @@ function PieceRigClass:Lunge(column, row, onHit)
     local strikeRow = homeRow + deltaRow * reach
 
     self:Hop(homeColumn, homeRow, strikeColumn, strikeRow, function()
+        SoundController.Play("PieceAttack")
         onHit()
 
         task.delay(SpeedController.Scale(LUNGE_PAUSE), function()

@@ -239,7 +239,7 @@ local function PlayLasso(fx, boss)
     if not king then return end
 
     GunslingerEffectsController.ClearTether()
-    SoundController.Play("Slash")
+    SoundController.Play("RopeWhoosh")
 
     local loop = GunslingerSprites.New("LassoLoop", layer, GetRigPoint(boss, SADDLE_HEIGHT), 1 / BoardConfig.SIZE, LAYER_Z)
     tether = {Boss = boss, King = king, Loop = loop, Links = {}, Wrap = nil}
@@ -316,7 +316,7 @@ local function PlayDynamite(fx, boss)
     local from = GetRigPoint(boss, SEAT_LIFT + SADDLE_HEIGHT)
     local target = UDim2.fromScale((fx.Column - 0.5) / BoardConfig.SIZE, 1 - (fx.Row - 0.5) / BoardConfig.SIZE)
     stick.BasePosition = from
-    SoundController.Play("Slash")
+    SoundController.Play("DynamiteThrow")
 
     Glide(STICK_TIME, function(alpha, elapsed)
         stick.BasePosition = from:Lerp(target, alpha) - UDim2.fromScale(0, math.sin(alpha * math.pi) * STICK_ARC / BoardConfig.SIZE)

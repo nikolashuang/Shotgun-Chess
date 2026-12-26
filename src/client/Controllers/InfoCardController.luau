@@ -331,12 +331,13 @@ end
 
 --ARTIFACTS--
 
--- Expedition only: the run's Artifacts sit along the bottom of the card, where the duel tabs would be
+-- Expedition only: the run's Artifacts sit along the bottom of the card, where the duel tabs would be. Siege shows
+-- them in the Relics tab beside the Inventory (SiegeHudController)
 local function UpdateArtifacts()
     if not artifactRow then return end
 
     local names = state and state.Artifacts or {}
-    artifactRow.Visible = #names > 0 and not tabRow.Visible
+    artifactRow.Visible = #names > 0 and not tabRow.Visible and not state.Siege
 
     for i = 1, ExpeditionConfig.Artifacts.MAX do
         local slot = artifactRow["Slot" .. i]

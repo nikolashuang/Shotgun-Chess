@@ -27,7 +27,7 @@ local SAVED_FIELDS = {"Traps", "NextTrapId", "Attack", "ProwlTile", "FangsReadyT
 local HunterBoss = {}
 HunterBoss.__index = HunterBoss
 
--- Shared with the other bosses; his claws cover the Reaper's Scythe Slash tiles
+-- Shared with the other bosses; his claws cover BossConfig.Swing's tiles, like the Reaper's scythe
 HunterBoss.Scale = MonarchBoss.Scale
 HunterBoss.SendScale = MonarchBoss.SendScale
 HunterBoss.StepTo = MonarchBoss.StepTo
@@ -513,6 +513,7 @@ function HunterBoss:LayTraps(tiles)
     end
 
     self.TrapReadyTurn = self.Match.Turn + Config.Traps.COOLDOWN + 1
+    self.Match:SendAll("AbilitySound", "TrapSet")
     self:Announce("Trap Layout")
 end
 

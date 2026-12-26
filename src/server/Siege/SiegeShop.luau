@@ -61,25 +61,67 @@ function SiegeShop.new(random, sides)
 
     for _, side in ipairs(sides) do
         self.Bought[side] = {}
-        self.Minsky[side] = self:RollMinsky()
+        self.Minsky[side] = self:RollMinsky(side)
     end
 
     return self
 end
 
--- Artifacts the King already owns can come up too, but can't be bought again
-function SiegeShop:RollMinsky()
-    local names = GetSortedNames(Minsky.Artifacts)
-    local stock = {}
+-- Takes one artifact out of pools (rarity -> names): the rarity by weight, then any artifact in it. A rarity with none
+-- left is skipped, and the others keep their odds against each other
+function SiegeShop:TakeFromPools(pools)
+    local total = 0
 
-    self.Random:Shuffle(names)
-
-    for i = 1, Minsky.STOCK do
-        table.insert(stock, {Name = names[i], Price = Minsky.Artifacts[names[i]], Sold = false})
+    for _, rarity in ipairs(Minsky.RARITY_ORDER) do
+        if #pools[rarity] > 0 then
+            total += Minsky.Rarities[rarity].Weight
+        end
     end
 
-    if self.Random:NextNumber() < Minsky.DOLL_CHANCE then
-        local dolls = GetSortedNames(Minsky.Dolls)
+    local roll = self.Random:NextNumber() * total
+    local picked = nil
+
+    for _, tier in ipairs(Minsky.RARITY_ORDER) do
+        if #pools[tier] > 0 and (not picked or roll >= 0) then
+            picked = tier
+            roll -= Minsky.Rarities[tier].Weight
+        end
+    end
+
+    return picked and table.remove(pools[picked], self.Random:NextInteger(1, #pools[picked]))
+end
+
+-- Artifacts and dolls the King owns are left out of the roll; they can come up again once he no longer has them
+function SiegeShop:RollMinsky(side)
+    local pools = {}
+    local stock = {}
+
+    for _, rarity in ipairs(Minsky.RARITY_ORDER) do
+        pools[rarity] = {}
+    end
+
+    for _, name in ipairs(GetSortedNames(Minsky.Artifacts)) do
+        if not side.Artifacts[name] then
+            table.insert(pools[SiegeConfig.GetArtifactRarity(name)], name)
+        end
+    end
+
+    for _ = 1, Minsky.STOCK do
+        local artifact = self:TakeFromPools(pools)
+        if not artifact then break end
+
+        table.insert(stock, {Name = artifact, Price = Minsky.Artifacts[artifact], Sold = false})
+    end
+
+    local dolls = {}
+
+    for _, dollName in ipairs(GetSortedNames(Minsky.Dolls)) do
+        if not side.Artifacts[dollName] then
+            table.insert(dolls, dollName)
+        end
+    end
+
+    if #dolls > 0 and self.Random:NextNumber() < Minsky.DOLL_CHANCE then
         local doll = dolls[self.Random:NextInteger(1, #dolls)]
         table.insert(stock, {Name = doll, Price = Minsky.Dolls[doll], Sold = false})
     end
@@ -226,11 +268,17 @@ function SiegeShop.GiveArtifact(match, side, name)
         SiegeShop.ApplyScales(match, side)
     elseif name == "GuardianToken" then
         side.ArtifactLog.GuardianReady = true
+    elseif name == "SoulLantern" then
+        side.ArtifactLog.LanternKills = 0
+    elseif name == "HuntersSouvenir" then
+        side.ArtifactLog.SouvenirKills = 0
+        SiegeShop.ApplyScales(match, side)
     end
 end
 
--- The Double Edged, Liege and Puppeteer Dolls scale damage by a share; they multiply together. Summons on the
--- board are covered too, since a summon's attack is scaled by its King's SummonScale when it hits
+-- The Double Edged, Liege and Puppeteer Dolls and the Hunter's Souvenir scale damage by a share; they multiply
+-- together. Only the Souvenir covers the King's abilities (AbilityScale). Summons on the board are covered too, since
+-- a summon's attack is scaled by its King's SummonScale when it hits
 function SiegeShop.ApplyScales(match, side)
     local scales = {Shot = 1, Summon = 1, Taken = 1}
 
@@ -242,6 +290,11 @@ function SiegeShop.ApplyScales(match, side)
         end
     end
 
+    local stacks = match:HasArtifact("HuntersSouvenir", side) and SiegeConfig.GetSouvenirStacks(side.ArtifactLog.SouvenirKills) or 0
+    local souvenirScale = 1 + stacks * ArtifactPool.HuntersSouvenir.DAMAGE
+    scales.Shot *= souvenirScale
+
+    side.AbilityScale = souvenirScale ~= 1 and souvenirScale or nil
     side.ShotScale = scales.Shot ~= 1 and scales.Shot or nil
     side.SummonScale = scales.Summon ~= 1 and scales.Summon or nil
     side.TakenScale = scales.Taken ~= 1 and scales.Taken or nil
@@ -272,6 +325,8 @@ function SiegeShop.TakeArtifact(match, side, name)
         SiegeShop.ApplyScales(match, side)
     elseif name == "GuardianToken" then
         side.ArtifactLog.GuardianReady = false
+    elseif name == "HuntersSouvenir" then
+        SiegeShop.ApplyScales(match, side)
     end
 end
 

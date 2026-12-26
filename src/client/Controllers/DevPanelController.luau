@@ -9,7 +9,11 @@ local DevRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("DevRem
 -- Shows the dev menu button to dev accounts; the panel itself opens through MenuController like other panels
 local DevPanelController = {}
 
--- Every skin of every kind, Board skins in their Armory order
+-- Armory order of each kind's skins, and what tells a gun skin from a board of the same name in the picker
+local ORDERS = {Board = SkinConfig.BOARD_ORDER, Shotgun = SkinConfig.GUN_ORDER}
+local SUFFIXES = {Shotgun = " (Gun)"}
+
+-- Every skin of every kind, in their Armory order
 local function GetGiftableSkins()
     local list = {}
 
@@ -19,7 +23,7 @@ local function GetGiftableSkins()
             table.insert(names, name)
         end
 
-        local order = kind == "Board" and SkinConfig.BOARD_ORDER or nil
+        local order = ORDERS[kind]
         table.sort(names, function(a, b)
             local orderA = order and table.find(order, a) or math.huge
             local orderB = order and table.find(order, b) or math.huge
@@ -28,7 +32,7 @@ local function GetGiftableSkins()
         end)
 
         for _, name in ipairs(names) do
-            table.insert(list, {Kind = kind, Name = name, DisplayName = skins[name].DisplayName})
+            table.insert(list, {Kind = kind, Name = name, DisplayName = skins[name].DisplayName .. (SUFFIXES[kind] or "")})
         end
     end
 

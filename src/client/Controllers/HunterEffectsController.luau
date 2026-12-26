@@ -38,7 +38,7 @@ end
 local function PlayClaw(fx)
     local across, up = fx.Target.Column - fx.Column, fx.Target.Row - fx.Row
 
-    SoundController.Play("Slash")
+    SoundController.Play("ClawSlash")
     PlayAt("ClawSlash", fx.Column, fx.Row, 0, math.deg(math.atan2(across, up)))
 
     local king = PieceController.Get(fx.Id)
@@ -49,7 +49,7 @@ end
 
 -- He tears straight through the target and lands behind it, leaving the X on it
 local function PlayFangs(fx)
-    SoundController.Play("Slash")
+    SoundController.Play("ClawSlash")
     PlayAt("ClawX", fx.Target.Column, fx.Target.Row, BODY_LIFT)
 
     local king = PieceController.Get(fx.Id)

@@ -3,9 +3,11 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Players = game:GetService("Players")
 
+local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
+local GunSkins = require(ReplicatedStorage.Shared.Skins.GunSkins)
 local AtlasImage = require(script.Parent.Parent.UI.AtlasImage)
 local ArtifactTooltip = require(script.Parent.Parent.UI.ArtifactTooltip)
 local RevolverCylinder = require(script.Parent.Parent.UI.RevolverCylinder)
@@ -110,7 +112,10 @@ local revolverCylinder = nil
 local isLoadingCylinder = false
 -- The gun the HUD icon shows (SpriteConfig.Guns name), and the last turn state, for redrawing when Quickdraw comes out
 local iconGun = nil
+local iconSkin = nil
 local lastState = nil
+-- Draws the gun's tooltip again while it's hovered, so its damage follows upgrades; nil when it isn't
+local hoveredTooltip = nil
 -- What each slot of the ammo row shows: shotgun shells, or rifle rounds while High Noon's Winchester is out
 local SHELL_RECTS = {Full = "ShellFull", Empty = "ShellEmpty"}
 local RIFLE_ROUND_RECTS = {Full = "RifleRoundFull", Empty = "RifleRoundEmpty"}
@@ -141,31 +146,43 @@ local function UpdateFireLabel(mode)
     end
 end
 
--- Hovering the gun icon explains what the equipped shotgun does, with the same stats as the Armory
+-- The whole shot's damage at that range as it is right now, worked out like MatchClass:Fire: upgrades and buffs add to
+-- each blast, then Siege's dolls and the Hunter's Souvenir scale it
+local function GetShotDamage(weapon, distance)
+    local shotDamage = ShotgunRules.GetHitDamage(weapon, "Shot", distance)
+    if not lastState then return shotDamage end
+
+    local bonus = (lastState.DamageBonus or 0) + (lastState.KingDamageBonus or 0) + (lastState.NextShotBonus or 0)
+
+    return ShotgunRules.ScaleDamage(shotDamage + bonus * weapon.Blasts, lastState.ShotScale)
+end
+
+-- Hovering the gun icon explains what the equipped shotgun does, with its damage, range and ammo as they are now
 local function ShowGunTooltip()
     local shown = drawnSidearm
     if shown then
-        local body = string.format("Fires down one of 8 directions, through every enemy (-2 damage for each one passed).\n\nAmmo %d   Range %d   Damage %g", shown.Bullets, shown.Range, shown.Damage)
+        local sidearmDamage = ShotgunRules.ScaleDamage(shown.Damage + (lastState.DamageBonus or 0), lastState.AbilityScale)
+        local body = string.format("Fires down one of 8 directions, through every enemy (-2 damage for each one passed).\n\nAmmo %d   Range %d   Damage %g", shown.Bullets, shown.Range, sidearmDamage)
         ArtifactTooltip.ShowText(shown.DisplayName, body, gunIcon)
         return
     end
 
-    local weapon = ShotgunRules.GetWeapon(shotgunName)
+    local weapon = ShotgunRules.GetWeapon(shotgunName, nil, lastState and lastState.ShotgunTuning)
     if not weapon then return end
 
-    local damage = string.format("%g-%g", weapon.MaxDamage, weapon.MinDamage)
+    local damage = string.format("%g-%g", GetShotDamage(weapon, ShotgunConfig.MIN_RANGE), GetShotDamage(weapon, weapon.MaxRange))
     if weapon.Blasts > 1 then
-        damage ..= " x" .. weapon.Blasts
+        damage ..= " per shot"
     end
 
-    local body = string.format("%s\n\nAmmo %d   Range %d   Damage %s", weapon.Description, weapon.MaxAmmo, weapon.MaxRange, damage)
+    local body = string.format("%s\n\nAmmo %d   Range %d   Damage %s", weapon.Description, lastState and lastState.MaxAmmo or weapon.MaxAmmo, weapon.MaxRange, damage)
     ArtifactTooltip.ShowText(weapon.DisplayName, body, gunIcon)
 end
 
 local function ShowSlashTooltip()
     local weapon = ShotgunRules.GetWeapon(shotgunName, className)
     local effect = weapon.IsSingularity and "Pulls the enemies in its spread 1 tile closer. A kill leaves an orb; Repulsion through it sets off Oblivion." or "Cuts through everything in its spread."
-    local body = string.format("%s Each one spends 1 of your %d energy; Channel to bring it all back.\n\nEnergy %d   Range %d   Damage %g", effect, weapon.MaxAmmo, weapon.MaxAmmo, weapon.MaxRange, weapon.MaxDamage)
+    local body = string.format("%s Each one spends 1 of your %d energy; Channel to bring it all back.\n\nEnergy %d   Range %d   Damage %g", effect, weapon.MaxAmmo, weapon.MaxAmmo, weapon.MaxRange, GetShotDamage(weapon, ShotgunConfig.MIN_RANGE))
     ArtifactTooltip.ShowText(weapon.DisplayName, body, slashHand)
 end
 
@@ -225,6 +242,7 @@ local function ShowSlashHud(weapon)
         slashHand:Destroy()
         orbRow:Destroy()
         slashHand, orbRow = nil, nil
+        hoveredTooltip = nil
     end
     handLook = look
 
@@ -234,8 +252,12 @@ local function ShowSlashHud(weapon)
         orbGrid = slugGrid:Clone()
         -- The row only knows its place once the hand beside it is laid out
         orbRow:GetPropertyChangedSignal("AbsolutePosition"):Connect(LayoutOrbs)
-        slashHand.MouseEnter:Connect(ShowSlashTooltip)
+        slashHand.MouseEnter:Connect(function()
+            hoveredTooltip = ShowSlashTooltip
+            ShowSlashTooltip()
+        end)
         slashHand.MouseLeave:Connect(function()
+            hoveredTooltip = nil
             ArtifactTooltip.Hide(slashHand)
         end)
     end
@@ -429,9 +451,10 @@ local function Update(state)
     local drawn = state.Class == "Gunslinger" and state.Ability and drawnSidearm or nil
 
     local newIconGun = drawn and drawn.Sprite or shotgunName
-    if newIconGun ~= iconGun then
+    if newIconGun ~= iconGun or state.GunSkin ~= iconSkin then
         iconGun = newIconGun
-        AtlasImage.SetRect(gunIcon, SpriteConfig.Guns[iconGun].Rect)
+        iconSkin = state.GunSkin
+        AtlasImage.SetRect(gunIcon, SpriteConfig.Guns[iconGun].Rect, GunSkins.GetSheet(iconGun, iconSkin))
     end
 
     className = state.Class
@@ -485,6 +508,10 @@ local function Update(state)
     -- Duels are the matches with clocks
     if rivalCard then
         rivalCard.Frame.Visible = state.Clock ~= nil
+    end
+
+    if hoveredTooltip then
+        hoveredTooltip()
     end
 end
 
@@ -636,8 +663,12 @@ function CombatHudController.Init()
 
     fireLabel = actionPanel:WaitForChild("FireButton"):WaitForChild("Label")
     gunIcon = ammoBar:WaitForChild("GunIcon")
-    gunIcon.MouseEnter:Connect(ShowGunTooltip)
+    gunIcon.MouseEnter:Connect(function()
+        hoveredTooltip = ShowGunTooltip
+        ShowGunTooltip()
+    end)
     gunIcon.MouseLeave:Connect(function()
+        hoveredTooltip = nil
         ArtifactTooltip.Hide(gunIcon)
     end)
     slugFrame = ammoBar:WaitForChild("Slugs")

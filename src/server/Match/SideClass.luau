@@ -65,7 +65,7 @@ function SideClass.new(match, player, team, king, className)
     -- Expedition: the player's Artifacts (name -> true), what they did this fight for the run to keep, and the run's
     -- {Health, Damage} added to every piece this side summons
     self.Artifacts = {}
-    self.ArtifactLog = {GuardianReady = false, GuardianUsed = false, TotemUsed = false, GluttonKills = 0}
+    self.ArtifactLog = {GuardianReady = false, GuardianUsed = false, TotemUsed = false, GluttonKills = 0, LanternKills = 0, SouvenirKills = 0}
     self.SummonBonus = nil
 
     -- Practice AI sides only: AIConfig rating key and the piece it is saving energy for

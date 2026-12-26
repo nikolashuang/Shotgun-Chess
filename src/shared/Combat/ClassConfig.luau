@@ -2,12 +2,33 @@ local CombatConfig = require(script.Parent.CombatConfig)
 
 local ClassConfig = {
     -- Equipped until the player picks another in the Armory; only the tutorial plays without a class
-    STARTER = "Monarch",
-    ORDER = {"Monarch", "Reaper", "Hunter", "Gunslinger", "Outlaw", "HonoredOne", "DisgracedOne"},
+    STARTER = "Classic",
+    ORDER = {"Classic", "Monarch", "Reaper", "Hunter", "Gunslinger", "Outlaw", "HonoredOne", "DisgracedOne"},
 
     -- Text is display only; the numbers each ability uses sit beside its text
     -- Distances are in tiles (chess king distance), durations in enemy turns
     Classes = {
+        -- The King every player starts with; he has no outfit, so he keeps the classic look
+        Classic = {
+            DisplayName = "Classic",
+            Passive = "Resolve: Your King takes 1 + 5% less damage from every hit.",
+            Special = "Stomp: Attack an enemy next to your King for 5 damage. If it dies, your King takes its spot.",
+            Ultimate = "Castle: Swap places with any allied piece on the board, your teammates' Kings and pieces included.",
+
+            -- Each hit loses Flat plus Share of itself, down to MinDamage (ClassConfig.ReduceDamage)
+            Resolve = {
+                Flat = 1,
+                Share = 0.05,
+                MinDamage = 1,
+            },
+
+            Stomp = {
+                -- Tiles from the King, the same reach as his step
+                Range = 1,
+                Damage = 5,
+            },
+        },
+
         Monarch = {
             DisplayName = "Monarch",
             Passive = "Loyalty: Queens always cost you 4 energy.",
@@ -275,6 +296,17 @@ function ClassConfig.GetAbility(className, slot)
 
     local name, description = string.match(text, "^(.-):%s*(.*)$")
     return name or text, description or ""
+end
+
+-- What a hit on a King of this class deals after his passive (Classic's Resolve), to a tenth of a point
+function ClassConfig.ReduceDamage(className, amount)
+    local class = className and ClassConfig.Classes[className]
+    local resolve = class and class.Resolve
+    if not resolve or amount <= resolve.MinDamage then return amount end
+
+    local reduced = amount - resolve.Flat - amount * resolve.Share
+
+    return math.max(math.round(reduced * 10) / 10, resolve.MinDamage)
 end
 
 -- Specials cost CombatConfig.ActionCost.Special unless the class sets its own SpecialCost, or the mode in use its own Cost

@@ -58,6 +58,7 @@ local function NewData()
             Shotgun = ShotgunConfig.STARTER,
             Class = ClassConfig.STARTER,
             BoardSkin = SkinConfig.DEFAULT_BOARD,
+            GunSkin = SkinConfig.DEFAULT_GUN,
         },
         -- Kind -> skin name -> true, for skins won from crates
         Skins = {Board = {}, Shotgun = {}, Piece = {}},
@@ -121,6 +122,10 @@ local function Reconcile(data)
 
     if data.Equipped.BoardSkin == nil then
         data.Equipped.BoardSkin = SkinConfig.DEFAULT_BOARD
+    end
+
+    if not SkinConfig.Skins.Shotgun[data.Equipped.GunSkin or ""] then
+        data.Equipped.GunSkin = SkinConfig.DEFAULT_GUN
     end
 
     for kind, seconds in pairs(NewData().Boosts) do
@@ -232,6 +237,7 @@ function ProfileService.Sync(player)
     player:SetAttribute("Shotgun", data.Equipped.Shotgun)
     player:SetAttribute("Class", data.Equipped.Class)
     player:SetAttribute("BoardSkin", data.Equipped.BoardSkin)
+    player:SetAttribute("GunSkin", data.Equipped.GunSkin)
     -- Matches read this to shorten the wait for enemy animations
     player:SetAttribute("GameSpeed", SettingsConfig.SPEEDS[data.Settings.Speed] or 1)
     player:SetAttribute("GoldBoost", data.Boosts.Gold)

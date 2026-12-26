@@ -213,7 +213,7 @@ function SiegeRules:RollBoss(wave, players, taken)
 end
 
 -- {Type, Column, Row, Class, MaxHealth, DamageBonus, NoGun, isBig, isBossArmy} for every piece of the wave; match is nil
--- for the first wave, sized for players. isBig marks the boss and an Elite wave's Queens
+-- for the first wave, sized for players. isBig marks the boss and the big waves' Queens
 function SiegeRules:RollWave(wave, match, players)
     local taken = GetTaken(match)
     local extras = {}
@@ -222,14 +222,12 @@ function SiegeRules:RollWave(wave, match, players)
 
     if SiegeConfig.IsBossWave(wave) then
         extras = self:RollBoss(wave, players, taken)
-    elseif SiegeConfig.IsEliteWave(wave) then
-        local queens = wave >= SiegeConfig.TWO_QUEENS_FROM and 2 or 1
+    end
 
-        for _ = 1, queens do
-            local column, row = TakeBackTile(taken)
-            if column then
-                table.insert(extras, {Type = "Queen", Column = column, Row = row, isBig = true})
-            end
+    for _ = 1, SiegeConfig.GetWaveQueens(wave) do
+        local column, row = TakeBackTile(taken)
+        if column then
+            table.insert(extras, {Type = "Queen", Column = column, Row = row, isBig = true})
         end
     end
 
@@ -277,6 +275,13 @@ function SiegeRules:SendWave(match)
 
     if self.Wave % SiegeConfig.MATERIALS_RESTOCK_EVERY == 0 then
         self.Materials += SiegeConfig.MATERIALS_RESTOCK
+    end
+
+    -- Enemies play better as the run goes on. A new rating starts its own count of mistakes (2500 only gets a few)
+    local aiRating = SiegeConfig.GetAIRating(self.Wave)
+    if match.AIRating ~= aiRating then
+        match.AIRating = aiRating
+        match.AIMistakes = 0
     end
 
     -- A new scaling step makes the summons already on the board stronger along with the enemies
@@ -1064,6 +1069,20 @@ end
 
 --KILLS--
 
+-- The Hunter's Souvenir counts every kill by the King or his summons except pieces a Necromancer raised
+function SiegeRules:CountSouvenirKill(match, piece, side)
+    if piece.isRaised or not match:HasArtifact("HuntersSouvenir", side) then return end
+
+    local log = side.ArtifactLog
+    local oldStacks = SiegeConfig.GetSouvenirStacks(log.SouvenirKills)
+    log.SouvenirKills += 1
+
+    if SiegeConfig.GetSouvenirStacks(log.SouvenirKills) > oldStacks then
+        SiegeShop.ApplyScales(match, side)
+        match:ShowArtifact("HuntersSouvenir", side)
+    end
+end
+
 function SiegeRules:OnPieceKilled(match, piece, attacker)
     -- A Detonate Barrier only goes off when the enemies break it, never when the players do
     if piece.Type == "DetonateBarrier" then
@@ -1090,6 +1109,7 @@ function SiegeRules:OnPieceKilled(match, piece, attacker)
         end
 
         king.Silver += silver
+        self:CountSouvenirKill(match, piece, attacker)
     end
 
     if self.Boss and self.Boss.King == piece then
@@ -1667,6 +1687,15 @@ function SiegeRules:GetSellPrices(side)
     return prices
 end
 
+-- The Hunter's Souvenir's progress for the Relics tab, nil without one
+function SiegeRules:GetSouvenir(match, side)
+    if not match:HasArtifact("HuntersSouvenir", side) then return nil end
+
+    local stacks, kills, needed = SiegeConfig.GetSouvenirStacks(side.ArtifactLog.SouvenirKills)
+
+    return {Stacks = stacks, Kills = kills, Needed = needed}
+end
+
 function SiegeRules:GetBallistaTurns(match)
     local turns = {}
 
@@ -1755,6 +1784,7 @@ function SiegeRules:GetState(match, side)
         SlotPrice = SiegeConfig.GetSlotPrice(king.Upgrades.Slots),
         -- What Minsky pays for each artifact the King holds that he sells
         SellPrices = self:GetSellPrices(side),
+        Souvenir = self:GetSouvenir(match, side),
         TeamMaterials = self.Materials,
         -- Turn each Ballista is ready again, by piece id
         Ballistas = self:GetBallistaTurns(match),

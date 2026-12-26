@@ -77,7 +77,7 @@ function SiegeBoss.End(rules, match)
     end
 
     rules:ClearBossSouls(match)
-    rules.Boss, rules.Souls, rules.IsKingAlive, rules.hasGrasped = nil, nil, nil, nil
+    rules.Boss, rules.Souls, rules.IsKingAlive, rules.hasGrasped, rules.CastTime = nil, nil, nil, nil, nil
 
     for _, hook in ipairs(HOOKS) do
         rules[hook] = nil
@@ -233,6 +233,7 @@ function SiegeBoss.TakeTurn(rules, match)
     boss:OnEnemyTurn(match)
     king.isHeld = nil
     rules.hasGrasped = boss.hasGrasped
+    rules.CastTime = boss.CastTime
 
     -- A trap can finish him on the way
     if rules.Boss ~= boss or king:IsStunned() or not match:HasStandingKing() then return end

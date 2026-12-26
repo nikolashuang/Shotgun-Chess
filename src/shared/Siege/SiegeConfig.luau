@@ -117,6 +117,9 @@ local SiegeConfig = {
     FIRST_BOSS = 10,
     BOSS_EVERY = 20,
     TWO_QUEENS_FROM = 40,
+    -- From this wave every big wave is a boss, with LATE_BOSS_QUEENS Queens beside him (no more Elite waves)
+    LATE_BOSS_FROM = 100,
+    LATE_BOSS_QUEENS = 3,
     -- The Boss Events bosses by their class, each with his own army on top of the wave's points: the first three follow
     -- the Acts (either region's boss), then each is a random one of the five
     BOSS_ORDER = {{"Monarch", "Hunter"}, {"Outlaw", "Gunslinger"}, {"Reaper"}},
@@ -139,7 +142,12 @@ local SiegeConfig = {
     SCALE_POINTS = 1,
     -- A respawned King comes back with this share of his health
     RESPAWN_HEALTH = 0.75,
+    -- The enemies' AI rating goes up by AI_RATING_STEP every AI_RATING_EVERY waves (20, 40, 60, 80), up to AI_RATING_MAX
+    -- Every rating it lands on must be a key of AIConfig.Ratings
     AI_RATING = 1000,
+    AI_RATING_STEP = 500,
+    AI_RATING_EVERY = 20,
+    AI_RATING_MAX = 3000,
     -- The army marches on the base far harder than Expedition armies chase the King
     AI_WEIGHTS = {Advance = 4},
 
@@ -229,12 +237,21 @@ local SiegeConfig = {
         SLOT_PRICE = 150,
         SLOT_MAX_PRICE = 2000,
         DOLL_CHANCE = 0.25,
-        -- Prices set by Nikolas, Dec 18 2026
+        -- Prices set by Nikolas, Dec 18 2026, some changed Dec 25
         Artifacts = {
-            StealthCloth = 200, WingedBoots = 180, GuardianTotem = 250, GuardianToken = 120, HandcraftedScope = 150,
+            StealthCloth = 235, WingedBoots = 210, GuardianTotem = 250, GuardianToken = 175, HandcraftedScope = 200,
             SilverHorseshoe = 75, PristinePocketWatch = 100, InfantryBadge = 100, RoyalInfantryPendant = 150, HardHat = 90,
-            SilverStock = 90, GoldenStock = 250, WornCleats = 120, PowerClasps = 400, CavalryDrape = 500, HornFlute = 500,
-            HuntersSouvenir = 300,
+            SilverStock = 150, GoldenStock = 250, WornCleats = 150, PowerClasps = 400, CavalryDrape = 500, HornFlute = 500,
+            HuntersSouvenir = 400, SoulLantern = 175, PieceOffering = 200,
+        },
+        -- An artifact's rarity comes from its price: the highest one whose MinPrice it reaches. Weight is each stock
+        -- slot's chance of rolling that rarity
+        RARITY_ORDER = {"Common", "Rare", "Epic", "Legendary"},
+        Rarities = {
+            Common = {MinPrice = 0, Weight = 50},
+            Rare = {MinPrice = 150, Weight = 30},
+            Epic = {MinPrice = 200, Weight = 12},
+            Legendary = {MinPrice = 250, Weight = 8},
         },
         Dolls = {DoubleEdgedDoll = 150, SluggishDoll = 120, ResourceDoll = 120, LiegeDoll = 90, PuppeteerDoll = 90},
         -- Where Siege's version differs from Expedition's
@@ -576,11 +593,26 @@ function SiegeConfig.GetSummonMoves(pieceType, team, column, row, isOccupied, ge
 end
 
 function SiegeConfig.IsBossWave(wave)
+    if wave >= SiegeConfig.LATE_BOSS_FROM then
+        return wave % SiegeConfig.BIG_EVERY == 0
+    end
+
     return wave >= SiegeConfig.FIRST_BOSS and (wave - SiegeConfig.FIRST_BOSS) % SiegeConfig.BOSS_EVERY == 0
 end
 
 function SiegeConfig.IsEliteWave(wave)
     return wave % SiegeConfig.BIG_EVERY == 0 and not SiegeConfig.IsBossWave(wave)
+end
+
+-- Queens a big wave adds on top of its points
+function SiegeConfig.GetWaveQueens(wave)
+    if SiegeConfig.IsBossWave(wave) then
+        return wave >= SiegeConfig.LATE_BOSS_FROM and SiegeConfig.LATE_BOSS_QUEENS or 0
+    elseif SiegeConfig.IsEliteWave(wave) then
+        return wave >= SiegeConfig.TWO_QUEENS_FROM and 2 or 1
+    end
+
+    return 0
 end
 
 -- players is how many are still in the run (1 solo); co-op waves grow like co-op Expedition's budgets, rounded half up
@@ -620,6 +652,37 @@ function SiegeConfig.GetSlotPrice(upgrades)
     return math.min(SiegeConfig.Minsky.SLOT_PRICE * 2 ^ upgrades, SiegeConfig.Minsky.SLOT_MAX_PRICE)
 end
 
+-- nil for the dolls, which roll on their own
+function SiegeConfig.GetArtifactRarity(name)
+    local price = SiegeConfig.Minsky.Artifacts[name]
+    local rarity = nil
+    if not price then return nil end
+
+    for _, tier in ipairs(SiegeConfig.Minsky.RARITY_ORDER) do
+        if price >= SiegeConfig.Minsky.Rarities[tier].MinPrice then
+            rarity = tier
+        end
+    end
+
+    return rarity
+end
+
+-- The Hunter's Souvenir after this many kills: its stacks, the kills towards the next one, and how many that one takes
+-- (nil at full stacks)
+function SiegeConfig.GetSouvenirStacks(kills)
+    local souvenir = ExpeditionConfig.Artifacts.Pool.HuntersSouvenir
+    local stacks = 0
+    local needed = souvenir.STACK_KILLS
+
+    while stacks < souvenir.MAX_STACKS and kills >= needed do
+        kills -= needed
+        stacks += 1
+        needed += souvenir.STACK_KILLS
+    end
+
+    return stacks, kills, stacks < souvenir.MAX_STACKS and needed or nil
+end
+
 -- What Minsky pays back for an artifact he sells for price
 function SiegeConfig.GetSellPrice(name)
     local price = SiegeConfig.Minsky.Artifacts[name] or SiegeConfig.Minsky.Dolls[name] or 0
@@ -657,6 +720,12 @@ function SiegeConfig.GetScaleSteps(wave)
     if wave < SiegeConfig.SCALE_FROM then return 0 end
 
     return (wave - SiegeConfig.SCALE_FROM) // SiegeConfig.SCALE_EVERY + 1
+end
+
+function SiegeConfig.GetAIRating(wave)
+    local steps = wave // SiegeConfig.AI_RATING_EVERY
+
+    return math.min(SiegeConfig.AI_RATING + SiegeConfig.AI_RATING_STEP * steps, SiegeConfig.AI_RATING_MAX)
 end
 
 -- Points every enemy of the wave is worth on top of its normal ones

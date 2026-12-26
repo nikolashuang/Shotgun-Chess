@@ -1065,7 +1065,8 @@ function SiegeController.Init()
         elseif action == "SiegeCall" then
             BoardController.ShowCall((...))
         elseif action == "PieceRepaired" then
-            PieceController.Heal(...)
+            local repairedId, repairedHealth = ...
+            PieceController.Heal(repairedId, repairedHealth, nil, true)
         elseif action == "BallistaFired" then
             OnBallistaFired(...)
         elseif action == "BarrierDropped" then

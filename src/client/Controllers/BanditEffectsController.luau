@@ -183,12 +183,15 @@ local function ShowHits(hits)
         local rig = GetRigAt(hit.Column, hit.Row)
         if rig and (rig.Health or 0) > 0 then
             rig.Sprite:Play("Hit")
+            SoundController.Play("PieceHurt")
         end
     end
 end
 
-local function StartAttack(fx)
-    SoundController.Play("Slash")
+local function StartAttack(fx, soundName)
+    SoundController.Play(soundName)
+    -- The damage comes in before the attack; ShowHits plays it as the attack lands, for the clones' harmless hits too
+    SoundController.Stop("PieceHurt")
     busyUntil[fx.Id] = time() + SpeedController.Scale(ATTACK_TIME)
 
     local attacker = PieceController.Get(fx.Id)
@@ -207,7 +210,7 @@ end
 
 local function PlayStab(fx)
     local across, up, rotation = GetFacing(fx)
-    StartAttack(fx)
+    StartAttack(fx, "Slash")
 
     local image = PlayAt("Stab", fx.Column + across * STAB_REACH, fx.Row + up * STAB_REACH, 0, rotation)
 
@@ -220,7 +223,7 @@ local function PlayStab(fx)
 end
 
 local function PlayThrow(fx)
-    StartAttack(fx)
+    StartAttack(fx, "DaggerThrow")
 
     local fromX, fromY = fx.Column - 0.5, fx.Row - 0.5
     local throwTime = SpeedController.Scale(THROW_TIME)
@@ -268,7 +271,7 @@ end
 
 local function PlayCripple(fx)
     local across, up, rotation = GetFacing(fx)
-    StartAttack(fx)
+    StartAttack(fx, "Slash")
     PlayAt("Slash", fx.Column + across * SLASH_REACH, fx.Row + up * SLASH_REACH, 0, rotation)
     ShowHits(fx.Hits)
 
@@ -290,20 +293,26 @@ local function PlayStep(fx)
     end)
 end
 
+-- Puffs going up together pop once (SoundController skips repeats)
+local function PlayPuff(column, row)
+    PlayAt("Puff", column, row, BODY_LIFT)
+    SoundController.Play("SmokePop")
+end
+
 local function PlayTeleport(fx)
     WhenFree(fx.Id, function()
         local piece = PieceController.Get(fx.Id)
         if not piece or not board then return end
 
-        PlayAt("Puff", piece.Rig.Column, piece.Rig.Row, BODY_LIFT)
-        PlayAt("Puff", fx.Column, fx.Row, BODY_LIFT)
+        PlayPuff(piece.Rig.Column, piece.Rig.Row)
+        PlayPuff(fx.Column, fx.Row)
         piece.Rig:SetTile(fx.Column, fx.Row)
     end)
 end
 
 local function PlayPuffs(tiles)
     for _, tile in ipairs(tiles) do
-        PlayAt("Puff", tile.Column, tile.Row, BODY_LIFT)
+        PlayPuff(tile.Column, tile.Row)
     end
 end
 
@@ -319,7 +328,7 @@ local function PlayDoppelganger(fx)
 end
 
 local function PlayCloneGone(fx)
-    PlayAt("Puff", fx.Column, fx.Row, BODY_LIFT)
+    PlayPuff(fx.Column, fx.Row)
     PieceController.Remove(fx.Id)
 end
 
@@ -357,6 +366,7 @@ local function PlaySmoke(fx)
             if not image.Parent then return end
 
             image.Visible = true
+            SoundController.Play("SmokeBomb")
             BanditSprites.Play(image, "SmokeBurst", 1, BanditSprites.GetFrameCount("SmokeBurst"), function()
                 LoopSmoke(image)
             end)
@@ -530,6 +540,7 @@ function BanditEffectsController.PlaySwing(kingRig, swing)
     kingRig.Column, kingRig.Row = swing.Column, swing.Row
 
     -- The damage comes in before the throw; he only flinches once the chain hits
+    SoundController.Stop("PieceHurt")
     if kingRig.Sprite.Anim == "Hit" then
         kingRig.Sprite:Play("Idle")
     end
@@ -567,6 +578,7 @@ function BanditEffectsController.PlaySwing(kingRig, swing)
         local hasLanded = false
 
         busyUntil[swing.BanditId] = startTime + swingStart + swingTime + returnTime
+        SoundController.Play("ChainThrow")
 
         while chain.Frame.Parent do
             local now = time()
@@ -586,12 +598,13 @@ function BanditEffectsController.PlaySwing(kingRig, swing)
                 if not hasCaught then
                     hasCaught = true
                     bandit.Rig:SetTilt(0)
-                    SoundController.Play("Slash")
+                    SoundController.Play("ChainCatch")
 
                     for _, hit in ipairs(swing.Hits) do
                         ShowNumber(hit)
                     end
                     kingRig.Sprite:Play("Hit")
+                    SoundController.Play("PieceHurt")
                 end
 
                 local wrapped = math.min((elapsed - throwTime) / wrapTime, 1)

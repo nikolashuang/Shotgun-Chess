@@ -2,6 +2,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local PieceRules = require(ReplicatedStorage.Shared.Board.PieceRules)
 local PieceRigClass = require(script.Parent.Parent.UI.PieceRigClass)
+local SoundController = require(script.Parent.SoundController)
 local SpeedController = require(script.Parent.SpeedController)
 
 -- Seconds a sweep waits, so deaths and shots still playing get to finish
@@ -60,6 +61,7 @@ function PieceController.ApplyDamage(id, health, death)
     if health > 0 then
         piece.Rig:BreakGuardShield()
         piece.Rig.Sprite:Play("Hit")
+        SoundController.Play("PieceHurt")
         piece.Rig:ShowHealth()
         piece.Rig:HideHealth()
         return
@@ -87,14 +89,14 @@ function PieceController.Remove(id)
 end
 
 -- Healing raises the bar without the hit flash and plays the green burst
-function PieceController.Heal(id, health, maxHealth)
+function PieceController.Heal(id, health, maxHealth, isSilent)
     local piece = pieces[id]
     if not piece then return end
 
     piece.Rig:SetHealth(health, maxHealth)
     piece.Rig:ShowHealth()
     piece.Rig:HideHealth()
-    piece.Rig:PlayHeal()
+    piece.Rig:PlayHeal(isSilent)
 end
 
 -- The attacker lunges at the target and returns to its tile
@@ -102,15 +104,22 @@ end
 -- isCapture: the attacker takes the killed piece's square instead of returning (summoned pieces)
 function PieceController.Attack(attackerId, targetId, health, isCapture)
     local attacker = pieces[attackerId]
-    local target = pieces[targetId]
 
-    if not attacker or not target then
+    if not attacker then
         PieceController.ApplyDamage(targetId, health)
         return
     end
 
+    PieceController.Strike(attacker.Rig, targetId, health, isCapture)
+end
+
+-- The same attack from a rig, since the player's own King isn't one of the pieces (Classic's Stomp)
+function PieceController.Strike(attackerRig, targetId, health, isCapture)
+    local target = pieces[targetId]
+    if not target then return end
+
     if health > 0 or StaysDowned(target) then
-        attacker.Rig:Lunge(target.Rig.Column, target.Rig.Row, function()
+        attackerRig:Lunge(target.Rig.Column, target.Rig.Row, function()
             PieceController.ApplyDamage(targetId, health)
         end)
         return
@@ -119,18 +128,18 @@ function PieceController.Attack(attackerId, targetId, health, isCapture)
     pieces[targetId] = nil
     dyingRigs[target.Rig] = true
 
-    local direction = target.Rig.Column < attacker.Rig.Column and -1 or 1
+    local direction = target.Rig.Column < attackerRig.Column and -1 or 1
 
     local targetColumn, targetRow = target.Rig.Column, target.Rig.Row
 
-    attacker.Rig:Lunge(targetColumn, targetRow, function()
+    attackerRig:Lunge(targetColumn, targetRow, function()
         target.Rig:SetHealth(health)
         target.Rig:KnockOver(direction)
 
         -- Lunge hops back to the rig's tile, so changing it lands the attacker on the captured square
         if isCapture then
-            attacker.Rig.Column = targetColumn
-            attacker.Rig.Row = targetRow
+            attackerRig.Column = targetColumn
+            attackerRig.Row = targetRow
         end
     end)
 end

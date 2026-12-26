@@ -8,6 +8,7 @@ local DisgracedRules = require(ReplicatedStorage.Shared.Combat.DisgracedRules)
 local HonoredRules = require(ReplicatedStorage.Shared.Combat.HonoredRules)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local CombatConfig = require(ReplicatedStorage.Shared.Combat.CombatConfig)
+local SiegeConfig = require(ReplicatedStorage.Shared.Siege.SiegeConfig)
 local PieceController = require(script.Parent.PieceController)
 local BoardEffectsController = require(script.Parent.BoardEffectsController)
 
@@ -78,6 +79,22 @@ end
 
 --TARGET RULES--
 
+local function IsStompTile(column, row)
+    local kingColumn, kingRow = board.GetKingTile()
+    if BoardRules.GetDistance(kingColumn, kingRow, column, row) > Classes.Classic.Stomp.Range then return false end
+
+    return board.IsEnemyTile(column, row)
+end
+
+-- Any ally the King can trade places with; structures and Dangerous Payload's cart stay put
+local function IsCastleTile(column, row)
+    local ally = PieceController.GetAt(column, row)
+    if not ally or ally.Team ~= "White" or ally.Rig.isDowned then return false end
+    if ally.Type == "Altar" or ally.Type == "Payload" or SiegeConfig.IsBarrier(ally.Type) then return false end
+
+    return board.CanStandAt(column, row)
+end
+
 local function IsTrapTile(column, row)
     local kingColumn, kingRow = board.GetKingTile()
     if not BoardRules.IsOnBoard(column, row) then return false end
@@ -120,7 +137,13 @@ end
 --PREVIEWS--
 
 local function DrawSpecial(className)
-    if className == "Hunter" then
+    if className == "Classic" then
+        ForEachTile(function(column, row)
+            if IsStompTile(column, row) then
+                board.HighlightTile(column, row, CHOICE_COLOR, 0.45, true, OUTLINE_COLOR)
+            end
+        end)
+    elseif className == "Hunter" then
         ForEachTile(function(column, row)
             if picks[TileKey(column, row)] then
                 board.HighlightTile(column, row, PICKED_COLOR, 0.2, true, OUTLINE_COLOR)
@@ -149,7 +172,13 @@ local function DrawSpecial(className)
 end
 
 local function DrawUltimate(className)
-    if className == "Outlaw" then
+    if className == "Classic" then
+        ForEachTile(function(column, row)
+            if IsCastleTile(column, row) then
+                board.HighlightTile(column, row, CHOICE_COLOR, 0.45, true, OUTLINE_COLOR)
+            end
+        end)
+    elseif className == "Outlaw" then
         ForEachTile(function(column, row)
             if IsAmbushTile(column, row) then
                 board.HighlightTile(column, row, CHOICE_COLOR, 0.55, true, OUTLINE_COLOR)
@@ -177,6 +206,15 @@ function AbilityController.DrawPreview(action)
 
         DrawUltimate(state.Class)
     end
+end
+
+-- Whether a click on the tile would Stomp the enemy there, so the board can mark the damage
+function AbilityController.IsStomping(column, row)
+    local state = board and board.GetTurnState()
+    if not state or state.Class ~= "Classic" then return false end
+    if not board.IsSelected("Special") or not CanSpecial() then return false end
+
+    return IsStompTile(column, row)
 end
 
 -- Hunting Strike aims like a shotgun, so the board shows the Double Barrel cone instead of tile choices
@@ -300,7 +338,11 @@ end
 --CLICKS--
 
 local function ClickSpecial(className, column, row)
-    if className == "Hunter" then
+    if className == "Classic" then
+        if not IsStompTile(column, row) then return end
+
+        Send("Special", {Column = column, Row = row})
+    elseif className == "Hunter" then
         local key = TileKey(column, row)
 
         if picks[key] then
@@ -389,7 +431,11 @@ local function ClickHuntingStrike()
 end
 
 local function ClickUltimate(className, column, row)
-    if className == "Hunter" then
+    if className == "Classic" then
+        if not IsCastleTile(column, row) then return end
+
+        Send("Ultimate", {Column = column, Row = row})
+    elseif className == "Hunter" then
         ClickHuntingStrike()
     elseif className == "Outlaw" then
         if not IsAmbushTile(column, row) then return end

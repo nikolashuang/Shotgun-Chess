@@ -98,6 +98,7 @@ function OutlawClass:Ultimate(payload)
     side.King:SetTile(column, row)
 
     self.Match:SendKingMoved(side, "KingAmbushed")
+    self.Match:SendAll("AbilitySound", "SmokePop")
     self.Match:OnUnitMoved(side.King)
 
     return true

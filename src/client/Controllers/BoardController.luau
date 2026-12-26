@@ -43,6 +43,7 @@ local QuickdrawConfig = ClassConfig.Classes.Gunslinger.Quickdraw
 local HighNoonConfig = ClassConfig.Classes.Gunslinger.HighNoon
 local SIDEARMS = {Revolver = QuickdrawConfig, Rifle = HighNoonConfig}
 local OutlawConfig = ClassConfig.Classes.Outlaw
+local ClassicConfig = ClassConfig.Classes.Classic
 
 -- Seconds between the blasts of a multi-blast shotgun
 local BLAST_INTERVAL = 0.18
@@ -621,11 +622,13 @@ local function IsIsolated(piece)
     return true
 end
 
--- Mirrors MatchClass's ScaleDamage: Siege's dolls scale a hit, rounded to the nearest point and never below 1
-local function ScaleDamage(amount, scale)
-    if not scale or scale == 1 or amount <= 0 then return amount end
+local ScaleDamage = ShotgunRules.ScaleDamage
 
-    return math.max(math.floor(amount * scale + 0.5), 1)
+-- A rival Classic King's Resolve
+local function GetReducedDamage(piece, damage)
+    if piece.Type ~= "King" then return damage end
+
+    return ClassConfig.ReduceDamage(piece.ClassName, damage)
 end
 
 -- Mirrors MatchClass:Fire's damage; smoke's hit roll isn't shown
@@ -658,7 +661,7 @@ local function GetShotDamage(piece, weapon, shotType)
         damage += SiegeConfig.GetHeavyDamage(damage, turnState.Siege.NextSlugs.Heavy, ShotgunRules.GetAmmoCost(weapon))
     end
 
-    return ScaleDamage(damage, turnState.ShotScale)
+    return GetReducedDamage(piece, ScaleDamage(damage, turnState.ShotScale))
 end
 
 -- The last aim, so the marks can be worked out again when the King's damage changes
@@ -710,10 +713,20 @@ local function UpdateCommandDamage()
                     local bonus = selectedPiece.StatusTurns and selectedPiece.StatusTurns.Unyielding or 0
                     -- Expedition summon upgrades
                     bonus += turnState.SummonDamageBonus or 0
-                    previews[target.Id] = ScaleDamage((PieceConfig.Damage[selectedPiece.Type] or 0) + bonus, turnState.SummonScale)
+                    previews[target.Id] = GetReducedDamage(target, ScaleDamage((PieceConfig.Damage[selectedPiece.Type] or 0) + bonus, turnState.SummonScale))
                 end
             end
         end
+    end
+
+    -- Stomp (Classic) on the enemy under the cursor
+    if column and AbilityController.IsStomping(column, row) then
+        local stomped = PieceController.GetAt(column, row)
+        local stompDamage = ClassicConfig.Stomp.Damage + (turnState.DamageBonus or 0) + (turnState.KingDamageBonus or 0)
+        local isStompGuarded = PieceRules.IsShieldBlocked(stomped.Type, stomped.Team, stomped.Rig.Row, kingRow, stomped.GuardShield)
+        local stompPreviews = isStompGuarded and commandGuardDamage or commandDamage
+
+        stompPreviews[stomped.Id] = GetReducedDamage(stomped, ScaleDamage(stompDamage, turnState.AbilityScale))
     end
 
     ApplyDamagePreview()
@@ -1308,6 +1321,9 @@ local function DamageKing(health)
     kingRig:SetHealth(health)
     CombatHudController.SetKingHealth(health)
     kingRig.Sprite:Play("Hit")
+    if health > 0 then
+        SoundController.Play("PieceHurt")
+    end
     kingRig:ShowHealth()
     kingRig:HideHealth()
 end
@@ -1346,6 +1362,23 @@ local function OnKingAmbushed(column, row)
     if kingRig then
         kingRig:SetTile(column, row)
         kingRig.Sprite:Play("Hop")
+    end
+
+    BoardController.RefreshPreview()
+end
+
+-- Stomp: the player's King lunges at an enemy beside him; Column and Row are where he ends up, the enemy's tile on a kill
+local function OnKingStomped(stomp)
+    local isCapture = stomp.Column ~= kingColumn or stomp.Row ~= kingRow
+
+    kingColumn = stomp.Column
+    kingRow = stomp.Row
+    TerrainController.SetKingTile(kingColumn, kingRow)
+
+    if kingRig and PieceController.Get(stomp.TargetId) then
+        PieceController.Strike(kingRig, stomp.TargetId, stomp.Health, isCapture)
+    elseif kingRig and isCapture then
+        kingRig:HopTo(kingColumn, kingRow)
     end
 
     BoardController.RefreshPreview()
@@ -1438,7 +1471,7 @@ end
 
 -- Other Kings fight with a shotgun like the player's king, so they hold one
 -- shotgunName is the real shotgun in duels (rivals and the 2v2 teammate); campaign Kings leave it out
-local function OnPieceAdded(id, pieceType, team, column, row, _health, _maxHealth, shotgunName, isTeammates, className)
+local function OnPieceAdded(id, pieceType, team, column, row, _health, _maxHealth, shotgunName, isTeammates, className, _damage, gunSkin)
     if isTeammates then
         teammatePieces[id] = true
     end
@@ -1466,7 +1499,7 @@ local function OnPieceAdded(id, pieceType, team, column, row, _health, _maxHealt
     -- The dev classes fight empty-handed
     if className == "DisgracedOne" or className == "HonoredOne" then return end
 
-    ShotgunController.AttachEnemyGun(PieceController.Get(id).Rig.Rig, column, row, shotgunName)
+    ShotgunController.AttachEnemyGun(PieceController.Get(id).Rig.Rig, column, row, shotgunName, gunSkin)
 end
 
 -- shotType and blasts are only sent for other players' Kings: a rival's Knife swing doesn't rack the slide, and his
@@ -1705,6 +1738,9 @@ function BoardController.Init(actionPanelController)
         CanBuildAt = function(column, row)
             return not IsOccupied(column, row) and TerrainController.CanSummonAt(column, row)
         end,
+        CanStandAt = function(column, row)
+            return TerrainController.CanSummonAt(column, row)
+        end,
         HighlightTile = HighlightTile,
         IsEnemyTile = IsEnemyTile,
         GetAimPosition = function()
@@ -1845,6 +1881,8 @@ function BoardController.Init(actionPanelController)
             if kingRig then
                 kingRig:SetShield(...)
             end
+        elseif action == "KingStomped" then
+            OnKingStomped(...)
         elseif action == "KingGrasped" then
             OnKingGrasped(...)
         elseif action == "KingSwung" then
@@ -1887,13 +1925,18 @@ function BoardController.Init(actionPanelController)
             BoardController.RefreshPreview()
         elseif action == "DynamiteExploded" then
             BoardEffectsController.ExplodeDynamite(...)
-            SoundController.Play("Shot")
+            SoundController.Play("DynamiteBlast")
         elseif action == "TrapsPlaced" then
             BoardEffectsController.AddTraps(...)
         elseif action == "TrapSprung" then
             BoardEffectsController.SpringTrap(...)
         elseif action == "SmokeChanged" then
             BoardEffectsController.SetSmoke(...)
+
+            -- No tile when the cloud clears
+            if (...) then
+                SoundController.Play("SmokeBomb")
+            end
         elseif action == "HonoredFx" then
             HonoredEffectsController.Play(...)
         elseif action == "DisgracedFx" then
@@ -1969,6 +2012,7 @@ function BoardController.Init(actionPanelController)
             local wasAssimilating = turnState ~= nil and IsAssimilating()
             turnState = ...
             ShotgunController.SetWeapon(turnState.Shotgun, turnState.Class, turnState.ShotgunTuning)
+            ShotgunController.SetGunSkin(turnState.GunSkin)
             -- Assimilate's bonus move is free
             actionPanel.SetCosts(IsAssimilating() and 0 or turnState.MoveCost, turnState.CommandTilesPerEnergy, turnState.FireCost)
 

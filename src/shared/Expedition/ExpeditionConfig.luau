@@ -186,7 +186,12 @@ local ExpeditionConfig = {
             SilverStock = {DisplayName = "Silver Stock", Description = "Your first shot each turn is free.", SiegeOnly = true},
             GoldenStock = {DisplayName = "Golden Stock", Description = "Shoot twice per turn.", SiegeOnly = true, SHOTS = 2},
             PowerClasps = {DisplayName = "Power Clasps", Description = "Gain 3 energy per turn instead of 2.", SiegeOnly = true, ENERGY = 3},
-            HuntersSouvenir = {DisplayName = "Hunter's Souvenir", Description = "Your summons' kills give you back 1 energy.", SiegeOnly = true, ENERGY = 1},
+            PieceOffering = {DisplayName = "Piece Offering", Description = "Your summons' kills give you back 1 energy.", SiegeOnly = true, ENERGY = 1},
+            -- Each stack takes STACK_KILLS more kills than the last (10, 20, 30, 40, 50) and adds DAMAGE to the King's
+            -- shots and abilities
+            HuntersSouvenir = {DisplayName = "Hunter's Souvenir", Description = "Each stack is +10% damage for your King, up to 5 stacks. The first takes 10 kills, and each one after takes 10 more than the last.",
+                SiegeOnly = true, STACK_KILLS = 10, MAX_STACKS = 5, DAMAGE = 0.1},
+            SoulLantern = {DisplayName = "Soul Lantern", Description = "Every 3 kills by you or your summons give you back 1 energy.", SiegeOnly = true, KILLS = 3, ENERGY = 1},
         },
     },
 

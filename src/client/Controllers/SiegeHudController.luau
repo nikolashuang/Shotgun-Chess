@@ -10,6 +10,9 @@ local BoardController = require(script.Parent.BoardController)
 local InputController = require(script.Parent.InputController)
 local ActionPanelController = require(script.Parent.ActionPanelController)
 local SiegeLayoutController = require(script.Parent.SiegeLayoutController)
+local ExpeditionArt = require(ReplicatedStorage.Shared.Expedition.ExpeditionArt)
+local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
+local ArtifactTooltip = require(script.Parent.Parent.UI.ArtifactTooltip)
 local TouchInput = require(script.Parent.Parent.UI.TouchInput)
 
 local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BoardRemote")
@@ -47,11 +50,15 @@ local INVENTORY_SLOTS = 15
 local INVENTORY_ROWS = 3
 local INVENTORY_TOP = 0.1
 local INVENTORY_HEIGHT = 0.51
+-- The Relics tab's grid of square slots, with room for the biggest artifact bag
+local RELIC_COLUMNS = 5
+local RELIC_GAP = 0.035
 -- Pixels the pointer moves before a press on an inventory slot turns into a drag
 local DRAG_DISTANCE = 8
 
 -- Siege's own layout of the game HUD: the actions in a two-column grid with the Inventory, two quick select
--- slots (Z, X) under it, the bag's count beside the shotgun, and the Inventory in the summon cards' spot on the right.
+-- slots (Z, X) under it, the bag's count beside the shotgun, and the Inventory in the summon cards' spot on the right,
+-- with a Relics tab beside it for the King's artifacts.
 -- Everything it moves goes back when Siege ends
 local SiegeHudController = {}
 
@@ -84,11 +91,17 @@ local quickSlots = {}
 local quickItems = {}
 
 local inventoryPanel = nil
+-- The panel's two tabs, what each shows, and the one picked
+local inventoryTabs = {}
+local tabViews = {}
+local shownTab = "Inventory"
+local relicSlots = {}
+local relicHint = nil
 local inventorySlots = {}
 local detail = nil
 local selectedItem = nil
 local bagLabel = nil
--- On the right of the Inventory's header: Build Mode during the intermission, and (devs only) a skip to the
+-- On the right of the tabs: Build Mode during the intermission, and (devs only) a skip to the
 -- intermission during the waves. Done sits in the same spot on Build Mode's header
 local buildModeButton = nil
 local devIntermissionButton = nil
@@ -96,8 +109,9 @@ local buildDoneButton = nil
 -- Opens the layout templates again, under the barrier rows during the opening intermission
 local layoutsButton = nil
 
--- The latest turn state's Siege part and phase
+-- The latest turn state's Siege part, artifacts and phase
 local siege = nil
+local relics = {}
 local phase = nil
 -- The barrier being placed, and whether the summon cards have the Inventory's spot
 local placingName = nil
@@ -401,6 +415,109 @@ local function UpdateInventory()
     end
 end
 
+--RELICS--
+
+local function SetTab(tabName)
+    shownTab = tabName
+
+    for name, tab in pairs(inventoryTabs) do
+        local isPicked = name == tabName
+        tab.BackgroundColor3 = isPicked and PICKED_COLOR or BUTTON_COLOR
+        tab.Label.TextColor3 = isPicked and TITLE_COLOR or DIM_COLOR
+        tab:FindFirstChildOfClass("UIStroke").Color = isPicked and TITLE_COLOR or PANEL_STROKE
+        tabViews[name].Visible = isPicked
+    end
+end
+
+-- The Hunter's Souvenir's stacks on its icon, and how far the next one is in its tooltip
+local function GetSouvenirTexts()
+    local souvenir = siege and siege.Souvenir
+    if not souvenir then return "", nil end
+
+    local config = ExpeditionConfig.Artifacts.Pool.HuntersSouvenir
+    local badge = string.format("%d/%d", souvenir.Stacks, config.MAX_STACKS)
+    local progress = string.format("%s stacks: +%d%% damage.", badge, math.round(souvenir.Stacks * config.DAMAGE * 100))
+
+    if souvenir.Needed then
+        progress ..= string.format(" %d/%d kills to the next.", souvenir.Kills, souvenir.Needed)
+    end
+
+    return badge, progress
+end
+
+-- One slot for each artifact his bag has room for, the empty ones too
+local function UpdateRelics()
+    local room = siege and siege.ArtifactSlots or 0
+    local souvenirBadge, souvenirProgress = GetSouvenirTexts()
+    ArtifactTooltip.Details.HuntersSouvenir = souvenirProgress
+
+    for i, slot in ipairs(relicSlots) do
+        slot.Visible = i <= math.max(room, #relics)
+        slot:SetAttribute("Artifact", relics[i])
+        ExpeditionArt.SetArtifactIcon(slot, relics[i], 0.9)
+        slot.Stacks.Text = relics[i] == "HuntersSouvenir" and souvenirBadge or ""
+    end
+
+    relicHint.Text = #relics > 0 and "Hover a relic to see what it does." or "No relics yet. Minsky sells them."
+end
+
+local function BuildTabs()
+    for i, name in ipairs({"Inventory", "Relics"}) do
+        local tab = NewButton(inventoryPanel, name .. "Tab", UDim2.fromScale((i - 1) * 0.25, 0.005), UDim2.fromScale(0.235, 0.065))
+        NewText(tab, "Label", name, UDim2.fromScale(0.05, 0.12), UDim2.fromScale(0.9, 0.76))
+        tab.Activated:Connect(function()
+            SetTab(name)
+        end)
+        inventoryTabs[name] = tab
+
+        local tabView = Instance.new("Frame")
+        tabView.Name = name .. "View"
+        tabView.BackgroundTransparency = 1
+        tabView.Size = UDim2.fromScale(1, 1)
+        tabView.Parent = inventoryPanel
+        tabViews[name] = tabView
+    end
+end
+
+local function BuildRelics()
+    local width = (1 - (RELIC_COLUMNS - 1) * RELIC_GAP) / RELIC_COLUMNS
+    local grid = Instance.new("Frame")
+    grid.Name = "Grid"
+    grid.BackgroundTransparency = 1
+    grid.Position = UDim2.fromScale(0, INVENTORY_TOP)
+    grid.Size = UDim2.fromScale(1, 1)
+    -- As tall as the panel is wide, so the slots stay square
+    grid.SizeConstraint = Enum.SizeConstraint.RelativeXX
+    grid.Parent = tabViews.Relics
+
+    for i = 1, SiegeConfig.Minsky.MAX_SLOTS do
+        local column, row = (i - 1) % RELIC_COLUMNS, (i - 1) // RELIC_COLUMNS
+        local slot = Instance.new("Frame")
+        slot.Name = "Relic" .. i
+        slot.BackgroundColor3 = BUTTON_COLOR
+        slot.BorderSizePixel = 0
+        slot.Position = UDim2.fromScale(column * (width + RELIC_GAP), row * (width + RELIC_GAP))
+        slot.Size = UDim2.fromScale(width, width)
+        slot.Parent = grid
+
+        local stroke = Instance.new("UIStroke")
+        stroke.Color = PANEL_STROKE
+        stroke.Thickness = 2
+        stroke.Parent = slot
+
+        -- Over the icon's lower right corner
+        local stacks = NewText(slot, "Stacks", "", UDim2.fromScale(0.4, 0.62), UDim2.fromScale(0.56, 0.36), TITLE_COLOR, Enum.TextXAlignment.Right)
+        stacks.TextStrokeColor3 = PANEL_COLOR
+        stacks.TextStrokeTransparency = 0
+        stacks.ZIndex = 2
+
+        ArtifactTooltip.Bind(slot)
+        relicSlots[i] = slot
+    end
+
+    relicHint = NewText(tabViews.Relics, "Hint", "", UDim2.fromScale(0, 0.45), UDim2.fromScale(1, 0.055), DIM_COLOR, Enum.TextXAlignment.Left)
+end
+
 -- A copy of the item's name follows the pointer while it's dragged towards a quick select slot
 local function StartDrag(name)
     local ghost = NewText(root.Parent, "DraggedItem", GetItem(name).DisplayName, UDim2.fromOffset(-200, -200), UDim2.fromOffset(140, 32), TITLE_COLOR)
@@ -443,10 +560,9 @@ local function BuildInventory()
     inventoryPanel.Visible = false
     inventoryPanel.Parent = root
 
-    local header = rightPanel:WaitForChild("SummonHeader"):Clone()
-    header.Name = "InventoryHeader"
-    header.Text = "Inventory"
-    header.Parent = inventoryPanel
+    BuildTabs()
+    BuildRelics()
+    SetTab(shownTab)
 
     buildModeButton = NewButton(inventoryPanel, "BuildModeButton", UDim2.fromScale(0.52, 0.005), UDim2.fromScale(0.48, 0.065))
     NewText(buildModeButton, "Label", "Build Mode", UDim2.fromScale(0.05, 0.12), UDim2.fromScale(0.9, 0.76), TITLE_COLOR)
@@ -471,7 +587,7 @@ local function BuildInventory()
     for i = 1, INVENTORY_SLOTS do
         local column = (i - 1) % INVENTORY_COLUMNS
         -- UpdateInventory sets the rows' height
-        local slot = NewButton(inventoryPanel, "Slot" .. i, UDim2.fromScale(column * (width + 0.035), INVENTORY_TOP), UDim2.fromScale(width, 0.15))
+        local slot = NewButton(tabViews.Inventory, "Slot" .. i, UDim2.fromScale(column * (width + 0.035), INVENTORY_TOP), UDim2.fromScale(width, 0.15))
         NewText(slot, "NameLabel", "", UDim2.fromScale(0.06, 0.08), UDim2.fromScale(0.88, 0.38))
         NewText(slot, "CountLabel", "", UDim2.fromScale(0.1, 0.5), UDim2.fromScale(0.8, 0.42), TITLE_COLOR)
 
@@ -494,7 +610,7 @@ local function BuildInventory()
     detail.Position = UDim2.fromScale(0, 0.64)
     detail.Size = UDim2.fromScale(1, 0.34)
     detail.Visible = false
-    detail.Parent = inventoryPanel
+    detail.Parent = tabViews.Inventory
 
     local stroke = Instance.new("UIStroke")
     stroke.Color = PANEL_STROKE
@@ -640,7 +756,7 @@ local function BuildBuildPanel()
     buildPanel.Visible = false
     buildPanel.Parent = root
 
-    local header = inventoryPanel.InventoryHeader:Clone()
+    local header = rightPanel.SummonHeader:Clone()
     header.Name = "BuildHeader"
     header.Text = "Build Mode"
     header.Parent = buildPanel
@@ -767,6 +883,8 @@ function SiegeHudController.Apply(isSiege)
         isBuilding = false
         buildTool = nil
         SetExtrasVisible(false)
+        SetTab("Inventory")
+        ArtifactTooltip.Details.HuntersSouvenir = nil
         Restore()
     end
 end
@@ -785,6 +903,7 @@ function SiegeHudController.Update(turnState)
     if turnState then
         siege = turnState.Siege
         phase = turnState.Phase
+        relics = turnState.Artifacts or {}
     end
 
     if not isApplied then return end
@@ -807,6 +926,7 @@ function SiegeHudController.Update(turnState)
     end
     UpdateQuickSlots()
     UpdateInventory()
+    UpdateRelics()
 
     if siege then
         local text = string.format("Bag %d/%d", siege.Bag, siege.BagSize)

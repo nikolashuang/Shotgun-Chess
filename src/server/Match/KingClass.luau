@@ -25,6 +25,8 @@ function KingClass.new(player, column, row, shotgunName, className, team)
     self.Health = 15
 
     self.ShotgunName = shotgunName
+    -- Looks only: the gun skin the player had equipped as the fight began, nil for AI Kings
+    self.GunSkin = player and player:GetAttribute("GunSkin")
     self.ClassName = className
     self.Shotgun = ShotgunRules.GetWeapon(shotgunName, className)
     -- Expedition Artifacts that change the shotgun's reach: {Range, Arc}

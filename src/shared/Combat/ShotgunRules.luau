@@ -432,4 +432,11 @@ function ShotgunRules.GetHitDamage(weapon, shotType, tileDistance)
     return ShotgunRules.GetDamage(tileDistance, weapon) * weapon.Blasts
 end
 
+-- Siege's dolls and the Hunter's Souvenir scale a whole hit by a share, rounded to the nearest point and never below 1
+function ShotgunRules.ScaleDamage(amount, scale)
+    if not scale or scale == 1 or amount <= 0 then return amount end
+
+    return math.max(math.floor(amount * scale + 0.5), 1)
+end
+
 return ShotgunRules

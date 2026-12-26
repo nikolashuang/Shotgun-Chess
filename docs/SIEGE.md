@@ -74,11 +74,13 @@ Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `
   - From wave 70 on, a random one of the 5. Nikolas will add custom bosses later.
   - **Since 0.10.0 (Dec 25 2026):** the Boss Events bosses, each with his own army on top of the wave's points (`SiegeBoss.luau`). The Hunter has no bushes. They go for Kings first; with none they can walk to, they break barriers and hit the doors for 5 (`BOSS_STRIKE`). Walls stop their leaps and teleports, and the base zone's 1-tile rule applies to them.
   - **Boss health:** every boss has 50 base health (Dec 22), +25% per extra player, and scales with the waves like every other enemy: 50 on wave 10, 78 on wave 30, 108 on wave 50, 138 on wave 70.
-- **Elite waves: 20, 40, 60…** add a Queen on top of the wave's points, and 2 Queens from wave 40.
+- **From wave 100 (Nikolas, Dec 25 2026):** a boss comes every 10 waves (100, 110, 120…) with **3 Queens** on top of his army and the wave's points, the same in co-op. These replace the Elite waves (`LATE_BOSS_FROM`, `LATE_BOSS_QUEENS`).
+- **Elite waves: 20, 40, 60, 80** add a Queen on top of the wave's points, and 2 Queens from wave 40.
 - **No new waves while a boss or an Elite wave's Queens are alive.**
 - **Opening intermission (Dec 14):** the run starts in an intermission with no enemies, so the Kings can set up; Ready brings wave 1. It has no wagon camp: Minsky and Markel don't show up and there's no restock (shells and bandages). Kings can still walk around freely. The HUD reads "Setting up" instead of a wave number, "Set up your defenses - press Ready to start wave 1" stays on the board until wave 1 comes, and the Ready button's outline pulses gold until pressed.
 - **Intermission:** starts once every enemy is dead after a boss or Elite wave. No new waves come at all between the boss or Elite wave and the intermission.
 - **New enemies:** beating a boss brings in **all of his region's pieces** for the rest of the run. Example: Monarch adds Regents and Guard Pawns. There's no fixed Regent/Necromancer order.
+- **AI rating (Nikolas, Dec 25 2026):** the enemies' AI gets 500 better every 20 waves: 1000 on waves 1–19, 1500 on 20–39, 2000 on 40–59, 2500 on 60–79 and 3000 from 80 on, bosses included, solo and co-op. It changes as the wave arrives, for every enemy on the board (`SiegeConfig.GetAIRating`, set in `SiegeRules:SendWave`). The 2500 rating's limit of 2 mistakes counts from wave 60; 3000 never makes a mistake.
 - **Scaling from wave 11:** every 10 waves (11, 21, 31…) enemies gain +25% health (each step adding at most +15) and +2 damage. Each step also makes every piece worth +1 point (waves 11–20: Pawn 2, Knight/Bishop 4, Rook 6, Queen 10), so the wave's budget buys fewer of them and the board doesn't overcrowd. Elite Queens are still added on top of the budget. Bosses get the health but not the damage (Dec 22).
 
 ## Shells
@@ -169,7 +171,8 @@ Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `
     - **Bouncing:** removed for now.
 - **Minsky:**
   - Each player has their own stock: 3 random artifacts.
-  - Artifacts he already owns can show up but can't be bought. A shattered Guardian Totem can be bought again.
+  - **Rarities (Dec 25), by price:** Common under 150 (50%), Rare 150-199 (30%), Epic 200-249 (12%), Legendary 250+ (8%). Each slot rolls a rarity, then a random artifact in it; a rarity with nothing left is skipped.
+  - Owned artifacts and dolls are out of the roll until sold (or, for a Guardian Totem, shattered). Dolls have no rarity.
   - Max 5 artifacts, and dolls take a slot.
   - 25% chance of one doll per visit, from the 4 below (the Repair Doll was removed Dec 14). A King can own any number of dolls.
   - Prices are about 1.5× Expedition's (set by Claude; tune):

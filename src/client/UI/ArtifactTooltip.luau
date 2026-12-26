@@ -18,6 +18,8 @@ local ArtifactTooltip = {}
 
 -- Artifact name -> description replacing the usual one, for modes where it works differently (Siege)
 ArtifactTooltip.Descriptions = {}
+-- Artifact name -> a line under its description, like the Hunter's Souvenir's stacks so far
+ArtifactTooltip.Details = {}
 
 local function GetTooltip()
     if not tooltip then
@@ -67,7 +69,10 @@ function ArtifactTooltip.Show(name, gui)
         return
     end
 
-    ArtifactTooltip.ShowText(artifact.DisplayName, ArtifactTooltip.Descriptions[name] or artifact.Description, gui)
+    local text = ArtifactTooltip.Descriptions[name] or artifact.Description
+    local detail = ArtifactTooltip.Details[name]
+
+    ArtifactTooltip.ShowText(artifact.DisplayName, detail and text .. "\n\n" .. detail or text, gui)
     shownName = name
 end
 

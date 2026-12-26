@@ -3,6 +3,7 @@ local TweenService = game:GetService("TweenService")
 
 local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
 local GunPartsConfig = require(ReplicatedStorage.Shared.Sprites.GunPartsConfig)
+local GunSkins = require(ReplicatedStorage.Shared.Skins.GunSkins)
 local SpeedController = require(script.Parent.Parent.Controllers.SpeedController)
 
 local PIXEL = SpriteConfig.CELL_TILES / SpriteConfig.CELL
@@ -63,26 +64,28 @@ local function PlaceBox(gui, x, y, w, h, width, height)
     gui.Size = UDim2.fromScale(w / width, h / height)
 end
 
--- One piece of a gun sprite: the atlas pixels at x, y inside rect
-local function NewPiece(parent, rect, x, y, w, h, zIndex)
+-- One piece of a gun sprite: the pixels at x, y inside source {AssetId, X, Y, Detail, Width, Height}
+-- Everything is in sprite pixels but the source's X and Y; a skin's sheet has Detail pixels for each of them
+local function NewPiece(parent, source, x, y, w, h, zIndex)
     local image = Instance.new("ImageLabel")
     image.Name = "Piece"
     image.BackgroundTransparency = 1
-    image.Image = SpriteConfig.ASSET_ID
+    image.Image = source.AssetId
     image.ResampleMode = Enum.ResamplerMode.Pixelated
-    image.ImageRectOffset = Vector2.new(rect[1] + x, rect[2] + y)
-    image.ImageRectSize = Vector2.new(w, h)
+    image.ImageRectOffset = Vector2.new(source.X + x * source.Detail, source.Y + y * source.Detail)
+    image.ImageRectSize = Vector2.new(w * source.Detail, h * source.Detail)
     image.ZIndex = zIndex or 4
     image.Interactable = false
     image.Parent = parent
-    PlaceBox(image, x, y, w, h, rect[3], rect[4])
+    PlaceBox(image, x, y, w, h, source.Width, source.Height)
     return image
 end
 
-local function NewBox(parent, box, width, height, zIndex)
+-- colors swaps the box's color for the skin's
+local function NewBox(parent, box, width, height, zIndex, colors)
     local frame = NewFrame("Box", parent, zIndex)
     frame.BackgroundTransparency = 0
-    frame.BackgroundColor3 = Color3.fromHex(box[5])
+    frame.BackgroundColor3 = Color3.fromHex(colors and colors[box[5]] or box[5])
     PlaceBox(frame, box[1], box[2], box[3], box[4], width, height)
     return frame
 end
@@ -121,7 +124,7 @@ function GunRigClass.GetHold(sprite)
     return sprite == SpriteConfig.Guns.Revolver and REVOLVER_HOLD or SHOTGUN_HOLD
 end
 
-function GunRigClass.new(rig, sprite)
+function GunRigClass.new(rig, sprite, skinName)
     local self = setmetatable({}, GunRigClass)
 
     self.Pivot = NewFrame("GunPivot", rig)
@@ -137,6 +140,7 @@ function GunRigClass.new(rig, sprite)
     self.Shell = nil
 
     self.Sprite = nil
+    self.SkinName = skinName
     self.Action = nil
     self.isFlipped = false
 
@@ -179,6 +183,10 @@ function GunRigClass:DrawSprite()
     local width, height = rect[3], rect[4]
     local pixel = PIXEL * GunRigClass.GetScale(sprite)
 
+    local art = name and GunSkins.GetArt(name, self.SkinName, self.isFlipped)
+        or {AssetId = SpriteConfig.ASSET_ID, X = rect[1], Y = rect[2], Detail = 1}
+    local source = {AssetId = art.AssetId, X = art.X, Y = art.Y, Detail = art.Detail, Width = width, Height = height}
+
     self.Action = parts and parts.Action
     self.Parts = parts
 
@@ -196,7 +204,7 @@ function GunRigClass:DrawSprite()
     self.Shell = nil
 
     if not parts then
-        NewPiece(self.Pieces, rect, 0, 0, width, height)
+        NewPiece(self.Pieces, source, 0, 0, width, height)
         self:ApplyFade()
         return
     end
@@ -209,32 +217,40 @@ function GunRigClass:DrawSprite()
         local slideY = self:FlipY(cut[2], cut[4])
 
         for _, box in ipairs(CutOut(width, height, {cut[1], slideY, cut[3], cut[4]})) do
-            NewPiece(self.Pieces, rect, box[1], box[2], box[3], box[4])
+            NewPiece(self.Pieces, source, box[1], box[2], box[3], box[4])
         end
         for _, patch in ipairs(parts.Patches) do
-            NewBox(self.Pieces, {patch[1], self:FlipY(patch[2], patch[4]), patch[3], patch[4], patch[5]}, width, height)
+            NewBox(self.Pieces, {patch[1], self:FlipY(patch[2], patch[4]), patch[3], patch[4], patch[5]}, width, height, nil, art.Colors)
         end
 
         self.Slide = NewFrame("Slide", self.Pieces, 5)
         PlaceBox(self.Slide, cut[1], slideY, cut[3], cut[4], width, height)
-        local slideImage = NewPiece(self.Slide, {rect[1] + cut[1], rect[2] + slideY, cut[3], cut[4]}, 0, 0, cut[3], cut[4], 5)
+        local slideSource = {
+            AssetId = art.AssetId,
+            X = art.X + cut[1] * art.Detail,
+            Y = art.Y + slideY * art.Detail,
+            Detail = art.Detail,
+            Width = cut[3],
+            Height = cut[4],
+        }
+        local slideImage = NewPiece(self.Slide, slideSource, 0, 0, cut[3], cut[4], 5)
         slideImage.Name = "SlideImage"
         for _, mark in ipairs(parts.SlideMarks or {}) do
             local markY = self.isFlipped and cut[4] - mark[2] - mark[4] or mark[2]
-            NewBox(self.Slide, {mark[1], markY, mark[3], mark[4], mark[5]}, cut[3], cut[4], 5)
+            NewBox(self.Slide, {mark[1], markY, mark[3], mark[4], mark[5]}, cut[3], cut[4], 5, art.Colors)
         end
     else
         local hingeX = parts.Hinge.X
         local hingeY = self.isFlipped and height - parts.Hinge.Y or parts.Hinge.Y
 
-        NewPiece(self.Pieces, rect, 0, 0, hingeX, height)
+        NewPiece(self.Pieces, source, 0, 0, hingeX, height)
 
         -- A frame twice the canvas, centered on the hinge, so turning it swings the barrels around the hinge
         self.Hinge = NewFrame("Hinge", self.Pieces)
         self.Hinge.Position = UDim2.fromScale(hingeX / width, hingeY / height)
         self.Hinge.Size = UDim2.fromScale(2, 2)
 
-        local barrels = NewPiece(self.Hinge, rect, hingeX, 0, width - hingeX, height)
+        local barrels = NewPiece(self.Hinge, source, hingeX, 0, width - hingeX, height)
         barrels.Position = UDim2.fromScale(0.5, 0.5 - hingeY / height / 2)
         barrels.Size = UDim2.fromScale((width - hingeX) / width / 2, 1 / 2)
 
@@ -304,6 +320,14 @@ function GunRigClass:Pose(sprite, angle)
     local hold = GunRigClass.GetHold(sprite)
     self.Pivot.Position = UDim2.fromScale(isFlipped and 1 - hold.X or hold.X, hold.Y)
     self.Pivot.Rotation = -math.deg(angle)
+end
+
+-- Redraws the gun in another skin; its pose and any animation carry on
+function GunRigClass:SetSkin(skinName)
+    if skinName == self.SkinName then return end
+
+    self.SkinName = skinName
+    self:DrawSprite()
 end
 
 function GunRigClass:SetVisible(isVisible)

@@ -120,7 +120,7 @@ function HonoredOneClass:Repulsion(targetX, targetY)
 
     for _, piece in ipairs(targets) do
         local hit = {Piece = piece, Column = piece.Column, Row = piece.Row}
-        match:DamagePiece(piece, RepulsionConfig.Damage, self.Side, true)
+        match:DamagePiece(piece, match:GetAbilityDamage(self.Side, RepulsionConfig.Damage), self.Side, true)
         hit.Health = piece.Health
         -- Shown when the red orb reaches it (seconds); a kill is blown away down the blast (a tile, so duels mirror it)
         hit.Delay = distances[piece] / RepulsionConfig.BallSpeed
@@ -178,7 +178,7 @@ function HonoredOneClass:PullIn(tiles, damage, pull, getWarpTile)
     for _, piece in ipairs(targets) do
         local hit = {Piece = piece, Column = piece.Column, Row = piece.Row}
 
-        if match:DamagePiece(piece, damage, side, true) then
+        if match:DamagePiece(piece, match:GetAbilityDamage(side, damage), side, true) then
             hasKill = true
         end
 
@@ -302,7 +302,7 @@ function HonoredOneClass:Oblivion(delay)
     end
 
     for _, piece in ipairs(caught) do
-        match:DamagePiece(piece, OblivionConfig.Damage, side, true)
+        match:DamagePiece(piece, match:GetAbilityDamage(side, OblivionConfig.Damage), side, true)
 
         -- Everyone sees the pieces vaporize once the blast lands on their screen
         task.delay(OblivionConfig.RevealDelay + delay, function()

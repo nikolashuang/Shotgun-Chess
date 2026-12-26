@@ -39,7 +39,7 @@ local ShotgunConfig = {
 
         DoubleBarrel = {
             DisplayName = "Double Barrel",
-            Description = "Fires two shells at once. Damage bonuses boost both shells, so it can hit harder than other shotguns. Holds one shot, so reload after every blast.",
+            Description = "Fires two shells at once. Damage bonuses boost both shells. Holds one shot, so reload after every blast.",
             Price = 7000,
 
             MaxAmmo = 2,

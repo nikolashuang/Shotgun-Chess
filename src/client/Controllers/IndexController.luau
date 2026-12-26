@@ -4,8 +4,9 @@ local Players = game:GetService("Players")
 local IndexConfig = require(ReplicatedStorage.Shared.UI.IndexConfig)
 local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local PieceRules = require(ReplicatedStorage.Shared.Board.PieceRules)
+local BossConfig = require(ReplicatedStorage.Shared.Boss.BossConfig)
 local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
-local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
+local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 local ExpeditionArt = require(ReplicatedStorage.Shared.Expedition.ExpeditionArt)
 local SiegeConfig = require(ReplicatedStorage.Shared.Siege.SiegeConfig)
@@ -23,8 +24,6 @@ local BOTH_COLOR = Color3.fromHex("E8843C")
 -- The movement diagram is GRID_SIZE tiles across, centered on a piece standing at the middle of the board
 local GRID_SIZE = 7
 local CENTER = 5
--- Sliding pieces capture along the same rays they move on
-local SLIDERS = {Rook = true, Bishop = true, Queen = true, FallenRook = true, FallenBishop = true, Necromancer = true}
 local TAB_ON_COLOR = Color3.fromHex("9C574B")
 local TAB_OFF_COLOR = Color3.fromHex("332A35")
 local MODE_TEXT = {
@@ -57,43 +56,101 @@ local notesSize = nil
 -- Turns the Index card grid and info panel into the enemy encyclopedia in the Armory
 local IndexController = {}
 
-local function GetKingWeapon()
-    return ShotgunConfig.Shotguns[ShotgunConfig.ENEMY_KING]
+local function GetHealth(entry)
+    return entry.Boss and BossConfig[entry.Boss].HEALTH or PieceConfig.Health[entry.Piece]
 end
 
 local function GetDamageText(entry)
-    if entry.Piece == "King" then
-        local weapon = GetKingWeapon()
-        return string.format("%d up close to %d at %d tiles (%s)", weapon.MaxDamage, weapon.MinDamage, weapon.MaxRange, weapon.DisplayName)
+    if not entry.Boss then return tostring(PieceConfig.Damage[entry.Piece]) end
+
+    local boss = BossConfig[entry.Boss]
+    local parts = {}
+
+    for _, attack in ipairs(entry.Attacks or {}) do
+        table.insert(parts, string.format("%s %d", attack[1], boss[attack[2]].DAMAGE))
     end
 
-    return tostring(PieceConfig.Damage[entry.Piece])
-end
+    -- The Gunslinger King's two guns
+    if boss.GUN_DAMAGE then
+        table.insert(parts, string.format("Revolver %d", boss.GUN_DAMAGE.Revolver))
+        table.insert(parts, string.format("Rifle %d", boss.GUN_DAMAGE.Rifle))
+    end
 
-local function GetNotes(entry)
-    if entry.Notes then return entry.Notes end
-
-    -- Regional Kings: everything comes from the region and the class they hand out
-    local region = ExpeditionConfig.Regions[entry.Region]
-    local class = ClassConfig.Classes[entry.Outfit]
-    local weapon = GetKingWeapon()
-
-    return string.format("Rules %s and steps one tile in any direction. Shoots with a %s and fights with the %s class.",
-        region.DisplayName, weapon.DisplayName, class.DisplayName)
+    return table.concat(parts, ", ")
 end
 
 local function GetWhere(entry)
     if entry.Region then
-        return "Boss Battle: " .. ExpeditionConfig.Regions[entry.Region].DisplayName
+        return string.format("%s, Siege, Boss Rush", ExpeditionConfig.Regions[entry.Region].DisplayName)
     end
 
     return entry.Where
 end
 
--- "Move", "Attack", "Both" or nil for each tile of the diagram, keyed by "column,row" on the board
+-- On one of the 8 straight or diagonal lines out of the middle
+local function IsOnLine(across, up)
+    return across == 0 or up == 0 or math.abs(across) == math.abs(up)
+end
+
+-- Tiles the bosses' shared swing covers over every direction it can be aimed
+local function GetSwingReach()
+    local weapon = BossConfig.GetSwingWeapon()
+    local aimRange = BossConfig.Swing.RANGE
+    local reach = {}
+
+    for across = -aimRange, aimRange do
+        for up = -aimRange, aimRange do
+            if across == 0 and up == 0 then continue end
+
+            local _, tiles = ShotgunRules.GetFireResult(CENTER, CENTER, CENTER + across - 0.5, CENTER + up - 0.5, weapon, "Normal")
+
+            for _, tile in pairs(tiles or {}) do
+                reach[(tile.Column - CENTER) .. "," .. (tile.Row - CENTER)] = true
+            end
+        end
+    end
+
+    return reach
+end
+
+-- Tiles a boss's own weapon can hit from the middle of the diagram, as {column, row}
+local function GetBossReach(boss)
+    local reach = (GRID_SIZE - 1) // 2
+    local swing = (boss.Scepter or boss.Slash or boss.Claw) and GetSwingReach() or {}
+    local tiles = {}
+
+    for across = -reach, reach do
+        for up = -reach, reach do
+            if across == 0 and up == 0 then continue end
+
+            local distance = math.max(math.abs(across), math.abs(up))
+            local isHit = swing[across .. "," .. up] == true
+
+            if boss.Cleave then
+                isHit = isHit or distance <= boss.Cleave.RADIUS
+            elseif boss.Throw then
+                -- The Bandit's daggers fly as far as the shotgun they copy, and he stabs down every line
+                isHit = distance <= ShotgunConfig.Shotguns[boss.Throw.PATTERN].MaxRange
+            elseif boss.Fangs then
+                -- The Hunter also lunges down a line
+                isHit = isHit or IsOnLine(across, up) and distance <= boss.Fangs.RANGE
+            elseif boss.GUN_DAMAGE then
+                -- The Gunslinger's straight lines, longer than the diagram
+                isHit = IsOnLine(across, up)
+            end
+
+            if isHit then
+                table.insert(tiles, {CENTER + across, CENTER + up})
+            end
+        end
+    end
+
+    return tiles
+end
+
 local function GetTileStates(entry)
     local states = {}
-    local pieceType = entry.Piece
+    local pieceType = entry.Moves or entry.Piece
 
     local function Mark(column, row, state)
         local key = column .. "," .. row
@@ -112,25 +169,32 @@ local function GetTileStates(entry)
     for _, move in ipairs(PieceRules.GetMoves(pieceType, "Black", CENTER, CENTER, IsNever)) do
         Mark(move.Column, move.Row, "Move")
 
-        if SLIDERS[pieceType] then
+        -- Sliding pieces capture along the same rays they move on
+        if PieceRules.IsSlider(pieceType) then
             Mark(move.Column, move.Row, "Attack")
         end
     end
 
-    if pieceType == "King" then
-        -- Kings shoot instead of capturing: anything within the shotgun's range can be hit
-        local range = GetKingWeapon().MaxRange
-
-        for column = CENTER - range, CENTER + range do
-            for row = CENTER - range, CENTER + range do
-                if column ~= CENTER or row ~= CENTER then
-                    Mark(column, row, "Attack")
-                end
-            end
+    if entry.Boss then
+        for _, attackTile in ipairs(GetBossReach(BossConfig[entry.Boss])) do
+            Mark(attackTile[1], attackTile[2], "Attack")
         end
     else
         for _, attack in ipairs(PieceRules.GetAttacks(pieceType, "Black", CENTER, CENTER, IsNever, IsAlways)) do
             Mark(attack.Column, attack.Row, "Attack")
+        end
+    end
+
+    -- An Archer's bow, a Sharpshooter's revolver or a Dynamiter's dynamite, on top of how the piece strikes
+    if entry.Shoots or entry.Throws then
+        local range = entry.Shoots and PieceConfig[pieceType].RANGE or PieceConfig[pieceType].THROW_RANGE
+
+        for across = -range, range do
+            for up = -range, range do
+                if (across ~= 0 or up ~= 0) and (entry.Throws or IsOnLine(across, up)) then
+                    Mark(CENTER + across, CENTER + up, "Attack")
+                end
+            end
         end
     end
 
@@ -207,11 +271,11 @@ local function Select(entry)
         card.UIStroke.Thickness = id == selectedId and 3 or 2
     end
 
-    info.EnemyName.Text = entry.Name
+    info.EnemyName.Text = entry.Boss and BossConfig[entry.Boss].DisplayName or entry.Name
     info.Where.Text = GetWhere(entry)
-    info.Stats.Health.Text = "Health: " .. PieceConfig.Health[entry.Piece]
+    info.Stats.Health.Text = "Health: " .. GetHealth(entry)
     info.Stats.Damage.Text = "Damage: " .. GetDamageText(entry)
-    info.Notes.Text = GetNotes(entry)
+    info.Notes.Text = entry.Notes
 
     if portrait then
         portrait:Destroy()

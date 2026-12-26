@@ -9,7 +9,10 @@ local ProfileService = require(ServerScriptService.Player.ProfileService)
 
 local LoadoutRemote = ReplicatedStorage.Remotes.LoadoutRemote
 
--- Shotguns are bought with gold, classes are unlocked by defeating regional Kings, board skins come from crates
+-- Equipped slot -> the kind of skin it holds
+local SKIN_SLOTS = {BoardSkin = "Board", GunSkin = "Shotgun"}
+
+-- Shotguns are bought with gold, classes are unlocked by defeating regional Kings, skins come from crates
 local LoadoutService = {}
 
 function LoadoutService.IsUnlocked(player, kind, name)
@@ -23,9 +26,10 @@ function LoadoutService.IsUnlocked(player, kind, name)
         return ClassConfig.Classes[name] ~= nil and profile.Data.Classes[name] == true
     end
 
-    if kind == "BoardSkin" then
-        local skin = SkinConfig.Skins.Board[name]
-        return skin ~= nil and (skin.Starter == true or profile.Data.Skins.Board[name] == true)
+    local skinKind = SKIN_SLOTS[kind]
+    if skinKind then
+        local skin = SkinConfig.Skins[skinKind][name]
+        return skin ~= nil and (skin.Starter == true or profile.Data.Skins[skinKind][name] == true)
     end
 
     return false
@@ -80,7 +84,7 @@ function LoadoutService.Init()
     init = true
 
     LoadoutRemote.OnServerEvent:Connect(function(player, action, kind, name)
-        if kind ~= "Shotgun" and kind ~= "Class" and kind ~= "BoardSkin" then return end
+        if kind ~= "Shotgun" and kind ~= "Class" and not SKIN_SLOTS[kind] then return end
 
         if typeof(name) ~= "string" then return end
 

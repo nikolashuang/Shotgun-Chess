@@ -56,6 +56,8 @@ local gunSprite = SpriteConfig.Guns.Pump
 local shotgunSprite = SpriteConfig.Guns.Pump
 -- Gunslinger: the held revolver's or Winchester's sprite, nil while the shotgun is out
 local sidearmSprite = nil
+-- The skin the player's shotgun is drawn in (SkinConfig.Skins.Shotgun)
+local gunSkin = nil
 -- Hidden while something else is held in the King's hand (the Honored One's Repulsion orb)
 local isGunHidden = false
 local aimAngle = 0
@@ -407,6 +409,14 @@ function ShotgunController.SetWeapon(shotgunName, className, tuning)
     ShotgunController.UpdateGunSprite()
 end
 
+function ShotgunController.SetGunSkin(skinName)
+    gunSkin = skinName
+
+    if gun then
+        gun:SetSkin(skinName)
+    end
+end
+
 function ShotgunController.UpdateGunSprite()
     local newSprite = sidearmSprite or shotgunSprite
     if newSprite == gunSprite then return end
@@ -576,7 +586,7 @@ function ShotgunController.SetDoubleTapFire(isEnabled)
 end
 
 function ShotgunController.AttachGun(rig)
-    gun = GunRigClass.new(rig, gunSprite)
+    gun = GunRigClass.new(rig, gunSprite, gunSkin)
     gun:SetVisible(not isGunHidden)
     AimGun(aimAngle)
 end
@@ -595,10 +605,10 @@ function ShotgunController.SetGunHidden(isHidden)
 end
 
 -- Enemy Kings hold their shotgun pointed at the player's king until they fire
--- shotgunName picks the sprite (a duel rival's own shotgun); campaign Kings use ENEMY_KING
-function ShotgunController.AttachEnemyGun(rig, column, row, shotgunName)
+-- shotgunName picks the sprite (a duel rival's own shotgun) and skinName its skin; campaign Kings use ENEMY_KING, unskinned
+function ShotgunController.AttachEnemyGun(rig, column, row, shotgunName, skinName)
     local sprite = SpriteConfig.Guns[shotgunName] or SpriteConfig.Guns[ShotgunConfig.ENEMY_KING]
-    local enemyGun = GunRigClass.new(rig, sprite)
+    local enemyGun = GunRigClass.new(rig, sprite, skinName)
     enemyGun.ShotgunSprite = sprite
     enemyGuns[rig] = enemyGun
 

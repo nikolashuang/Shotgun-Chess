@@ -1,4 +1,6 @@
 local PieceConfig = require(script.Parent.Parent.Board.PieceConfig)
+local ShotgunConfig = require(script.Parent.Parent.Combat.ShotgunConfig)
+local ShotgunRules = require(script.Parent.Parent.Combat.ShotgunRules)
 
 -- Boss Events bosses. Formation offsets are {columns from the boss, rows toward the player}
 local BossConfig = {
@@ -21,6 +23,14 @@ local BossConfig = {
     -- The region whose AI weights the boss's army uses, unless the boss sets its own
     REGION = "KingsThrone",
 
+    -- The swing the Monarch's scepter, the Reaper's scythe and the Hunter's claws share, in any direction: the Double
+    -- Barrel's cone at the range it had before 0.10, 2 tiles deep and 3 wide. Its own RANGE, so balancing the shotgun
+    -- doesn't change the bosses
+    Swing = {
+        PATTERN = "DoubleBarrel",
+        RANGE = 2,
+    },
+
     Monarch = {
         DisplayName = "The Monarch",
         Class = "Monarch",
@@ -31,6 +41,8 @@ local BossConfig = {
         ARMY_LIMIT = 40,
         -- Phase 2 starts at or below this share of his health (17 of 50)
         PHASE_TWO_HEALTH = 0.35,
+        -- A King counts for this many summons when he aims the scepter
+        KING_VALUE = 3,
 
         Scepter = {
             DAMAGE = 4,
@@ -42,6 +54,8 @@ local BossConfig = {
             FIRST_TURN = 1,
             EVERY = 5,
             FORMATIONS = {"RoyalGuards", "BishopArtillery", "RoyalEscort"},
+            -- Seconds his army waits before moving, while he thumps his scepter (MonarchEffectsController)
+            CAST_TIME = 1,
         },
 
         Formations = {
@@ -191,7 +205,6 @@ local BossConfig = {
 
         -- Cooldowns are the enemy turns he waits before using it again
         Slash = {
-            PATTERN = "DoubleBarrel",
             DAMAGE = 5,
             -- Counted from the turn it lands. Cleave waits for it, and starts it too
             COOLDOWN = 1,
@@ -352,7 +365,7 @@ local BossConfig = {
             DAMAGE = 0.25,
         },
 
-        -- His claws cover the tiles of the Reaper's Scythe Slash
+        -- He slashes at whoever is within REACH; the tiles hit are Swing's
         Claw = {
             DAMAGE = 4,
             REACH = 2,
@@ -544,6 +557,11 @@ end
 
 function BossConfig.GetByClass(className)
     return BossConfig[BossConfig.GetNameByClass(className)]
+end
+
+function BossConfig.GetSwingWeapon()
+    local swing = BossConfig.Swing
+    return ShotgunRules.GetWeapon(swing.PATTERN, nil, {Range = swing.RANGE - ShotgunConfig.Shotguns[swing.PATTERN].MaxRange, Width = 0})
 end
 
 function BossConfig.GetScale(playerCount)

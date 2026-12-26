@@ -11,6 +11,7 @@ local DisgracedEffectsConfig = require(ReplicatedStorage.Shared.Sprites.Disgrace
 local HonoredSingularityConfig = require(ReplicatedStorage.Shared.Sprites.HonoredSingularityConfig)
 local ArmoryArt = require(ReplicatedStorage.Shared.UI.ArmoryArt)
 local SkinConfig = require(ReplicatedStorage.Shared.Skins.SkinConfig)
+local GunSkins = require(ReplicatedStorage.Shared.Skins.GunSkins)
 local AtlasImage = require(script.Parent.Parent.UI.AtlasImage)
 local AnimatedSpriteClass = require(script.Parent.Parent.UI.AnimatedSpriteClass)
 local PlayerCard = require(script.Parent.Parent.UI.PlayerCard)
@@ -28,9 +29,18 @@ local DEV_COLOR = Color3.fromHex("E0483C")
 local SELECTED_TAB_COLOR = Color3.fromHex("9C574B")
 local TAB_COLOR = Color3.fromHex("271F29")
 local LOCKED_SHADE = 0.35
+-- Behind the gun skins' previews, light enough for their dark outlines to show
+local GUN_BACKDROP = Color3.fromHex("5F5160")
 -- Skin card height over width
 local CARD_RATIO = 1.3
 local KINDS = {"Passive", "Special", "Ultimate"}
+-- The Skins tab's own two tabs. Slot is the equipped slot (a player attribute) and Kind the SkinConfig skin list
+local SKIN_SECTIONS = {
+    Guns = {Tab = "GunsTab", Kind = "Shotgun", Slot = "GunSkin", Default = SkinConfig.DEFAULT_GUN, Order = SkinConfig.GUN_ORDER,
+        Hint = "A gun skin fits every shotgun you own"},
+    Boards = {Tab = "BoardsTab", Kind = "Board", Slot = "BoardSkin", Default = SkinConfig.DEFAULT_BOARD, Order = SkinConfig.BOARD_ORDER,
+        Hint = "Open Gameboard Crates in the Shop to collect boards"},
+}
 
 local player = Players.LocalPlayer
 local classBar = nil
@@ -39,13 +49,14 @@ local shotgunBar = nil
 local gunImage = nil
 local gunBody = nil
 local dropdowns = {}
+-- {Section, Name, Card} for every skin of every section
 local skinCards = {}
 -- The King idling in the equipped class's outfit, so players see how they'll look
 local kingPreview = nil
 local kingCaption = nil
 
 -- Loadout tab: each side has a bar showing what's equipped; its dropdown lists what you own and picking one equips it
--- Skins tab: every board skin as a card; owned ones equip on click
+-- Skins tab: every gun and board skin as a card; owned ones equip on click
 -- Index tab: every enemy, built by IndexController
 local ArmoryController = {}
 
@@ -126,7 +137,7 @@ local function ShowShotgun()
         return
     end
 
-    AtlasImage.SetRect(gunImage, SpriteConfig.Guns[name].Rect)
+    AtlasImage.SetRect(gunImage, SpriteConfig.Guns[name].Rect, GunSkins.GetSheet(name, player:GetAttribute("GunSkin")))
     gunBody.Text = string.format("%s\n\nAmmo %d   Range %d   Damage %s", weapon.Description, weapon.MaxAmmo, weapon.MaxRange, damage)
 end
 
@@ -219,22 +230,25 @@ local function GetOwnedShotguns()
     return options
 end
 
--- Owned boards equip on click; boards you don't own yet show dimmed
+-- Owned skins equip on click; ones you don't own yet show dimmed
 local function ShowSkins()
-    local owned = ProfileController.Data.Skins and ProfileController.Data.Skins.Board or {}
-    local equipped = player:GetAttribute("BoardSkin") or SkinConfig.DEFAULT_BOARD
+    local ownedSkins = ProfileController.Data.Skins or {}
 
-    for name, card in pairs(skinCards) do
-        local skin = SkinConfig.Skins.Board[name]
-        local isOwned = skin.Starter or owned[name] == true
+    for _, entry in ipairs(skinCards) do
+        local section = SKIN_SECTIONS[entry.Section]
+        local card = entry.Card
+        local skin = SkinConfig.Skins[section.Kind][entry.Name]
+        local owned = ownedSkins[section.Kind] or {}
+        local isEquipped = entry.Name == (player:GetAttribute(section.Slot) or section.Default)
+        local isOwned = skin.Starter or owned[entry.Name] == true
         local rarity = SkinConfig.Rarities[skin.Rarity]
 
-        card.UIStroke.Color = name == equipped and EQUIPPED_COLOR or rarity.Color
-        card.UIStroke.Thickness = name == equipped and 3 or 2
+        card.UIStroke.Color = isEquipped and EQUIPPED_COLOR or rarity.Color
+        card.UIStroke.Thickness = isEquipped and 3 or 2
         card.Preview.Shade.Visible = not isOwned
         card.SkinName.TextColor3 = isOwned and DEFAULT_COLOR or LOCKED_COLOR
 
-        if name == equipped then
+        if isEquipped then
             card.Status.Text = "Equipped"
             card.Status.TextColor3 = EQUIPPED_COLOR
         elseif isOwned then
@@ -247,40 +261,89 @@ local function ShowSkins()
     end
 end
 
+-- Gun skins are shown on the shotgun you have equipped
+local function ShowGunPreviews()
+    local gunName = player:GetAttribute("Shotgun") or ShotgunConfig.STARTER
+
+    for _, entry in ipairs(skinCards) do
+        if entry.Section == "Guns" then
+            AtlasImage.SetRect(entry.Card.Preview.Gun, SpriteConfig.Guns[gunName].Rect, GunSkins.GetSheet(gunName, entry.Name))
+        end
+    end
+end
+
+local function BuildGunPreview(preview)
+    local image = Instance.new("ImageLabel")
+    image.Name = "Gun"
+    image.BackgroundTransparency = 1
+    image.AnchorPoint = Vector2.new(0.5, 0.5)
+    image.Position = UDim2.fromScale(0.5, 0.5)
+    image.Size = UDim2.fromScale(0.92, 0.92)
+    image.ZIndex = preview.ZIndex
+    image.Parent = preview
+    preview.BackgroundColor3 = GUN_BACKDROP
+end
+
 local function BuildSkins(box)
     local grid = box:WaitForChild("Grid")
     local template = box:WaitForChild("SkinCard")
     local layout = grid:WaitForChild("UIGridLayout")
+    local hint = box:WaitForChild("Hint")
 
-    for i, name in ipairs(SkinConfig.BOARD_ORDER) do
-        local card = template:Clone()
-        card.Name = name
-        card.LayoutOrder = i
-        card.SkinName.Text = SkinConfig.Skins.Board[name].DisplayName
-        card.Visible = true
-        BoardSkinController.BuildPreview(card.Preview, name)
+    local function ShowSection(shownName)
+        for _, entry in ipairs(skinCards) do
+            entry.Card.Visible = entry.Section == shownName
+        end
+        for otherName, other in pairs(SKIN_SECTIONS) do
+            box[other.Tab].BackgroundColor3 = otherName == shownName and SELECTED_TAB_COLOR or TAB_COLOR
+        end
 
-        -- Boards you don't own yet show dimmed under a shade
-        local shade = Instance.new("Frame")
-        shade.Name = "Shade"
-        shade.Size = UDim2.fromScale(1, 1)
-        shade.BackgroundColor3 = TAB_COLOR
-        shade.BackgroundTransparency = LOCKED_SHADE
-        shade.BorderSizePixel = 0
-        shade.ZIndex = card.Preview.ZIndex + 1
-        shade.Parent = card.Preview
-
-        card.Parent = grid
-
-        card.Activated:Connect(function()
-            if name == player:GetAttribute("BoardSkin") then return end
-            if card.Preview.Shade.Visible then return end
-
-            LoadoutRemote:FireServer("Equip", "BoardSkin", name)
-        end)
-
-        skinCards[name] = card
+        hint.Text = SKIN_SECTIONS[shownName].Hint
+        grid.CanvasPosition = Vector2.zero
     end
+
+    for sectionName, section in pairs(SKIN_SECTIONS) do
+        for i, name in ipairs(section.Order) do
+            local card = template:Clone()
+            card.Name = name
+            card.LayoutOrder = i
+            card.SkinName.Text = SkinConfig.Skins[section.Kind][name].DisplayName
+
+            if section.Kind == "Board" then
+                BoardSkinController.BuildPreview(card.Preview, name)
+            else
+                BuildGunPreview(card.Preview)
+            end
+
+            -- Skins you don't own yet show dimmed under a shade
+            local shade = Instance.new("Frame")
+            shade.Name = "Shade"
+            shade.Size = UDim2.fromScale(1, 1)
+            shade.BackgroundColor3 = TAB_COLOR
+            shade.BackgroundTransparency = LOCKED_SHADE
+            shade.BorderSizePixel = 0
+            shade.ZIndex = card.Preview.ZIndex + 1
+            shade.Parent = card.Preview
+
+            card.Parent = grid
+
+            card.Activated:Connect(function()
+                if name == player:GetAttribute(section.Slot) then return end
+                if card.Preview.Shade.Visible then return end
+
+                LoadoutRemote:FireServer("Equip", section.Slot, name)
+            end)
+
+            table.insert(skinCards, {Section = sectionName, Name = name, Card = card})
+        end
+
+        box:WaitForChild(section.Tab).Activated:Connect(function()
+            ShowSection(sectionName)
+        end)
+    end
+
+    ShowGunPreviews()
+    ShowSection("Guns")
 
     -- Cards keep their shape at any screen size
     local function Resize()
@@ -373,6 +436,9 @@ function ArmoryController.Init()
     player:GetAttributeChangedSignal("Class"):Connect(ShowClass)
     player:GetAttributeChangedSignal("Class"):Connect(ShowShotgun)
     player:GetAttributeChangedSignal("Shotgun"):Connect(ShowShotgun)
+    player:GetAttributeChangedSignal("Shotgun"):Connect(ShowGunPreviews)
+    player:GetAttributeChangedSignal("GunSkin"):Connect(ShowShotgun)
+    player:GetAttributeChangedSignal("GunSkin"):Connect(ShowSkins)
     player:GetAttributeChangedSignal("BoardSkin"):Connect(ShowSkins)
     ProfileController.OnChanged(ShowSkins)
     ShowClass()

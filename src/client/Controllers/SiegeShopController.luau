@@ -2,6 +2,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 
 local ExpeditionArt = require(ReplicatedStorage.Shared.Expedition.ExpeditionArt)
+local SiegeConfig = require(ReplicatedStorage.Shared.Siege.SiegeConfig)
+local SkinConfig = require(ReplicatedStorage.Shared.Skins.SkinConfig)
 local SiegeUI = require(script.Parent.Parent.UI.SiegeUI)
 local ArtifactTooltip = require(script.Parent.Parent.UI.ArtifactTooltip)
 
@@ -116,7 +118,8 @@ local function BuildMinsky()
         local limit = Instance.new("UITextSizeConstraint")
         limit.Name = "Limit"
         limit.Parent = body
-        SiegeUI.NewText(card, "Price", "", UDim2.fromScale(0.76, 0.28), UDim2.fromScale(0.22, 0.44), SiegeUI.SILVER_COLOR)
+        SiegeUI.NewText(card, "Rarity", "", UDim2.fromScale(0.76, 0.12), UDim2.fromScale(0.22, 0.26))
+        SiegeUI.NewText(card, "Price", "", UDim2.fromScale(0.76, 0.42), UDim2.fromScale(0.22, 0.44), SiegeUI.SILVER_COLOR)
 
         card.Activated:Connect(function()
             Buy("Minsky", card)
@@ -210,9 +213,13 @@ local function UpdateMinsky(siege)
         if item then
             local title, body = SiegeUI.GetInfo(item.Name)
             local isTaken = item.Sold or item.Owned
+            -- Named and colored like the skins' rarities; dolls have none
+            local rarity = SkinConfig.Rarities[SiegeConfig.GetArtifactRarity(item.Name) or ""]
 
             card:SetAttribute("Goods", item.Name)
             card.ItemName.Text = title
+            card.Rarity.Text = rarity and rarity.DisplayName or ""
+            card.Rarity.TextColor3 = rarity and rarity.Color or SiegeUI.TEXT_COLOR
             card.Body.Text = body
             card.Body.Limit.MaxTextSize = math.max(math.floor(card.AbsoluteSize.Y * BODY_TEXT_SIZE), 1)
             card.Price.Text = item.Sold and "Sold" or item.Owned and "Owned" or isFull and "Full: sell one" or string.format("%d Silver", item.Price)

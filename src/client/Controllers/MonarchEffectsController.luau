@@ -4,8 +4,10 @@ local TweenService = game:GetService("TweenService")
 local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
 local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
 local MonarchEffectsConfig = require(ReplicatedStorage.Shared.Sprites.MonarchEffectsConfig)
+local HonoredSingularityConfig = require(ReplicatedStorage.Shared.Sprites.HonoredSingularityConfig)
 local SoundController = require(script.Parent.SoundController)
 local PieceController = require(script.Parent.PieceController)
+local SpeedController = require(script.Parent.SpeedController)
 
 local Effects = MonarchEffectsConfig.Effects
 
@@ -34,6 +36,20 @@ local HELD_HAND = Vector2.new(0.64, 0.6)
 local HELD_LEAN = 12
 local HELD_Z = 4
 
+-- Royal Decree, in seconds: he raises the scepter as its sound starts, holds it up, and drives its foot into the floor
+-- on the sound's thump, DECREE_THUMP in. The sound plays at one speed, so none of this follows the Speed setting.
+-- BossConfig's Decree.CAST_TIME keeps him from walking off before the thump
+local DECREE_THUMP = 1.02
+local DECREE_RAISE = 0.35
+local DECREE_DROP = 0.09
+local DECREE_LOWER = 0.25
+-- Held upright, where his hand is with the scepter up and with its foot on the ground (shares of the sprite)
+local RAISED_HAND = Vector2.new(0.64, 0.24)
+local PLANTED_HAND = Vector2.new(0.64, 0.73)
+
+-- Infantry's Judgement lands with the pieces, once they've hopped up to their targets
+local JUDGEMENT_HOP = SpriteConfig.Anims.Hop.Frames * SpriteConfig.Anims.Hop.FrameTime
+
 local board = nil
 local layer = nil
 
@@ -59,44 +75,44 @@ local function GetLayer()
     return layer
 end
 
-local function SetFrame(image, effectName, frame)
-    local rect = Effects[effectName].Rects[frame]
+local function SetFrame(image, effectName, frame, sheet)
+    local rect = (sheet or MonarchEffectsConfig).Effects[effectName].Rects[frame]
 
     image.ImageRectOffset = Vector2.new(rect[1], rect[2])
     image.ImageRectSize = Vector2.new(rect[3], rect[4])
 end
 
--- A sprite at the pieces' pixel scale, centered on position
-local function NewSprite(effectName, position)
-    local rect = Effects[effectName].Rects[1]
+-- A sprite at the pieces' pixel scale, centered on position. sheet is his own unless another is given
+local function NewSprite(effectName, position, sheet)
+    local rect = (sheet or MonarchEffectsConfig).Effects[effectName].Rects[1]
     local pixel = 1 / MonarchEffectsConfig.TILE_PIXELS / BoardConfig.SIZE
 
     local image = Instance.new("ImageLabel")
     image.Name = effectName
     image.BackgroundTransparency = 1
-    image.Image = MonarchEffectsConfig.ASSET_ID
+    image.Image = (sheet or MonarchEffectsConfig).ASSET_ID
     image.ResampleMode = Enum.ResamplerMode.Pixelated
     image.AnchorPoint = Vector2.new(0.5, 0.5)
     image.Position = position
     image.Size = UDim2.fromScale(rect[3] * pixel, rect[4] * pixel)
     image.ZIndex = LAYER_Z
     image.Interactable = false
-    SetFrame(image, effectName, 1)
+    SetFrame(image, effectName, 1, sheet)
     image.Parent = GetLayer()
 
     return image
 end
 
 -- Steps through the frames once, then calls onFinished with the last frame still showing
-local function PlayOnce(image, effectName, onFinished)
-    local effect = Effects[effectName]
+local function PlayOnce(image, effectName, onFinished, sheet)
+    local effect = (sheet or MonarchEffectsConfig).Effects[effectName]
 
     task.spawn(function()
         for frame = 2, #effect.Rects do
             task.wait(effect.FrameTime)
             if not image.Parent then return end
 
-            SetFrame(image, effectName, frame)
+            SetFrame(image, effectName, frame, sheet)
         end
 
         task.wait(effect.FrameTime)
@@ -190,25 +206,33 @@ function MonarchEffectsController.AttachScepter(rig)
     image.Parent = rig
 end
 
+local function GetHeld(kingId)
+    local piece = kingId and PieceController.Get(kingId)
+    return piece and piece.Rig.Rig:FindFirstChild("HeldScepter"), piece
+end
+
 -- His own scepter is hidden while the swing draws it sweeping
 local function SetHeldVisible(kingId, isVisible)
-    local piece = kingId and PieceController.Get(kingId)
-    local held = piece and piece.Rig.Rig:FindFirstChild("HeldScepter")
+    local held = GetHeld(kingId)
 
     if held then
         held.Visible = isVisible
     end
 end
 
--- The swing's frames are drawn around Monarch's tile center (SCEPTER_PIVOT), sweeping across the row in front of him
+-- The swing's frames are drawn around Monarch's tile center (SCEPTER_PIVOT), sweeping down the board, so they're turned
+-- around that point to face the tile he aimed at
 local function PlayScepter(fx)
     local rect = Effects.ScepterSwing.Rects[1]
     local pivot = MonarchEffectsConfig.SCEPTER_PIVOT
     local pixel = 1 / MonarchEffectsConfig.TILE_PIXELS / BoardConfig.SIZE
-    local offset = UDim2.fromScale((rect[3] / 2 - pivot[1]) * pixel, (rect[4] / 2 - pivot[2]) * pixel)
+    local angle = fx.Aim and math.atan2(fx.Column - fx.Aim[1], fx.Row - fx.Aim[2]) or 0
+    local right, down = (rect[3] / 2 - pivot[1]) * pixel, (rect[4] / 2 - pivot[2]) * pixel
+    local offset = UDim2.fromScale(right * math.cos(angle) - down * math.sin(angle), right * math.sin(angle) + down * math.cos(angle))
 
     local swing = NewSprite("ScepterSwing", ToBoardPosition(fx.Column, fx.Row) + offset)
-    SoundController.Play("Slash")
+    swing.Rotation = math.deg(angle)
+    SoundController.Play("ScepterWhack")
     SetHeldVisible(fx.KingId, false)
     PlayOnce(swing, "ScepterSwing", function()
         swing:Destroy()
@@ -216,9 +240,70 @@ local function PlayScepter(fx)
     end)
 end
 
+--ROYAL DECREE--
+
+local function MoveHeld(held, hand, lean, duration, style, direction)
+    TweenService:Create(held, TweenInfo.new(duration, style, direction), {
+        Position = UDim2.fromScale(hand.X, hand.Y),
+        Rotation = lean,
+    }):Play()
+end
+
+-- A puff of dust where the scepter's foot hits
+local function PuffFloor(rig)
+    local floor = rig.Rig.Position + UDim2.fromScale((PLANTED_HAND.X - 0.5) / BoardConfig.SIZE, 0.36 / BoardConfig.SIZE)
+    local puff = NewSprite("DebrisDust", floor, HonoredSingularityConfig)
+
+    PlayOnce(puff, "DebrisDust", function()
+        puff:Destroy()
+    end, HonoredSingularityConfig)
+end
+
+-- Raise, hold, thump, and back to how he holds it
+local function PlayDecree(fx)
+    local held, king = GetHeld(fx.KingId)
+
+    if not held then
+        SoundController.Play("RoyalDecree")
+        return
+    end
+
+    -- A swing landing this turn finishes first
+    while held.Parent and not held.Visible do
+        task.wait()
+    end
+
+    local thumpAt = os.clock() + DECREE_THUMP
+
+    SoundController.Play("RoyalDecree")
+    MoveHeld(held, RAISED_HAND, 0, DECREE_RAISE, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+
+    task.wait(thumpAt - DECREE_DROP - os.clock())
+    if not held.Parent then return end
+    MoveHeld(held, PLANTED_HAND, 0, DECREE_DROP, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+
+    task.wait(thumpAt - os.clock())
+    if not held.Parent then return end
+    PuffFloor(king.Rig)
+
+    task.wait(DECREE_LOWER)
+    if held.Parent then
+        MoveHeld(held, HELD_HAND, HELD_LEAN, DECREE_LOWER, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    end
+end
+
+--INFANTRY'S JUDGEMENT--
+
+local function PlayJudgement()
+    task.wait(SpeedController.Scale(JUDGEMENT_HOP))
+    SoundController.Play("InfantrysJudgement")
+end
+
 local PLAYERS = {
     Horn = PlayHorn,
     Scepter = PlayScepter,
+    Decree = PlayDecree,
+    Judgement = PlayJudgement,
 }
 
 function MonarchEffectsController.Play(fx)

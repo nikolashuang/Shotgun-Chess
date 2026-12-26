@@ -77,6 +77,7 @@ function HunterClass:Special(payload)
 
     -- Traps stay hidden from the other team, but teammates can see them
     self.Match:SendTeam(self.Side, "TrapsPlaced", placed)
+    self.Match:SendTeam(self.Side, "AbilitySound", "TrapSet")
 
     return true
 end
@@ -90,7 +91,7 @@ function HunterClass:OnEnemyMoved(piece)
 
     local match = self.Match
     -- Damage upgrades make the traps bite harder too
-    match:DamagePiece(piece, TrapConfig.Damage + self.Side.King.DamageBonus, self.Side)
+    match:DamagePiece(piece, match:GetAbilityDamage(self.Side, TrapConfig.Damage + self.Side.King.DamageBonus), self.Side)
     self.Match:SendTeam(self.Side, "TrapSprung", trap.Id, piece.Id, piece.Health)
     match:ShowDamage(piece, self.Side)
 

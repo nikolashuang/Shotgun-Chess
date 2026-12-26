@@ -13,6 +13,8 @@ local AIConfig = {
         [1500] = {MistakeChance = 0.1},
         [2000] = {MistakeChance = 0.05},
         [2500] = {MistakeChance = 0.01, MaxMistakes = 2},
+        -- Siege from wave 80: always the best option
+        [3000] = {MistakeChance = 0},
     },
 
     -- Directive weights before the board adjusts them; every score part is roughly 0 to 1 before weighting

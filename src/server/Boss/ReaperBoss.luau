@@ -5,7 +5,6 @@ local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
 local BoardRules = require(ReplicatedStorage.Shared.Board.BoardRules)
 local PieceRules = require(ReplicatedStorage.Shared.Board.PieceRules)
 local BossConfig = require(ReplicatedStorage.Shared.Boss.BossConfig)
-local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 local AIBoard = require(ServerScriptService.AI.AIBoard)
 local BossState = require(script.Parent.BossState)
@@ -31,6 +30,7 @@ ReaperBoss.Announce = MonarchBoss.Announce
 ReaperBoss.GetAllies = MonarchBoss.GetAllies
 ReaperBoss.GetArmyPoints = MonarchBoss.GetArmyPoints
 ReaperBoss.StrikeTile = MonarchBoss.StrikeTile
+ReaperBoss.GetSlashTiles = MonarchBoss.GetSlashTiles
 
 -- scale grows with the party (BossConfig.GetScale), playerCount brings its extra pieces
 function ReaperBoss.GetEnemies(scale, playerCount)
@@ -320,7 +320,7 @@ function ReaperBoss:Resurrect(budget)
 
     match:SendAll("PiecesUndead", undeadIds)
     self:SendEffect("Resurrection", risenTiles)
-    match:SendAll("AbilitySound", "Assimilate")
+    match:SendAll("AbilitySound", "Resurrection")
     self:Announce("Resurrection")
 
     return budget - pointsLeft
@@ -573,15 +573,6 @@ function ReaperBoss:Assimilate()
 end
 
 --SCYTHE--
-
--- The Double Barrel's whole spread toward a tile; a scythe isn't stopped by what it hits
-function ReaperBoss:GetSlashTiles(column, row)
-    local king = self.King
-    local weapon = ShotgunRules.GetWeapon(Config.Slash.PATTERN)
-    local _, tiles = ShotgunRules.GetFireResult(king.Column, king.Row, column - 0.5, row - 0.5, weapon, "Normal")
-
-    return self.Match:GetReachableTiles(king.Column, king.Row, tiles or {})
-end
 
 function ReaperBoss:GetCleaveTiles()
     local king = self.King

@@ -211,7 +211,9 @@ local function ShowCrate()
         local odds = {}
 
         for _, rarity in ipairs(SkinConfig.RARITY_ORDER) do
-            table.insert(odds, SkinConfig.Rarities[rarity].DisplayName .. " " .. SkinConfig.Rarities[rarity].Weight .. "%")
+            if crate.Odds[rarity] then
+                table.insert(odds, SkinConfig.Rarities[rarity].DisplayName .. " " .. crate.Odds[rarity] .. "%")
+            end
         end
 
         -- Two rarities per line

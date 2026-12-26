@@ -6,6 +6,7 @@ local ExpeditionRules = require(ReplicatedStorage.Shared.Expedition.ExpeditionRu
 local ExpeditionArt = require(ReplicatedStorage.Shared.Expedition.ExpeditionArt)
 local ArmoryArt = require(ReplicatedStorage.Shared.UI.ArmoryArt)
 local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
+local GunSkins = require(ReplicatedStorage.Shared.Skins.GunSkins)
 local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
@@ -87,7 +88,7 @@ local function DrawShotgunRow(run, upgrades)
     end
 
     local row = runPanel.Shotgun
-    AtlasImage.SetRect(row.Icon, SpriteConfig.Guns[shotgunName].Rect)
+    AtlasImage.SetRect(row.Icon, SpriteConfig.Guns[shotgunName].Rect, GunSkins.GetSheet(shotgunName, Players.LocalPlayer:GetAttribute("GunSkin")))
     row.Amount.Text = string.format("%s dmg (%+d)", table.concat(damages, " / "), upgrades.Damage * weapon.Blasts)
 end
 

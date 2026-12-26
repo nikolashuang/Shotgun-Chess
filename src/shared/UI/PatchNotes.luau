@@ -14,7 +14,7 @@ local PatchNotes = {
                 "Boss Rush: fight all 5 new bosses in one run. The Monarch and the Hunter King come first, then the Gunslinger King and the Bandit King, and the Reaper is last. Each Act's bosses come in a random order.",
                 "Boss Rush: your health carries over from boss to boss. After each one, Doctor Rook rolls in on his Medical Wagon and offers a full heal, or +3 max health for the rest of the run.",
                 "Boss Rush: beating all 5 bosses pays every player 2000 Gold and 1000 XP, or 3000 Gold and 1500 XP in Elite.",
-                "The Monarch commands his army with a Royal Scepter: he calls in formations, orders marked attacks and rains down arrows. When he's badly hurt he brings in his Queen behind a shield.",
+                "The Monarch commands his army with a Royal Scepter: he swings it in any direction, calls in formations, orders marked attacks and rains down arrows. When he's badly hurt he brings in his Queen behind a shield.",
                 "The Hunter King stalks you through bushes that hide anyone inside, you included. Watch for his hidden traps, his bolas and Bare Fangs, a lunge that leaves you Vulnerable.",
                 "The Gunslinger King rides a horse and swaps between a revolver and a Winchester. His lasso ties you up and drags you along behind him.",
                 "The Bandit King hunts Kings who stand alone. He hides in smoke, sends out copies of himself, cripples you and swings you around on his chain.",
@@ -35,6 +35,8 @@ local PatchNotes = {
                 "Monarch: Unyielding now adds 50% of one shell's damage from your shotgun (was a flat 2), and it covers your teammates and their pieces too.",
                 "Double Barrel: range is now 3 (was 2), and each barrel deals 3 damage up close and 2 at max range (was 3.5 and 2.5). Damage bonuses now count for both barrels.",
                 "You can now invite anyone in the server to your party, even if they're in a singleplayer game or another party. Players in a multiplayer game show as Busy.",
+                "The Index now covers the new bosses, with their health, attacks, movement and abilities.",
+                "The Index now shows every tile a piece can attack, including Archer Bishop arrows, Sharpshooter Knight shots and Dynamiter Pawn throws. Wrong and outdated descriptions are fixed too.",
             },
         },
         {

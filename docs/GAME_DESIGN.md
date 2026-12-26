@@ -128,7 +128,7 @@ Shotguns are bought in the Shop with gold and equipped in the Armory. Only the P
 
 ## Classes
 
-Chosen in the Armory alongside the shotgun. All numbers live in `ClassConfig`; each class's logic is a component in `ServerScriptService.Match.Classes` (`MonarchClass`, `ReaperClass`, `HunterClass`, `GunslingerClass`, `OutlawClass`) that `MatchClass` calls into.
+Chosen in the Armory alongside the shotgun. All numbers live in `ClassConfig`; each class's logic is a component in `ServerScriptService.Match.Classes` (`ClassicClass`, `MonarchClass`, `ReaperClass`, `HunterClass`, `GunslingerClass`, `OutlawClass`) that `MatchClass` calls into.
 
 - The king starts with **no class**: normal turns and normal summons only. Special and Ultimate are hidden in the HUD while no class is equipped.
 - Each class is unlocked by defeating a region's King (see Campaign): King's Training → Monarch, Hunter Forest → Hunter, Cliffside → Bandit, Outskirts → Gunslinger, Gravehollow → Reaper. Profiles that already cleared a region get its class when they load (this is how existing players got Monarch). Clicking the equipped class in the Armory unequips it.
@@ -145,6 +145,14 @@ Chosen in the Armory alongside the shotgun. All numbers live in `ClassConfig`; e
   - **Gunslinger:** cowboy hat with the gold crown pinned to the band, red fringed poncho, bandolier of brass rounds, belt and buckle, and a leather holster high on the right hip, just under the poncho, with a revolver in it (outlined dark).
   - **Reaper:** wrapped in a dark cloak from the neck down ending in ragged tendrils, crown and bare head, scythe slung across his back.
   - These are class defaults, not crate skins, so Epic skins still need their own designs.
+
+### Classic (added Dec 25 2026)
+The King every new player starts with (`ClassConfig.STARTER`; was Monarch), so they have a move set before their first class unlock. No outfit: he keeps the classic look. Every other class is still open from the start until class unlocks are designed; players who already have a class equipped keep it.
+- **Passive [Resolve]:** every hit on the King deals 1 + 5% less damage, to a tenth of a point, but never less than 1 (Nikolas). A Rook's 4 becomes 2.8, a Pawn's 1 stays 1. It counts before shields, and for bleed and burn too (`ClassConfig.ReduceDamage`, called in `MatchClass:HurtKing` and `DamagePiece`).
+- **Special [Stomp]:** 2 energy. Attacks an enemy on any of the 8 tiles next to the King for 5 damage; on a kill he takes its tile, like a commanded summon, without using his move. Follows a command's rules (smoke, Guard Pawn shields) and gains his damage upgrades and a teammate's Unyielding. Builds ultimate charge.
+- **Ultimate [Castle]:** swaps places with any allied piece on the board, at any distance: summons, the Fallen Knight, teammates' Kings and their pieces. Not barriers, the Altar, Dangerous Payload's cart, downed Kings or Kings in Siege's supply room. Souls and traps on both tiles go off.
+- Armory drawings: rendered in Blender from the King and Rook models (`resolve`, `stomp`, `castle` in `art/tools/build_armory_icons.py`), packed by `art/tools/build_classic_icons.py` into their own sheet (`ArmoryArt.CLASSIC_ICONS`).
+- The Practice AI gets Resolve but doesn't use Stomp or Castle (it uses no class abilities).
 
 ### Monarch (added Nov 24 2026)
 - **Passive [Loyalty]:** Queens always cost 4 energy instead of 6 (Dec 22 2026: was only the first each match). Still one active Queen at a time. The Queen summon card always shows the lower cost.
@@ -177,7 +185,7 @@ Chosen in the Armory alongside the shotgun. All numbers live in `ClassConfig`; e
   - **Slung on his back (Dec 14 2026):** the board King (`class_outfits.gunslinger`) and the supply room King (`outfit_gunslinger` in `build_supply_king.py`) carry the Winchester across the back, barrel over the right shoulder. With High Noon out the board King switches to the `GunslingerDrawn` outfit (no rifle); only on the player's own screen, since the drawn gun is client side. Class King atlas `128274823294144`, supply room sheet `132635413461032`.
   - Not kept in a saved Expedition battle: leaving mid-fight resets the revolver to 6 and empties the Winchester (the charge spent on it isn't refunded).
   - **Art (Dec 14 2026):** the revolver (a Smith & Wesson Model 29) and the Winchester (a case-hardened 1873) are drawn pixel by pixel from Nikolas's photos by `art/tools/build_sidearms.py`. With the revolver out, the HUD shows its **cylinder** in place of the shells: 6 chambers, a shot empties the top one and rolls the next up, and a Reload drops the bullets back in one by one (`client/UI/RevolverCylinder.luau`). The Winchester's bullets show as **rifle rounds** in the shells' row. **Armory drawings (Dec 14 2026):** Quickdraw shows the in-game revolver sprite at 2x (`SPRITES` in `build_armory_art.py`); High Noon is a 3D Winchester, muzzle up to the right, over a red aiming cross (`high_noon` in `build_armory_icons.py`). Armory sheet asset `103947653401012`; every other tile was checked identical to the previous sheet.
-  - **Atlas (Dec 14 2026):** `build_atlas.py` had fallen behind the live atlas (no Fallen Bishop, Fallen Rook, Necromancer, Shield or Heal), so `art/tools/extract_atlas_frames.py` cut those finished frames out of the Dec 8 sheet (`art/SpriteAtlas_live_dec8.png`) into `art/frames`, and `build_atlas.py` now takes them as they are (`PREBUILT_SPECIAL`, `EFFECTS` entries with `None`). Its output was checked sprite by sprite (416 sprites) against the live sheet. Atlas asset `136102860458936`.
+  - **Atlas (Dec 14 2026):** `build_atlas.py` had fallen behind the live atlas (no Fallen Bishop, Fallen Rook, Necromancer, Shield or Heal), so `art/tools/extract_atlas_frames.py` cut those finished frames out of the Dec 8 sheet (`art/SpriteAtlas_live_dec8.png`) into `art/frames`, and `build_atlas.py` now takes them as they are (`PREBUILT_SPECIAL`, `EFFECTS` entries with `None`). Its output was checked sprite by sprite (416 sprites) against the live sheet. Atlas asset `127614416890334` (Dec 25 2026: that repack had brought back the Fallen Pawn's eyes, so they were recolored on the live sheet; a repack must keep `FallenPawn` without `add_pawn_eyes`).
   - Not kept in a saved Expedition battle: leaving mid-fight brings him back with the shotgun out, a full revolver and no Winchester (the charge spent on it isn't refunded).
 
 ### Bandit
@@ -493,7 +501,7 @@ Right click toggles a shotgun's alt mode while aiming.
 
 One scrolling page (`ShopController`, prices in `ShopConfig`), top to bottom:
 
-1. **Featured Skins** (placeholder) and **Skin Crates** (see Skins). Featured Mythical skins will get boosted crate rates.
+1. **Featured Skins** (placeholder) and **Skin Crates** (see Skins). Featured skins will get boosted crate rates.
 2. **Shotguns** — bought with gold (see Shotguns).
 3. **Gold** (Robux): 1,000 for 50, 10,000 for 400, 50,000 for 1,400 ("Best Value!!!", tag pulses), 100,000 for 3,000.
 4. **Boosts** (Robux): 2x Gold or 2x XP, 50 Robux for 1 hour of **play time** each (only counts down while in a server, either place). Buying again adds another hour. Doubles what's earned from campaign payouts (applied when the pouch pays out) and duel rewards; bought gold is never doubled.
@@ -520,20 +528,26 @@ First clear of each region, from the real maps (low end: lanes heavy on Mysterie
 
 ## Skins
 
-Cosmetic only. They come only from Shop crates and are equipped in the Armory's Skins tab. Config in `SkinConfig`, rolls on the server in `CrateService`.
+Cosmetic only: skins never change stats, hitboxes or timings, and don't depend on class. Equipped in the Armory's Skins tab (Guns / Gameboards). Config in `SkinConfig`, crate rolls on the server in `CrateService`.
 
-| Rarity | Style | Drop rate |
+| Rarity | Boards | Guns |
 |---|---|---|
-| Common | Plain recolors, no extra detail | 80% |
-| Rare | Richer palettes and pairings, thin accent border on every tile | 15% |
-| Epic | Detailed themed redesigns, mostly static | 4.5% |
-| Legendary | Animated (design pending) | 0.5% |
+| Common | Plain recolors, no extra detail | Plain recolors |
+| Uncommon | None yet | Distinctive finishes, materials and textures |
+| Rare | Richer palettes and pairings, thin accent border on every tile | Detailed artwork, engravings and patterns |
+| Epic | Detailed themed redesigns, mostly static | Unique models and visual effects (none yet) |
+| Legendary | Animated | Unique models and custom animations, maybe sounds and effects (none yet) |
 
-- A rarity a crate has no skins for drops the next rarity down, so Legendary rolls give an Epic for now.
-- **Crates:** Gameboard Crate, Gun Skin Crate, Piece Skin Crate, each 1,000 Gold or 10 for 8,000. Only the Gameboard Crate opens for now; the gun and piece crates say Coming Soon.
+- **Crates are separate rolls** (Dec 25 2026): each crate has its own `Odds` in `SkinConfig.Crates` and only drops skins of its own kind. A crate without `Odds` stays closed.
+- **Gameboard Crate** odds: Common 80%, Rare 15%, Epic 4.5%, Legendary 0.5%. A rarity with no skins drops the next one down. 1,000 Gold or 10 for 8,000.
+- **Gun Skin Crate** and **Piece Skin Crate** say Coming Soon: their odds and prices, and how gun skins are earned, aren't designed. Piece skins aren't planned for now.
 - **Duplicates** refund 10% of the gold paid for that crate (100 from a single, 80 each from a 10-pack). No pity system for now.
 - **Board skins:** Classic (default, owned by everyone, never drops). Common: Crimson, Azure, Onyx, Moss. Rare: Black & Gold, Ivory & Crimson, Royal Buckshot (Shotgun King-inspired palette). Epic: Ruined Chessboard (cracked stone slabs), Abandoned Castle.
 - Epic boards are one 192x192 pixel image of the whole board (16 px per tile), rendered by `art/tools/build_board_skins.py` into `art/skins/boards`, so cracks and rubble run across tiles.
+- **Gun skins, Collection I** (Dec 25 2026): one equipped skin covers every shotgun. The original look is the default. The Gunslinger's revolver and Winchester aren't skinned.
+  - Common: Crimson, Azure, Onyx, Moss. Uncommon: Battleworn, Gilded, Jade. Rare: Porcelain, Dragon Etching, Sovereign.
+  - Painted over the guns' own sprites by `art/tools/build_gun_skins.py` into `art/skins/guns`, so shapes never change. Rares are painted at 4x detail for the engraving. `GunSkins` finds a skin's art; a skin's `Guns` table overrides it for one gun.
+  - Everyone in a match sees each King's gun skin (`KingClass.GunSkin`, taken from the player as the fight begins). AI Kings use the default.
 - Each player sees their own equipped board, in the campaign and in duels.
 
 ## Open Design Decisions
@@ -559,7 +573,7 @@ Not yet specified in the design doc. Do not implement guesses without confirming
 - Exact ranges/arcs for Double Barrel and Long Barrel
 - Duel reward amounts and ranked play; whether bolas should skip 3 King turns or fewer
 - Duels with two Outlaws show only the most recent smoke cloud on each screen
-- Skins: Legendary (animated) board design, Mythical rarity and how much featured skins boost crate rates, gun and piece skin designs
+- Skins: how much featured skins boost crate rates, the Gun Skin Crate's odds and price, how gun skins are earned
 
 ## Prototype Test Setup
 
