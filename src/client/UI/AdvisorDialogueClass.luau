@@ -73,6 +73,8 @@ function AdvisorDialogueClass.new(displayOrder)
         BackgroundTransparency = 1,
     }, self.Gui)
 
+    self.DefaultTop = self.Holder.Position.Y
+
     Create("UISizeConstraint", {MinSize = Vector2.new(280, 90), MaxSize = Vector2.new(760, 150)}, self.Holder)
 
     local box = Create("TextButton", {
@@ -199,6 +201,11 @@ function AdvisorDialogueClass.new(displayOrder)
     end)
 
     return self
+end
+
+-- Moves the box up or down, out of the way of what he's pointing at
+function AdvisorDialogueClass:SetTop(top)
+    self.Holder.Position = UDim2.new(self.Holder.Position.X, top)
 end
 
 function AdvisorDialogueClass:SetFrame(frame)

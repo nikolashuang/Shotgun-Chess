@@ -2,10 +2,10 @@
 local ArmoryArt = {
     ICONS = "rbxassetid://103947653401012",
     -- The Classic King's three, rendered with the rest and packed into their own sheet by art/tools/build_classic_icons.py, side by side
-    CLASSIC_ICONS = "rbxassetid://80995488376322",
+    CLASSIC_ICONS = "rbxassetid://92022145958649",
     ClassicOrder = {"ClassicPassive", "ClassicSpecial", "ClassicUltimate"},
     -- The dev classes' redrawn passives, packed by build_classic_icons.py too; they replace the ones in ICONS
-    DEV_ICONS = "rbxassetid://116010829256277",
+    DEV_ICONS = "rbxassetid://128970929936772",
     DevOrder = {"HonoredOnePassive", "DisgracedOnePassive"},
     -- Pixels per icon (64 px render plus a 1 px outline each side), packed left to right, top to bottom
     TILE = 66,

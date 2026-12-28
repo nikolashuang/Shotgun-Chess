@@ -12,7 +12,7 @@ ProfileController.Data = {
     Classes = {},
     Expedition = nil,
     Settings = {},
-    Skins = {Board = {}, Shotgun = {}, Piece = {}},
+    Skins = {Board = {}, Shotgun = {}, King = {}},
     -- Index entry id -> true for every enemy kind the player has killed
     IndexKills = {},
     -- Artifact name -> true for every Artifact the player has held

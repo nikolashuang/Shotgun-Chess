@@ -12,6 +12,7 @@ local ExpeditionArt = require(ReplicatedStorage.Shared.Expedition.ExpeditionArt)
 local SiegeConfig = require(ReplicatedStorage.Shared.Siege.SiegeConfig)
 local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
 local AnimatedSpriteClass = require(script.Parent.Parent.UI.AnimatedSpriteClass)
+local TextUtil = require(script.Parent.Parent.UI.TextUtil)
 local ProfileController = require(script.Parent.ProfileController)
 
 local SELECTED_COLOR = Color3.fromHex("F1D4AC")
@@ -27,8 +28,8 @@ local CENTER = 5
 local TAB_ON_COLOR = Color3.fromHex("9C574B")
 local TAB_OFF_COLOR = Color3.fromHex("332A35")
 local MODE_TEXT = {
-    Enemies = {Title = "Enemy Index", Hint = "Pick an enemy to learn how it fights", Empty = "Kill an enemy to add it to your Index."},
-    Items = {Title = "Item Index", Hint = "Pick an Artifact to see what it does", Empty = "Pick up an Artifact to add it to your Index."},
+    Enemies = {Title = "Enemy Index", Hint = "Pick an enemy to learn how it fights", Empty = "Kill an enemy to add it to your Index"},
+    Items = {Title = "Item Index", Hint = "Pick an Artifact to see what it does", Empty = "Pick up an Artifact to add it to your Index"},
 }
 -- Enemy-only parts of the info panel, hidden on the Items page
 local ENEMY_PARTS = {"Stats", "MovesTitle", "MoveGrid", "Legend"}
@@ -275,7 +276,7 @@ local function Select(entry)
     info.Where.Text = GetWhere(entry)
     info.Stats.Health.Text = "Health: " .. GetHealth(entry)
     info.Stats.Damage.Text = "Damage: " .. GetDamageText(entry)
-    info.Notes.Text = entry.Notes
+    info.Notes.Text = TextUtil.TrimPeriod(entry.Notes)
 
     if portrait then
         portrait:Destroy()
@@ -346,7 +347,7 @@ local function SelectItem(name)
 
     info.EnemyName.Text = artifact.DisplayName
     info.Where.Text = GetItemWhere(name)
-    info.Notes.Text = artifact.Description
+    info.Notes.Text = TextUtil.TrimPeriod(artifact.Description)
     ExpeditionArt.SetArtifactIcon(info.Portrait.Stage, name, 1)
 end
 
@@ -512,7 +513,7 @@ function IndexController.SetMode(newMode)
     end
 
     info.Notes.Position = isItems and UDim2.fromScale(0.04, 0.37) or notesPosition
-    info.Notes.Size = isItems and UDim2.fromScale(0.92, 0.4) or notesSize
+    info.Notes.Size = isItems and UDim2.fromScale(0.92, 0.58) or notesSize
 
     IndexController.Refresh()
 end

@@ -9,8 +9,10 @@ local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local CombatConfig = require(ReplicatedStorage.Shared.Combat.CombatConfig)
 local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local TutorialConfig = require(ReplicatedStorage.Shared.Tutorial.TutorialConfig)
+local SiegeTutorialConfig = require(ReplicatedStorage.Shared.Tutorial.SiegeTutorialConfig)
 local MatchClass = require(ServerScriptService.Match.MatchClass)
 local ProfileService = require(ServerScriptService.Player.ProfileService)
+local SiegeLessons = require(script.Parent.SiegeLessons)
 
 local TutorialRemote = ReplicatedStorage.Remotes.TutorialRemote
 
@@ -24,22 +26,26 @@ local GUARDED_ACTIONS = {
 
 local DIRECTIONS = {{0, 1}, {1, 1}, {-1, 1}, {1, 0}, {-1, 0}, {0, -1}, {1, -1}, {-1, -1}}
 
--- Runs the tutorial on a normal match with the starter shotgun and no class; the lessons only gate actions and top up
--- energy and ammo, so every rule taught is the real one. Nothing in it pays out or reaches the player's progression
+-- Runs the tutorials, each on a match of its own with the starter shotgun and no class; the lessons only gate actions
+-- and top up energy and ammo, so every rule taught is the real one. Nothing in them pays out or reaches the player's
+-- progression
 local TutorialService = {}
 
--- Player -> {Player, Match, Side, StepIndex, Dummy, Queen, TurnAtStep, DummyHealth}
+-- Player -> {Player, Tutorial, Match, Side, StepIndex, Dummy, Queen, TurnAtStep, DummyHealth}
 local sessions = {}
 local onMatchCreated = nil
 
 local function GetStepName(session)
-    return TutorialConfig.ORDER[session.StepIndex]
+    return session.Tutorial.Config.ORDER[session.StepIndex]
 end
 
-local function IsAllowed(session, action, pieceType)
-    local step = TutorialConfig.Steps[GetStepName(session)]
+local function IsAllowed(session, action, ...)
+    local name = GetStepName(session)
+    local step = session.Tutorial.Config.Steps[name]
     if not step or not table.find(step.Allowed, action) then return false end
-    if action == "Summon" and pieceType ~= TutorialConfig.SUMMON_PIECE then return false end
+
+    local lesson = session.Tutorial.Steps[name]
+    if lesson and lesson.IsValid and not lesson.IsValid(session, action, ...) then return false end
 
     return true
 end
@@ -50,6 +56,10 @@ local function Prepare(session, action, cost)
 
     side.UsedActions[action] = nil
     side.Energy = math.max(side.Energy, math.min(cost, side.MaxEnergy))
+end
+
+local function SendRetry(session)
+    TutorialRemote:FireClient(session.Player, "Retry", GetStepName(session))
 end
 
 local function FindFreeTile(match, column, row, distances)
@@ -115,7 +125,8 @@ local function SpawnDummy(session, column, row)
 end
 
 -- Setup returns what the client needs to point at (tiles as {column, row}, the command's cost)
--- IsDone is checked after every allowed action; lessons without it wait for the client
+-- IsDone is checked after every allowed action; lessons without it wait for the client. IsValid turns down an allowed
+-- action used the wrong way
 local Steps = {}
 
 Steps.Movement = {
@@ -182,7 +193,7 @@ Steps.Shooting = {
         Prepare(session, "Fire", ActionCost.Fire)
 
         session.Match:SendTurnState()
-        TutorialRemote:FireClient(session.Player, "Retry", GetStepName(session))
+        SendRetry(session)
     end,
 }
 
@@ -202,6 +213,10 @@ Steps.Summoning = {
         end
 
         return {Groups = {King = {{king.Column, king.Row}}, Place = place}}
+    end,
+
+    IsValid = function(_, _, pieceType)
+        return pieceType == TutorialConfig.SUMMON_PIECE
     end,
 
     IsDone = function(session)
@@ -248,14 +263,34 @@ Steps.Reloading = {
     end,
 }
 
+-- What each tutorial teaches, the match it's played on, and what finishing or skipping it saves
+local Tutorials = {
+    Basics = {
+        Config = TutorialConfig,
+        Steps = Steps,
+        CreateMatch = function(player)
+            return MatchClass.new(player, ShotgunConfig.STARTER, nil, {})
+        end,
+        StartAmmo = TutorialConfig.START_AMMO,
+        OnDone = ProfileService.SetTutorialDone,
+    },
+    Siege = {
+        Config = SiegeTutorialConfig,
+        Steps = SiegeLessons.Steps,
+        CreateMatch = SiegeLessons.CreateMatch,
+        OnDone = ProfileService.SetSiegeTutorialSeen,
+    },
+}
+
 local function Advance(session)
     session.StepIndex += 1
+    session.Match:UseBoard()
 
     local name = GetStepName(session)
     if not name then return end
 
-    local step = Steps[name]
-    local data = step and step.Setup and step.Setup(session) or {}
+    local step = session.Tutorial.Steps[name]
+    local data = step and step.Setup and step.Setup(session, Prepare) or {}
 
     session.Match:SendTurnState()
     TutorialRemote:FireClient(session.Player, "Step", name, data)
@@ -264,13 +299,13 @@ end
 local function Check(session, action)
     if sessions[session.Player] ~= session then return end
 
-    local step = Steps[GetStepName(session)]
+    local step = session.Tutorial.Steps[GetStepName(session)]
     if not step or not step.IsDone then return end
 
     if step.IsDone(session) then
         Advance(session)
     elseif step.OnFailed and action then
-        step.OnFailed(session)
+        step.OnFailed(session, Prepare, SendRetry)
     end
 end
 
@@ -308,6 +343,20 @@ local function Guard(session)
         end
     end
 
+    -- Siege's own actions go through its rules rather than the match
+    if match.Rules then
+        for _, action in ipairs(SiegeLessons.GUARDED_RULES) do
+            local run = match.Rules[action]
+
+            match.Rules[action] = function(self, ruleMatch, side, ...)
+                if not IsAllowed(session, SiegeLessons.GetRuleAction(action, ...), ...) then return end
+
+                run(self, ruleMatch, side, ...)
+                Check(session)
+            end
+        end
+    end
+
     -- Practice kills don't count towards the Index
     match.RecordKill = function() end
 
@@ -317,13 +366,14 @@ local function Guard(session)
     end
 end
 
-local function Start(player)
+local function Start(player, tutorial)
     if sessions[player] or player:GetAttribute("InMatch") then return end
 
-    local match = MatchClass.new(player, ShotgunConfig.STARTER, nil, {})
+    local match = tutorial.CreateMatch(player)
 
     local session = {
         Player = player,
+        Tutorial = tutorial,
         Match = match,
         Side = match:GetSide(player),
         StepIndex = 0,
@@ -335,16 +385,18 @@ local function Start(player)
     onMatchCreated(player, match)
     match:Start()
 
-    -- One shell, so the shot at the first dummy is what empties the gun before the reload lesson
-    session.Side.King.Ammo = TutorialConfig.START_AMMO
+    -- One shell in the first tutorial, so the shot at the first dummy is what empties the gun before the reload lesson
+    session.Side.King.Ammo = tutorial.StartAmmo or session.Side.King.Ammo
 
     Advance(session)
 end
 
-local function Complete(player)
-    ProfileService.SetTutorialDone(player)
-
+local function Complete(player, tutorial)
     local session = sessions[player]
+
+    tutorial = session and session.Tutorial or tutorial
+    tutorial.OnDone(player)
+
     if session then
         EndSession(session)
     end
@@ -359,21 +411,25 @@ function TutorialService.Init(matchCreatedCallback)
 
     onMatchCreated = matchCreatedCallback
 
-    TutorialRemote.OnServerEvent:Connect(function(player, action)
+    TutorialRemote.OnServerEvent:Connect(function(player, action, tutorialName)
         local session = sessions[player]
+        -- Which tutorial to start or skip; the lessons after that go by the one that's running
+        local tutorial = Tutorials[tutorialName or "Basics"]
+        if not tutorial then return end
 
         if action == "Start" then
-            Start(player)
+            Start(player, tutorial)
         elseif action == "Continue" then
-            if not session or GetStepName(session) ~= "AdvisorIntroduction" then return end
+            local step = session and session.Tutorial.Config.Steps[GetStepName(session)]
+            if not step or not step.isDialogue then return end
 
             Advance(session)
         elseif action == "Finish" then
             if not session or GetStepName(session) ~= "Completion" then return end
 
-            Complete(player)
+            Complete(player, tutorial)
         elseif action == "Skip" then
-            Complete(player)
+            Complete(player, tutorial)
         end
     end)
 

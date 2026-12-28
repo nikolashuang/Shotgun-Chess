@@ -802,7 +802,7 @@ end
 -- Kings still in the run (like Ready) have voted for the same one
 function SiegeRules:VoteTemplate(match, side, template)
     if not self.isOpening or side.isOut then return end
-    if typeof(template) ~= "string" or not SiegeConfig.Templates[template] then return end
+    if typeof(template) ~= "string" or not table.find(SiegeConfig.TEMPLATE_ORDER, template) then return end
 
     self.TemplateVotes[side] = template
     self:CheckTemplateVotes(match)

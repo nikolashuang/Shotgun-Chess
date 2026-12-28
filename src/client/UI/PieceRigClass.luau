@@ -51,10 +51,6 @@ local ARROW_BOB = 3 * PIXEL
 -- Bolas wrap the body this far down from the head, as a fraction of the head-to-feet height
 local BOLAS_DROP = 0.55
 
--- One divider per point of health, like the energy bar
-local TICK_COLOR = Color3.fromHex("271F29")
-local TICK_TRANSPARENCY = 0.35
-
 local OUTLINE_COLOR = Color3.fromHex("271F29")
 local EMPTY_COLOR = Color3.fromHex("4A3D48")
 -- Health an attack is about to take, marked white on the bar
@@ -290,7 +286,6 @@ function PieceRigClass:CreateHealthBar(board, pieceType, team)
     }):Play()
 
     self.HealthTrack = track
-    self.TickCount = 0
 
     local barOffset = UDim2.fromScale(0, -GetBarOffset(pieceType) / BoardConfig.SIZE)
 
@@ -382,7 +377,7 @@ function PieceRigClass:RemoveSoulBar()
     self.SoulBar = nil
 end
 
--- No ticks on this one; it fades in and out with the health bar
+-- It fades in and out with the health bar
 function PieceRigClass:CreateGuardBar(board)
     self.GuardBar = Instance.new("CanvasGroup")
     self.GuardBar.Name = self.Rig.Name .. "Guard"
@@ -590,33 +585,6 @@ function PieceRigClass:PlaceArrow()
     end
 end
 
--- Draws a divider between every point of health so players can count the hits left
-function PieceRigClass:DrawTicks()
-    local count = math.max(math.floor(self.MaxHealth) - 1, 0)
-    if count == self.TickCount then return end
-
-    for _, child in pairs(self.HealthTrack:GetChildren()) do
-        if child.Name == "Tick" then
-            child:Destroy()
-        end
-    end
-
-    for i = 1, count do
-        local tick = Instance.new("Frame")
-        tick.Name = "Tick"
-        tick.BackgroundColor3 = TICK_COLOR
-        tick.BackgroundTransparency = TICK_TRANSPARENCY
-        tick.BorderSizePixel = 0
-        tick.AnchorPoint = Vector2.new(0.5, 0)
-        tick.Position = UDim2.fromScale(i / self.MaxHealth, 0)
-        tick.Size = UDim2.new(0, 1, 1, 0)
-        tick.ZIndex = 3
-        tick.Parent = self.HealthTrack
-    end
-
-    self.TickCount = count
-end
-
 function PieceRigClass:SetHealth(health, maxHealth)
     local wasHealth = self.Health
     self.MaxHealth = maxHealth or self.MaxHealth
@@ -630,7 +598,6 @@ function PieceRigClass:SetHealth(health, maxHealth)
             self:FlashStealthed()
         end
     end
-    self:DrawTicks()
     self.Sprite:SetHealthShare(health / self.MaxHealth)
 
     local fill = UDim2.fromScale(math.clamp(health / self.MaxHealth, 0, 1), 1)

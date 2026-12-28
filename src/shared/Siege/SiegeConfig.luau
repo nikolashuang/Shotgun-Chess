@@ -325,6 +325,15 @@ SiegeConfig.Templates = {
         {Type = "HeavyBarrier", Row = 2, Columns = {2, 9}},
     },
     Custom = {},
+    -- The Siege tutorial's walls: Classic with a hole on D5 for the player to fill. Never offered to pick
+    Tutorial = {
+        {Type = "HeavyBarrier", Row = 5, Columns = {1, 2, 3, 7, 8, 9, 10}},
+        {Type = "LightBarrier", Row = 5, Columns = {5, 6}},
+        {Type = "HeavyBarrier", Row = 3, Columns = {3, 4, 7, 8}},
+        {Type = "HeavyBarrier", Row = 2, Columns = {3, 8}},
+        {Type = "HeavyBarrier", Row = 1, Columns = {3, 8}},
+        {Type = "LightBarrier", Row = 3, Columns = {5, 6}},
+    },
 }
 
 function SiegeConfig.IsBarrier(pieceType)

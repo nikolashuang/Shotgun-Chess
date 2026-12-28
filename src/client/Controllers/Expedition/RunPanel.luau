@@ -20,9 +20,8 @@ local ExpeditionRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild(
 -- The King's face from the sprite atlas, as on the combat HUD's health card
 local PORTRAIT_SIZE = 12
 local PORTRAIT_INSET = 10
--- Cream fill split by notches in the bar's color, like the King's health on the board
+-- Cream fill, like the King's health on the board
 local HEALTH_FILL_COLOR = Color3.fromHex("F1D4AC")
-local HEALTH_DIVIDER_COLOR = Color3.fromHex("171219")
 
 local runPanel = nil
 local artifactPrompt = nil
@@ -31,7 +30,7 @@ local artifactPrompt = nil
 -- Artifact found with every slot full
 local RunPanel = {}
 
--- The King's health beside his portrait, the bar split into one segment per point of max health
+-- The King's health beside his portrait
 local function DrawKingCard(run)
     local card = runPanel.KingCard
     local bar = card.HealthBar
@@ -45,27 +44,6 @@ local function DrawKingCard(run)
     end
     bar.Fill.Size = UDim2.fromScale(math.clamp(run.Health / run.MaxHealth, 0, 1), 1)
     bar.Fill.BackgroundColor3 = HEALTH_FILL_COLOR
-
-    if bar:GetAttribute("Dividers") == run.MaxHealth then return end
-    bar:SetAttribute("Dividers", run.MaxHealth)
-
-    for _, child in ipairs(bar:GetChildren()) do
-        if child.Name == "Divider" then
-            child:Destroy()
-        end
-    end
-
-    for i = 1, run.MaxHealth - 1 do
-        local divider = Instance.new("Frame")
-        divider.Name = "Divider"
-        divider.BorderSizePixel = 0
-        divider.BackgroundColor3 = HEALTH_DIVIDER_COLOR
-        divider.AnchorPoint = Vector2.new(0.5, 0)
-        divider.Position = UDim2.fromScale(i / run.MaxHealth, 0)
-        divider.Size = UDim2.new(0, 1, 1, 0)
-        divider.ZIndex = bar.Fill.ZIndex + 1
-        divider.Parent = bar
-    end
 end
 
 local function FormatDamage(value)

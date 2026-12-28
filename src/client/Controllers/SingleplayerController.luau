@@ -7,7 +7,11 @@ local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
 local PracticeController = require(script.Parent.PracticeController)
 local SiegeController = require(script.Parent.SiegeController)
 local StoryController = require(script.Parent.StoryController)
+local ProfileController = require(script.Parent.ProfileController)
+local TutorialController = require(script.Parent.TutorialController)
 local TouchInput = require(script.Parent.Parent.UI.TouchInput)
+
+local ProfileRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("ProfileRemote")
 
 local HOVER_COLOR = Color3.fromHex("F1D4AC")
 local DEFAULT_COLOR = Color3.fromHex("9C574B")
@@ -50,6 +54,51 @@ end
 -- Multiplayer locks its co-op Siege card the same way, and draws its co-op Expedition card from the islands too
 SingleplayerController.AddLock = AddLock
 SingleplayerController.SetIsland = SetIsland
+
+-- The first click on Siege offers its tutorial, in a copy of the main menu's mobile tutorial prompt. It keeps asking
+-- until the tutorial has been finished, skipped or turned down. Returns the prompt and what's behind it, to show or hide
+local function BuildSiegePrompt(menu, root)
+    local cover = Instance.new("TextButton")
+    cover.Name = "SiegePromptCover"
+    cover.Text = ""
+    cover.AutoButtonColor = false
+    cover.BackgroundColor3 = Color3.new(0, 0, 0)
+    cover.BackgroundTransparency = 0.4
+    cover.BorderSizePixel = 0
+    cover.AnchorPoint = Vector2.new(0.5, 0.5)
+    cover.Position = UDim2.fromScale(0.5, 0.5)
+    -- Past the 16:9 root, so it covers the whole screen
+    cover.Size = UDim2.fromScale(3, 3)
+    cover.ZIndex = 19
+    cover.Visible = false
+    cover.Parent = root
+
+    local prompt = menu:WaitForChild("Root"):WaitForChild("MobileTutorialPanel"):Clone()
+    prompt.Name = "SiegeTutorialPanel"
+    prompt.Title.Text = "New to Siege?"
+    prompt.Body.Text = "The King's Advisor can show you how to defend the base. Would you like to take the Siege tutorial?"
+    prompt.Visible = false
+    prompt.Parent = root
+
+    local function SetShown(isShown)
+        cover.Visible = isShown
+        prompt.Visible = isShown
+    end
+
+    prompt.ConfirmButton.Activated:Connect(function()
+        SetShown(false)
+        TutorialController.Play("Siege", "SingleplayerScreen")
+    end)
+
+    prompt.CancelButton.Activated:Connect(function()
+        SetShown(false)
+        ProfileController.Data.SiegeTutorialSeen = true
+        ProfileRemote:FireServer("SetSiegeTutorialSeen")
+        SiegeController.Start()
+    end)
+
+    return SetShown
+end
 
 local init = false
 function SingleplayerController.Init(openSettings)
@@ -147,8 +196,15 @@ function SingleplayerController.Init(openSettings)
     else
         BindHover(siegeCard)
     end
+    local showSiegePrompt = BuildSiegePrompt(menu, root)
     siegeCard.Activated:Connect(function()
         if isSiegeLocked then return end
+
+        if ProfileController.Data.SiegeTutorialSeen == false then
+            showSiegePrompt(true)
+            return
+        end
+
         SiegeController.Start()
     end)
 
@@ -168,6 +224,7 @@ function SingleplayerController.Init(openSettings)
     end)
 
     screen:GetPropertyChangedSignal("Enabled"):Connect(function()
+        showSiegePrompt(false)
         if screen.Enabled then
             ShowView(nil)
         end

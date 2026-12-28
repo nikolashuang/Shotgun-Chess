@@ -11,6 +11,8 @@ local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
 local SpeedController = require(script.Parent.SpeedController)
 local TouchInput = require(script.Parent.Parent.UI.TouchInput)
 local GunRigClass = require(script.Parent.Parent.UI.GunRigClass)
+local GunEffects = require(script.Parent.Parent.UI.GunEffects)
+local GunSkins = require(ReplicatedStorage.Shared.Skins.GunSkins)
 
 local HIT_COLOR = Color3.fromHex("C8644F")
 local TRACER_COLOR = Color3.fromHex("FFF4C8")
@@ -58,6 +60,8 @@ local shotgunSprite = SpriteConfig.Guns.Pump
 local sidearmSprite = nil
 -- The skin the player's shotgun is drawn in (SkinConfig.Skins.Shotgun)
 local gunSkin = nil
+-- What the HUD shows loaded, for skins with an ammo dial
+local shownAmmo, shownMaxAmmo = 1, 1
 -- Hidden while something else is held in the King's hand (the Honored One's Repulsion orb)
 local isGunHidden = false
 local aimAngle = 0
@@ -151,8 +155,10 @@ local MUZZLES = {
     Winchester = Vector2.new(42, 5),
 }
 local spriteMuzzles = {}
+local spriteNames = {}
 for name, sprite in pairs(SpriteConfig.Guns) do
     spriteMuzzles[sprite] = MUZZLES[name]
+    spriteNames[sprite] = name
 end
 
 -- Board position of a held gun's barrel tip, for a King on originX, originY aiming at angle
@@ -587,6 +593,7 @@ end
 
 function ShotgunController.AttachGun(rig)
     gun = GunRigClass.new(rig, gunSprite, gunSkin)
+    gun:SetAmmo(shownAmmo, shownMaxAmmo)
     gun:SetVisible(not isGunHidden)
     AimGun(aimAngle)
 end
@@ -649,6 +656,36 @@ function ShotgunController.EndReload()
     end
 end
 
+-- The player's own ammo as the HUD counts it, shell by shell through a reload
+function ShotgunController.SetAmmo(ammo, maxAmmo)
+    shownAmmo, shownMaxAmmo = ammo, maxAmmo
+
+    if gun then
+        gun:SetAmmo(ammo, maxAmmo)
+    end
+end
+
+-- The sound a skin's reload is cranked with; the pump goes quiet for it
+function ShotgunController.GetCrankSound()
+    local sounds = GunSkins.GetSounds(spriteNames[gunSprite], gunSkin)
+
+    return sounds and sounds.Crank
+end
+
+-- Another King's ammo; while he's reloading, his dial climbs with the shells instead of jumping
+function ShotgunController.SetEnemyAmmo(rig, ammo, maxAmmo)
+    local enemyGun = enemyGuns[rig]
+    if not enemyGun then return end
+
+    enemyGun.LoadedAmmo = ammo
+    if enemyGun.isReloading then
+        enemyGun.MaxAmmo = maxAmmo
+        return
+    end
+
+    enemyGun:SetAmmo(ammo, maxAmmo)
+end
+
 -- Another King (a duel rival or teammate) reloading shells
 function ShotgunController.PlayEnemyReload(rig, shells)
     local enemyGun = enemyGuns[rig]
@@ -660,10 +697,30 @@ function ShotgunController.PlayEnemyReload(rig, shells)
         for _ = 1, shells do
             if not enemyGun.isReloading then return end
             enemyGun:LoadShell()
+            enemyGun:SetAmmo(math.min(enemyGun.Ammo + 1, enemyGun.LoadedAmmo or enemyGun.MaxAmmo), enemyGun.MaxAmmo)
             task.wait(SpeedController.Scale(ENEMY_SHELL_INTERVAL))
         end
         enemyGun:EndReload()
+        enemyGun:SetAmmo(enemyGun.LoadedAmmo or enemyGun.MaxAmmo, enemyGun.MaxAmmo)
     end)
+end
+
+-- How the held gun's skin fires; rig is another King's, nil for the player's own. nil for a plain gun, or no gun at all
+local function GetEffects(rig)
+    if rig then
+        local otherGun = enemyGuns[rig]
+        return otherGun and GunSkins.GetEffects(spriteNames[otherGun.Sprite], otherGun.SkinName)
+    end
+    if isGunHidden then return nil end
+
+    return GunSkins.GetEffects(spriteNames[gunSprite], gunSkin)
+end
+
+-- The skin's own firing sound, for SoundController.PlayShot
+function ShotgunController.GetFireSound(rig)
+    local effects = GetEffects(rig)
+
+    return effects and effects.FireSound
 end
 
 local function NewTracer()
@@ -733,6 +790,11 @@ function ShotgunController.PlayShot(pellets, hitTiles, onTileReached, originColu
         gun:Fire(not isSwing)
     end
 
+    local effects = muzzleX and not isSwing and GetEffects(shooterRig) or nil
+    if effects then
+        GunEffects.PlayMuzzle(effects, muzzleX, muzzleY, GetShotAngle(originX, originY, pellets))
+    end
+
     -- Shooters without a held gun (sniper Bishops) fire from a little in front of themselves
     local startOffset = muzzleX and 0 or MUZZLE_OFFSET
     local startX, startY = muzzleX or originX, muzzleY or originY
@@ -748,11 +810,22 @@ function ShotgunController.PlayShot(pellets, hitTiles, onTileReached, originColu
             tracer.Rotation = -math.deg(math.atan2(deltaY, deltaX))
             tracer.Parent = board
 
+            if effects then
+                GunEffects.TintTracer(effects, tracer)
+
+                task.delay(math.max(length - startOffset, 0) / (PELLET_SPEED * SpeedController.Speed), function()
+                    -- The match may have ended, taking the tracer with it
+                    if not tracer.Parent then return end
+                    GunEffects.PlayImpact(effects, target.X, target.Y, math.atan2(deltaY, deltaX))
+                end)
+            end
+
             table.insert(tracers, {
                 Frame = tracer,
                 DirectionX = deltaX / length,
                 DirectionY = deltaY / length,
                 Length = length,
+                Projectile = effects and GunEffects.NewProjectile(effects, board) or nil,
             })
         end
     end
@@ -771,6 +844,9 @@ function ShotgunController.PlayShot(pellets, hitTiles, onTileReached, originColu
 
             if tail >= tracer.Length then
                 tracer.Frame.Visible = false
+                if tracer.Projectile then
+                    tracer.Projectile.Visible = false
+                end
             else
                 isFlying = true
 
@@ -778,6 +854,12 @@ function ShotgunController.PlayShot(pellets, hitTiles, onTileReached, originColu
                 tracer.Frame.Position = ToBoardUDim(startX + tracer.DirectionX * middle, startY + tracer.DirectionY * middle)
                 tracer.Frame.Size = UDim2.fromScale((head - tail) / BoardConfig.SIZE, TRACER_THICKNESS / BoardConfig.SIZE)
                 tracer.Frame.Visible = true
+
+                if tracer.Projectile then
+                    tracer.Projectile.Position = ToBoardUDim(startX + tracer.DirectionX * head, startY + tracer.DirectionY * head)
+                    tracer.Projectile.Rotation = (time() - startTime) * effects.Projectile.Spin
+                    tracer.Projectile.Visible = true
+                end
             end
         end
 
@@ -787,6 +869,9 @@ function ShotgunController.PlayShot(pellets, hitTiles, onTileReached, originColu
 
         for _, tracer in pairs(tracers) do
             tracer.Frame:Destroy()
+            if tracer.Projectile then
+                tracer.Projectile:Destroy()
+            end
         end
     end)
 
@@ -812,6 +897,7 @@ function ShotgunController.Init(boardFrame, kingPositionGetter, blockingTileChec
     board = boardFrame
     getKingPosition = kingPositionGetter
     isBlockingTile = blockingTileCheck
+    GunEffects.Init(boardFrame)
 
     RunService.RenderStepped:Connect(function()
         if active then

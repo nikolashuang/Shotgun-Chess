@@ -61,7 +61,7 @@ local function NewData()
             GunSkin = SkinConfig.DEFAULT_GUN,
         },
         -- Kind -> skin name -> true, for skins won from crates
-        Skins = {Board = {}, Shotgun = {}, Piece = {}},
+        Skins = {Board = {}, Shotgun = {}, King = {}},
         Settings = table.clone(SettingsConfig.DEFAULTS),
         -- Action -> Enum.KeyCode name, only for actions moved off their default key
         Keybinds = {},
@@ -75,6 +75,8 @@ local function NewData()
         IndexItems = {},
         -- The version of the tutorial last finished or skipped; anything below TutorialConfig.VERSION plays it again
         TutorialVersion = 0,
+        -- Finished, skipped or turned down the Siege tutorial, so clicking Siege no longer offers it
+        SiegeTutorialSeen = false,
         -- Played on a phone or tablet before; the first mobile visit offers the tutorial again with touch controls
         MobileSeen = false,
     }
@@ -114,6 +116,8 @@ local function Reconcile(data)
             data.Skins[kind] = {}
         end
     end
+    -- Became King skins before any were made
+    data.Skins.Piece = nil
 
     -- No Class was removed, so profiles without one get the starter class
     if not ClassConfig.Classes[data.Equipped.Class] then
@@ -255,6 +259,7 @@ function ProfileService.Sync(player)
         IndexKills = data.IndexKills,
         IndexItems = data.IndexItems,
         TutorialDone = data.TutorialVersion >= TutorialConfig.VERSION,
+        SiegeTutorialSeen = data.SiegeTutorialSeen,
         MobileSeen = data.MobileSeen,
     })
 end
@@ -264,6 +269,14 @@ function ProfileService.SetTutorialDone(player)
     if not profile or profile.Data.TutorialVersion >= TutorialConfig.VERSION then return end
 
     profile.Data.TutorialVersion = TutorialConfig.VERSION
+    ProfileService.Sync(player)
+end
+
+function ProfileService.SetSiegeTutorialSeen(player)
+    local profile = Profiles[player]
+    if not profile or profile.Data.SiegeTutorialSeen then return end
+
+    profile.Data.SiegeTutorialSeen = true
     ProfileService.Sync(player)
 end
 
@@ -518,6 +531,8 @@ function ProfileService.Init()
             if not profile then return end
 
             profile.Data.MobileSeen = true
+        elseif action == "SetSiegeTutorialSeen" then
+            ProfileService.SetSiegeTutorialSeen(player)
         end
     end)
 

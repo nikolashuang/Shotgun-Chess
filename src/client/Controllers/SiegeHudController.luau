@@ -816,6 +816,21 @@ function SiegeHudController.IsBuilding()
     return isBuilding
 end
 
+-- Build Mode's tool and the barrier picked to place, nil without one (the Siege tutorial's highlights follow them)
+function SiegeHudController.GetBuildTool()
+    return isBuilding and buildTool or nil
+end
+
+function SiegeHudController.GetPlacing()
+    return placingName
+end
+
+function SiegeHudController.StopBuilding()
+    if isBuilding then
+        SetBuilding(false)
+    end
+end
+
 --APPLY--
 
 local function Save(object, properties)

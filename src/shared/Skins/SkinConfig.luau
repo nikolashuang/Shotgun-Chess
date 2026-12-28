@@ -1,3 +1,5 @@
+local ClockworkConfig = require(script.Parent.Parent.Sprites.ClockworkConfig)
+
 -- Cosmetic skins and the crates that drop them. Skins never change stats, hitboxes or timings
 -- Board skins color the light and dark tiles; Epic and Legendary boards also show one pixel image of the whole board
 -- (art/skins/boards, 16 pixels per tile, row 10 at the top), each tile cut to its own square; 0 until uploaded
@@ -6,10 +8,9 @@ local SkinConfig = {
     DEFAULT_GUN = "Default",
 
     -- Lowest to highest
-    RARITY_ORDER = {"Common", "Uncommon", "Rare", "Epic", "Legendary"},
+    RARITY_ORDER = {"Common", "Rare", "Epic", "Legendary"},
     Rarities = {
         Common = {DisplayName = "Common", Color = Color3.fromHex("E9E3D6")},
-        Uncommon = {DisplayName = "Uncommon", Color = Color3.fromHex("8CC084")},
         Rare = {DisplayName = "Rare", Color = Color3.fromHex("6FA8DC")},
         Epic = {DisplayName = "Epic", Color = Color3.fromHex("B07CD8")},
         Legendary = {DisplayName = "Legendary", Color = Color3.fromHex("F2B544")},
@@ -19,19 +20,22 @@ local SkinConfig = {
     DUPLICATE_REFUND = 0.1,
 
     -- Every crate is its own roll: it has its own Odds and only drops skins of its own Kind. A crate without Odds stays
-    -- closed (gun and piece crates aren't designed yet). A rarity its Kind has no skins for drops the next one down
-    CRATE_ORDER = {"Gameboard", "Shotgun", "Piece"},
+    -- closed (King skins, variants of the classes, aren't made yet). A rarity its Kind has no skins for drops the next one down
+    CRATE_ORDER = {"Gameboard", "Shotgun", "King"},
     Crates = {
         Gameboard = {DisplayName = "Gameboard Crate", Kind = "Board", Price = 1000, TenPrice = 8000,
             Odds = {Common = 80, Rare = 15, Epic = 4.5, Legendary = 0.5}},
-        Shotgun = {DisplayName = "Gun Skin Crate", Kind = "Shotgun", Price = 1000, TenPrice = 8000},
-        Piece = {DisplayName = "Piece Skin Crate", Kind = "Piece", Price = 1000, TenPrice = 8000},
+        Shotgun = {DisplayName = "Gun Skin Crate", Kind = "Shotgun", Price = 1000, TenPrice = 8000,
+            Odds = {Common = 80, Rare = 15, Epic = 4.5, Legendary = 0.5}},
+        King = {DisplayName = "King Skin Crate", Kind = "King", Price = 1000, TenPrice = 8000},
     },
 
     -- Painted by art/tools/build_gun_skins.py over the guns' own sprites. Detail is sheet pixels per sprite pixel
     GUN_SHEETS = {
-        Basic = {AssetId = "rbxassetid://123433428974023", Detail = 1},
+        Basic = {AssetId = "rbxassetid://70386594881702", Detail = 1},
         Rare = {AssetId = "rbxassetid://86959423485930", Detail = 4},
+        Epic = {AssetId = "rbxassetid://102028358505255", Detail = 4},
+        Legendary = {AssetId = "rbxassetid://75212491221199", Detail = 4},
     },
     -- In sprite pixels: each gun's X on a sheet, and the height of a row. A skin's Row is a pair: unflipped, then flipped
     GUN_SHEET_LAYOUT = {
@@ -81,6 +85,14 @@ local SkinConfig = {
         },
         -- A gun skin fits every shotgun. Sheet and Row say where it's painted; Colors recolors the moving parts' filler
         -- pixels (GunPartsConfig), original hex -> the skin's. Guns = {Pump = {...}} overrides any of them for one gun
+        -- Effects (Epic and up) is how it fires, every part optional; whatever is left out stays as the plain gun's:
+        --   MuzzleFlash {Color, CoreColor}, Tracer {HeadColor, TailColor}, Impact {Color, Count per pellet, Bounces (the Projectile ricochets)},
+        --   Smoke {Color, FadeColor, Puffs per blast, MinTime, MaxTime}, FireSound (an asset id),
+        --   Sparks {Color, Count} at the muzzle (with a CoolColor, sparks are hot streaks that fall and cool), Projectile {AssetId, Rect, Size in tiles, Spin in degrees per second}
+        -- Rig (Legendary) is a config of moving parts that replaces the sprite wherever the gun is seen (MechGunClass); the
+        -- sheet is still used for small icons. Its Effects can have Steam {Color, FirePuffs, CrankPuffs, LockPuffs}, and Sounds are
+        -- its moving parts': Click (letting go and packed), Crank (each shell), Lock and Steam (back together),
+        -- Vent (steam after a shot). Any can be left out
         Shotgun = {
             Default = {DisplayName = "Default", Rarity = "Common", Starter = true},
 
@@ -89,12 +101,14 @@ local SkinConfig = {
             Onyx = {DisplayName = "Onyx", Rarity = "Common", Sheet = "Basic", Row = 2,
                 Colors = {["4E566B"] = "4A4654", ["8A93A6"] = "706B7A"}},
             Moss = {DisplayName = "Moss", Rarity = "Common", Sheet = "Basic", Row = 3},
+            Violet = {DisplayName = "Violet", Rarity = "Common", Sheet = "Basic", Row = 4},
+            Ember = {DisplayName = "Ember", Rarity = "Common", Sheet = "Basic", Row = 5},
 
-            Battleworn = {DisplayName = "Battleworn", Rarity = "Uncommon", Sheet = "Basic", Row = 4,
+            Battleworn = {DisplayName = "Battleworn", Rarity = "Rare", Sheet = "Basic", Row = 6,
                 Colors = {["171D32"] = "1F1D22", ["4E566B"] = "55524F", ["8A93A6"] = "7D7B78"}},
-            Gilded = {DisplayName = "Gilded", Rarity = "Uncommon", Sheet = "Basic", Row = 5,
+            Gilded = {DisplayName = "Gilded", Rarity = "Rare", Sheet = "Basic", Row = 7,
                 Colors = {["171D32"] = "2A1A14", ["4E566B"] = "C08A2A", ["8A93A6"] = "F0BE4A"}},
-            Jade = {DisplayName = "Jade", Rarity = "Uncommon", Sheet = "Basic", Row = 6,
+            Jade = {DisplayName = "Jade", Rarity = "Rare", Sheet = "Basic", Row = 8,
                 Colors = {["171D32"] = "0F2420", ["4E566B"] = "1F7355", ["8A93A6"] = "3FA277"}},
 
             Porcelain = {DisplayName = "Porcelain", Rarity = "Rare", Sheet = "Rare", Row = 0,
@@ -103,8 +117,37 @@ local SkinConfig = {
                 Colors = {["171D32"] = "15131A", ["4E566B"] = "2B2B35", ["8A93A6"] = "E3AE3E"}},
             Sovereign = {DisplayName = "Sovereign", Rarity = "Rare", Sheet = "Rare", Row = 2,
                 Colors = {["171D32"] = "141219", ["4E566B"] = "2A2B37", ["8A93A6"] = "D8A83F"}},
+
+            BloodMoon = {DisplayName = "Blood Moon", Rarity = "Epic", Sheet = "Epic", Row = 0,
+                Colors = {["171D32"] = "110F15", ["4E566B"] = "211F28", ["8A93A6"] = "F0283F"},
+                Effects = {
+                    MuzzleFlash = {Color = "E0203A", CoreColor = "FFD0C4"},
+                    Tracer = {HeadColor = "FF8A7C", TailColor = "B3122A"},
+                    Impact = {Color = "FF5560", Count = 2},
+                    Smoke = {Color = "DC2440", FadeColor = "6A1022", Puffs = 6, MinTime = 1, MaxTime = 1.5},
+                    FireSound = "rbxassetid://98316307137465",
+                }},
+
+            -- Its sounds are cut from Nikolas's files (art/sfx/GunSkins)
+            Clockwork = {DisplayName = "Clockwork", Rarity = "Legendary", Sheet = "Legendary", Row = 0, Rig = ClockworkConfig,
+                Sounds = {
+                    Click = "rbxassetid://76078215271456",
+                    Crank = "rbxassetid://86674652264369",
+                    -- The steam is mixed into it
+                    Lock = "rbxassetid://120760744549620",
+                    Vent = "rbxassetid://81110289347791",
+                },
+                Effects = {
+                    FireSound = "rbxassetid://104614197993688",
+                    MuzzleFlash = {Color = "F2912B", CoreColor = "FFF0BE"},
+                    Tracer = {HeadColor = "FFE2A0", TailColor = "B0641E"},
+                    Projectile = {AssetId = ClockworkConfig.ASSET_ID, Rect = ClockworkConfig.Rects.GearShot, Size = 0.26, Spin = 1100},
+                    Sparks = {Color = "FFDC78", CoolColor = "E0561A", Count = 9},
+                    Impact = {Color = "FFDC78", CoolColor = "E0561A", Count = 3, Bounces = true},
+                    Steam = {Color = "F4F1EA", FirePuffs = 6, CrankPuffs = 1, LockPuffs = 8},
+                }},
         },
-        Piece = {},
+        King = {},
     },
 
     -- Display order in the Armory, by rarity then this list
@@ -114,7 +157,7 @@ local SkinConfig = {
     BOARD_IMAGE_TILES = 10,
 
     BOARD_ORDER = {"Classic", "Crimson", "Azure", "Onyx", "Moss", "BlackGold", "IvoryCrimson", "Buckshot", "Ruined", "Castle", "Shrine"},
-    GUN_ORDER = {"Default", "Crimson", "Azure", "Onyx", "Moss", "Battleworn", "Gilded", "Jade", "Porcelain", "DragonEtching", "Sovereign"},
+    GUN_ORDER = {"Default", "Crimson", "Azure", "Onyx", "Moss", "Violet", "Ember", "Battleworn", "Gilded", "Jade", "Porcelain", "DragonEtching", "Sovereign", "BloodMoon", "Clockwork"},
 }
 
 -- Starter skins are owned by everyone and never drop

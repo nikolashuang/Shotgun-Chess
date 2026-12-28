@@ -9,8 +9,10 @@ local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
 local SkinConfig = require(ReplicatedStorage.Shared.Skins.SkinConfig)
 local AtlasImage = require(script.Parent.Parent.UI.AtlasImage)
 local PlayerCard = require(script.Parent.Parent.UI.PlayerCard)
+local TextUtil = require(script.Parent.Parent.UI.TextUtil)
 local ProfileController = require(script.Parent.ProfileController)
 local BoardSkinController = require(script.Parent.BoardSkinController)
+local GunPreview = require(script.Parent.Parent.UI.GunPreview)
 
 local LoadoutRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("LoadoutRemote")
 local CrateRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("CrateRemote")
@@ -107,7 +109,7 @@ local function ShowShotgun(name)
     AtlasImage.SetRect(shotgunInfo.Icon, SpriteConfig.Guns[name].Rect)
     shotgunInfo.GunName.Text = weapon.DisplayName
     shotgunInfo.Price.Text = weapon.Price > 0 and FormatNumber(weapon.Price) .. " Gold" or "Starter"
-    shotgunInfo.Description.Text = weapon.Description
+    shotgunInfo.Description.Text = TextUtil.TrimPeriod(weapon.Description)
     shotgunInfo.Stats.Text = string.format("Ammo %d   Range %d   Damage %s", weapon.MaxAmmo, weapon.MaxRange, GetDamageText(weapon))
 
     if ProfileController.Data.Shotguns[name] then
@@ -216,8 +218,9 @@ local function ShowCrate()
             end
         end
 
-        -- Two rarities per line
-        crates.Body.Text = odds[1] .. "   " .. odds[2] .. "\n" .. odds[3] .. "   " .. odds[4]
+        -- Over two lines, the longer one first
+        local half = math.ceil(#odds / 2)
+        crates.Body.Text = table.concat(odds, "   ", 1, half) .. "\n" .. table.concat(odds, "   ", half + 1)
     else
         crates.Body.Text = "Coming Soon"
     end
@@ -248,9 +251,10 @@ local function ShowResults(crateId, results)
     crateResult.Panel.Results.UIGridLayout.CellSize = #results == 1 and SINGLE_CELL or MULTI_CELL
 
     local refund = 0
+    local kind = SkinConfig.Crates[crateId].Kind
 
     for i, result in ipairs(results) do
-        local skin = SkinConfig.Skins[SkinConfig.Crates[crateId].Kind][result.Name]
+        local skin = SkinConfig.Skins[kind][result.Name]
         local rarity = SkinConfig.Rarities[skin.Rarity]
 
         local card = resultTemplate:Clone()
@@ -261,14 +265,19 @@ local function ShowResults(crateId, results)
         card.UIStroke.Color = rarity.Color
         card.Note.Text = result.Duplicate and "Duplicate +" .. FormatNumber(result.Refund) .. " Gold" or "New!"
         card.Note.TextColor3 = result.Duplicate and OWNED_COLOR or AFFORDABLE_COLOR
-        BoardSkinController.BuildPreview(card.Preview, result.Name)
+        if kind == "Board" then
+            BoardSkinController.BuildPreview(card.Preview, result.Name)
+        elseif kind == "Shotgun" then
+            -- On the shotgun the player has equipped, like the Armory
+            GunPreview.Build(card.Preview, player:GetAttribute("Shotgun") or ShotgunConfig.STARTER, result.Name)
+        end
         card.Parent = crateResult.Panel.Results
 
         refund += result.Refund
     end
 
     crateResult.Panel.Title.Text = SkinConfig.Crates[crateId].DisplayName
-    crateResult.Panel.Summary.Text = refund > 0 and "Duplicates refunded " .. FormatNumber(refund) .. " Gold" or "Equip new boards in the Armory"
+    crateResult.Panel.Summary.Text = refund > 0 and "Duplicates refunded " .. FormatNumber(refund) .. " Gold" or "Equip new skins in the Armory"
     crateResult.Visible = true
 end
 

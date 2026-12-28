@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 local ExpeditionArt = require(ReplicatedStorage.Shared.Expedition.ExpeditionArt)
 local ExpeditionUI = require(script.Parent.ExpeditionUI)
+local TextUtil = require(script.Parent.Parent.Parent.UI.TextUtil)
 
 local ExpeditionRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("ExpeditionRemote")
 
@@ -30,13 +31,13 @@ function ShopPanel.Show(run, nodeId, stock, isMinsky)
         if item then
             local artifact = ExpeditionConfig.Artifacts.Pool[item.Name]
             card.Title.Text = artifact and artifact.DisplayName or item.Name
-            card.Body.Text = artifact and artifact.Description or ""
+            card.Body.Text = artifact and TextUtil.TrimPeriod(artifact.Description) or ""
 
             -- The icon sits under the name and the description moves down to make room for it
-            local hasIcon = ExpeditionArt.SetArtifactIcon(card, item.Name, 0.2)
-            card.Icon.Position = UDim2.fromScale(0.5, 0.29)
-            card.Body.Position = UDim2.fromScale(0.08, hasIcon and 0.4 or 0.22)
-            card.Body.Size = UDim2.fromScale(0.84, hasIcon and 0.36 or 0.5)
+            local hasIcon = ExpeditionArt.SetArtifactIcon(card, item.Name, 0.17)
+            card.Icon.Position = UDim2.fromScale(0.5, 0.26)
+            card.Body.Position = UDim2.fromScale(0.04, hasIcon and 0.36 or 0.2)
+            card.Body.Size = UDim2.fromScale(0.92, hasIcon and 0.44 or 0.6)
             card.BuyButton.Label.Text = item.Sold and "Sold" or string.format("%d Silver", item.Price)
             card.BuyButton:SetAttribute("Enabled", not item.Sold and run.Silver >= item.Price)
             card.BuyButton.Label.TextColor3 = (not item.Sold and run.Silver >= item.Price) and ExpeditionUI.HIGHLIGHT_COLOR or ExpeditionUI.LOCKED_TEXT_COLOR
@@ -44,7 +45,7 @@ function ShopPanel.Show(run, nodeId, stock, isMinsky)
     end
 
     -- Everything worth selling is already in the run's Artifacts
-    shopPanel.Empty.Text = "The shelves are bare. You already carry everything they had."
+    shopPanel.Empty.Text = "The shelves are bare. You already carry everything they had"
     shopPanel.Empty.Visible = #stock == 0
     shopPanel.Visible = true
 end

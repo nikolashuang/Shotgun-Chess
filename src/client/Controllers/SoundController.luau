@@ -1,5 +1,8 @@
 local SoundService = game:GetService("SoundService")
 local ContentProvider = game:GetService("ContentProvider")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local GunSkins = require(ReplicatedStorage.Shared.Skins.GunSkins)
 
 local SOUND_IDS = {
     -- Any heal, in every mode (was Assimilate's until Dec 25 2026)
@@ -60,6 +63,7 @@ local SOUND_IDS = {
 local PUMP_GAP = 0.05
 -- Pieces moving together (an enemy turn) play one sound instead of stacking
 local REPEAT_COOLDOWN = 0.05
+local PUMP_VOLUME = 0.5
 -- Loaded copies kept of each sound so they play the instant they're asked for (a fresh copy takes a moment to load);
 -- several let the same sound overlap, like the Double Barrel's two blasts
 local POOL_SIZES = {Heal = 2, Shot = 4, Pump = 1, PieceMove = 4, PieceAttack = 3, PieceHurt = 4, Morale = 1, Unyielding = 1, ScepterWhack = 1, RoyalDecree = 1, InfantrysJudgement = 1, MaidensPlan = 1, HornArrow = 6, DeathsGrasp = 2, Resurrection = 1, Assimilate = 1, ReapersHigh = 1, Channel = 2, Slash = 2, GlobalSlash = 1, AltarSlash = 1, FlameArrowFire = 1, FlameArrowImpact = 1, RevolverShot = 2, RifleShot = 2, RevolverCock = 1, RevolverSpin = 1, ClawSlash = 1, TrapSet = 1, TrapSnap = 2, RopeWhoosh = 1, DaggerThrow = 1, ChainThrow = 1, ChainCatch = 1, SmokePop = 2, SmokeBomb = 3, HighNoonBell = 1, DynamiteThrow = 1, DynamiteBlast = 2}
@@ -82,11 +86,11 @@ local SoundController = {}
 local soundGroup = SoundService:WaitForChild("Sound")
 local allSounds = {}
 
-for name, id in pairs(SOUND_IDS) do
+local function AddPool(name, id, size)
     pools[name] = {}
     nextIndex[name] = 1
 
-    for i = 1, POOL_SIZES[name] do
+    for i = 1, size do
         local sound = Instance.new("Sound")
         sound.Name = name .. i
         sound.SoundId = id
@@ -95,6 +99,15 @@ for name, id in pairs(SOUND_IDS) do
         table.insert(pools[name], sound)
         table.insert(allSounds, sound)
     end
+end
+
+for name, id in pairs(SOUND_IDS) do
+    AddPool(name, id, POOL_SIZES[name])
+end
+
+-- Gun skins' own sounds, kept under their asset ids
+for _, id in ipairs(GunSkins.GetAllSounds()) do
+    AddPool(id, id, POOL_SIZES.Shot)
 end
 
 task.spawn(function()
@@ -113,6 +126,20 @@ function SoundController.Play(name)
 
     sound.TimePosition = 0
     sound:Play()
+end
+
+-- A shotgun firing: soundId is its skin's own sound. The plain shot plays without one, or when it couldn't be loaded
+function SoundController.PlayShot(soundId)
+    local pool = soundId and pools[soundId]
+
+    SoundController.Play(pool and pool[1].IsLoaded and soundId or "Shot")
+end
+
+-- A gun skin's moving parts: nothing plays for a sound that isn't set
+function SoundController.PlaySkinSound(soundId)
+    if soundId and pools[soundId] then
+        SoundController.Play(soundId)
+    end
 end
 
 -- Cuts a sound off, for one that started before its effect did
@@ -135,10 +162,12 @@ function SoundController.PlayHeal()
 end
 
 -- One pump for every shell loaded; each pump waits for the last to end so a slow first load can't bunch them.
--- onPump(shell) is called as each pump starts. The returned reload can be paused, and its Remaining pumps changed
-function SoundController.PlayReload(shells, onPump)
+-- onPump(shell) is called as each pump starts; isSilent still paces the reload by the pumps, but a skin's crank is heard
+-- instead. The returned reload can be paused, and its Remaining pumps changed
+function SoundController.PlayReload(shells, onPump, isSilent)
     local reload = {Remaining = math.max(shells, 1)}
     local sound = pools.Pump[1]
+    sound.Volume = isSilent and 0 or PUMP_VOLUME
     local pumped = 0
     local pausedUntil = 0
     local endedConnection = nil

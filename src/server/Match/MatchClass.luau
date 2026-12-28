@@ -617,12 +617,27 @@ function MatchClass:SyncStatus()
     end
 end
 
+-- Kings on the board show their ammo on skins with a dial, so everyone else hears when it changes
+function MatchClass:SyncAmmo()
+    for _, side in pairs(self.Sides) do
+        local king = side.King
+        local maxAmmo = king:GetMaxAmmo()
+
+        if king.Id and (king.SentAmmo ~= king.Ammo or king.SentMaxAmmo ~= maxAmmo) then
+            king.SentAmmo = king.Ammo
+            king.SentMaxAmmo = maxAmmo
+            self:SendOthers(side, "KingAmmo", king.Id, king.Ammo, maxAmmo)
+        end
+    end
+end
+
 function MatchClass:SendTurnState()
     if self.Rules and self.Rules.OnSync then
         self.Rules:OnSync()
     end
 
     self:SyncStatus()
+    self:SyncAmmo()
 
     for _, side in pairs(self.Sides) do
         side:Send("TurnState", self:GetTurnState(side))

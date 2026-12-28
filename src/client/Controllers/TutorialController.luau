@@ -5,12 +5,16 @@ local TweenService = game:GetService("TweenService")
 
 local BoardRules = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Board"):WaitForChild("BoardRules"))
 local TutorialConfig = require(ReplicatedStorage.Shared:WaitForChild("Tutorial"):WaitForChild("TutorialConfig"))
+local SiegeTutorialConfig = require(ReplicatedStorage.Shared.Tutorial:WaitForChild("SiegeTutorialConfig"))
 local ProfileController = require(script.Parent.ProfileController)
 local InputController = require(script.Parent.InputController)
 local ActionPanelController = require(script.Parent.ActionPanelController)
 local PartyController = require(script.Parent.PartyController)
 local SummonPanelController = require(script.Parent.SummonPanelController)
+local SiegeHudController = require(script.Parent.SiegeHudController)
+local SupplyPanelController = require(script.Parent.SupplyPanelController)
 local ScreenPages = require(script.Parent.Parent.UI.ScreenPages)
+local ArtifactTooltip = require(script.Parent.Parent.UI.ArtifactTooltip)
 local AdvisorDialogueClass = require(script.Parent.Parent.UI.AdvisorDialogueClass)
 local TouchInput = require(script.Parent.Parent.UI.TouchInput)
 
@@ -35,9 +39,47 @@ local PROFILE_WAIT = 10
 -- Everything but the lesson's highlights is darkened this much, with a little room left round each lit piece
 local SHADE_TRANSPARENCY = 0.28
 local LIT_PADDING = 6
+-- Room left over the box for the Advisor's head, as a share of its height
+local BOX_HEADROOM = 0.15
 
 -- Unused actions are dimmed so only the lesson's buttons can be pressed
 local ACTION_NAMES = {"Move", "Fire", "Reload", "Summon", "Command", "Special", "Ultimate"}
+
+-- Siege's HUD pieces by the names its lessons use, as paths from the game HUD
+local SIEGE_TARGETS = {
+    BaseHealth = "Root.TurnBar.BaseHealth",
+    SiegeInfo = "Root.TurnBar.SiegeInfo",
+    Silver = "Root.TurnBar.SiegeSilver",
+    Respawns = "Root.TurnBar.SiegeRespawns",
+    Ready = "Root.TurnBar.ReadyButton",
+    Bag = "Root.SiegeBag",
+    Inventory = "Root.SiegeInventory",
+    BuildMode = "Root.SiegeInventory.BuildModeButton",
+    QuickSlot1 = "Root.ActionPanel.QuickSlot1Button",
+    QuickSlot2 = "Root.ActionPanel.QuickSlot2Button",
+    BuildPanel = "Root.SiegeBuild",
+    PlaceTool = "Root.SiegeBuild.PlaceTool",
+    RepairTool = "Root.SiegeBuild.RepairTool",
+    HeavyBarrier = "Root.SiegeBuild.HeavyBarrierRow",
+    Door = "Root.BoardFrame.Board.SupplyDoorButton",
+    AmmoCabinet = "SupplyRoom.Art.AmmoCabinetButton",
+    DoctorRook = "SupplyRoom.Art.DoctorRookButton",
+    Gunsmith = "SupplyRoom.Art.GunsmithButton",
+    ExitDoor = "SupplyRoom.Art.ExitDoorButton",
+    PlankPile = "SupplyRoom.Art.PlankPileButton",
+    RoomSilver = "SupplyRoom.Art.Status.Silver",
+    GunsmithPanel = "SupplyRoom.Art.GunsmithPanel",
+    DamageUpgrade = "SupplyRoom.Art.GunsmithPanel.DamageButton",
+    AmmoUpgrade = "SupplyRoom.Art.GunsmithPanel.AmmoButton",
+    BagUpgrade = "SupplyRoom.Art.GunsmithPanel.BagButton",
+    GunsmithConfirm = "SupplyRoom.Art.GunsmithConfirm",
+    GunsmithYes = "SupplyRoom.Art.GunsmithConfirm.YesButton",
+    DoctorPanel = "SupplyRoom.Art.DoctorPanel",
+    Bandage = "SupplyRoom.Art.DoctorPanel.BandageRow",
+}
+
+-- The tutorials' lessons, by the names the server knows them by
+local TUTORIALS = {Basics = TutorialConfig, Siege = SiegeTutorialConfig}
 
 local player = Players.LocalPlayer
 local playerGui = player.PlayerGui
@@ -54,6 +96,9 @@ local renderConnection = nil
 
 -- {Target, Frame} pairs kept on top of their HUD piece every frame
 local marks = {}
+-- Siege buttons switched off for this lesson. They aren't covered like the action buttons, since a cover would also sit
+-- over the supply room's panels
+local lockedTargets = {}
 local arrow = nil
 -- HUD pieces and tiles kept out of the shade: the highlights, plus anything the lesson needs to see
 local litTargets = {}
@@ -64,6 +109,10 @@ local isShading = false
 local lesson = nil
 -- Set by main: the ally picked to command, if any
 local getCommandPieceId = nil
+
+-- The tutorial being played, and the screen it goes back to afterwards (nil for the main menu)
+local tutorialName = "Basics"
+local returnPage = nil
 
 local isRunning = false
 local isIntroDone = false
@@ -105,8 +154,20 @@ local function FindActionButton(action)
     return nil
 end
 
+local function FindSiegeTarget(path)
+    local target = hud
+
+    for _, childName in ipairs(path:split(".")) do
+        target = target and target:FindFirstChild(childName)
+    end
+
+    return target
+end
+
 local function FindTarget(name)
-    if name == "Energy" then
+    if SIEGE_TARGETS[name] then
+        return FindSiegeTarget(SIEGE_TARGETS[name])
+    elseif name == "Energy" then
         return root:FindFirstChild("EnergyPanel")
     elseif name == "Ammo" then
         return root:FindFirstChild("AmmoBar")
@@ -126,7 +187,12 @@ local function ClearMarks()
         mark.Frame:Destroy()
     end
 
+    for _, target in ipairs(lockedTargets) do
+        target.Interactable = true
+    end
+
     table.clear(marks)
+    table.clear(lockedTargets)
     table.clear(litTargets)
 
     if arrow then
@@ -196,6 +262,19 @@ local function ShowLesson(step, data, stage)
         Dim(FindTarget("EndTurn"))
     end
 
+    for _, block in ipairs(TUTORIALS[tutorialName].Blocks or {}) do
+        local isAllowed = false
+        for _, action in ipairs(block.Actions) do
+            isAllowed = isAllowed or table.find(step.Allowed, action) ~= nil
+        end
+
+        local target = not isAllowed and FindTarget(block.Target)
+        if target then
+            target.Interactable = false
+            table.insert(lockedTargets, target)
+        end
+    end
+
     for _, name in ipairs(stage.Outline or {}) do
         for _, target in ipairs(GetTiles(data, name) or {FindTarget(name)}) do
             Highlight(target)
@@ -239,6 +318,12 @@ end
 local function IsStageOn(when)
     if when.Action and ActionPanelController.SelectedAction ~= when.Action then return false end
     if when.Piece and SummonPanelController.SelectedPiece ~= when.Piece then return false end
+    if when.Tool and SiegeHudController.GetBuildTool() ~= when.Tool then return false end
+    if when.Placing and SiegeHudController.GetPlacing() ~= when.Placing then return false end
+    if when.Shown then
+        local shown = FindTarget(when.Shown)
+        if not shown or not shown.Visible then return false end
+    end
     if when.Commanding and not (getCommandPieceId and getCommandPieceId()) then return false end
 
     return true
@@ -262,8 +347,9 @@ local function GetStage(step)
     -- No action is pointed at until he says which box or key to press; only what he's talking about lights up
     if promptLine and (lesson.Line or 0) < promptLine then
         local outline = lesson.Line and step.LineHighlights and step.LineHighlights[lesson.Line]
-        if outline then
-            return {Outline = outline}, "Line" .. lesson.Line
+        local lit = lesson.Line and step.LineLit and step.LineLit[lesson.Line]
+        if outline or lit then
+            return {Outline = outline, Lit = lit}, "Line" .. lesson.Line
         end
 
         return {}, "BeforePrompt"
@@ -316,10 +402,11 @@ local function UpdateShade(origin)
     for _, target in ipairs(litTargets) do
         if IsShown(target) then
             local position = target.AbsolutePosition - origin
-            local x0 = math.clamp(position.X - LIT_PADDING, 0, screen.X)
-            local y0 = math.clamp(position.Y - LIT_PADDING, 0, screen.Y)
-            local x1 = math.clamp(position.X + target.AbsoluteSize.X + LIT_PADDING, 0, screen.X)
-            local y1 = math.clamp(position.Y + target.AbsoluteSize.Y + LIT_PADDING, 0, screen.Y)
+            -- Whole pixels, so no light shows through between two shade frames
+            local x0 = math.clamp(math.floor(position.X) - LIT_PADDING, 0, screen.X)
+            local y0 = math.clamp(math.floor(position.Y) - LIT_PADDING, 0, screen.Y)
+            local x1 = math.clamp(math.ceil(position.X + target.AbsoluteSize.X) + LIT_PADDING, 0, screen.X)
+            local y1 = math.clamp(math.ceil(position.Y + target.AbsoluteSize.Y) + LIT_PADDING, 0, screen.Y)
 
             table.insert(rects, {x0, y0, x1, y1})
             table.insert(xs, x0)
@@ -391,8 +478,23 @@ local function UpdateShade(origin)
     end
 end
 
+-- A tutorial that points at the info above the board has the box over the board's far rows instead, with room for the
+-- Advisor's head; down in the supply room it goes back to the top
+local function PlaceDialogue()
+    if not lesson or not TUTORIALS[tutorialName].isBoxOnBoard then return end
+
+    if lesson.Step.isInRoom then
+        advisor:SetTop(advisor.DefaultTop)
+        return
+    end
+
+    local top = board.AbsolutePosition.Y - advisor.Gui.AbsolutePosition.Y
+    advisor:SetTop(UDim.new(0, top + advisor.Holder.AbsoluteSize.Y * BOX_HEADROOM))
+end
+
 local function UpdateMarks()
     UpdateLesson()
+    PlaceDialogue()
 
     local now = os.clock()
     local pulse = (math.sin(now * 5) + 1) / 2
@@ -498,6 +600,31 @@ local function PlayCurtains(showFrame, from, to)
     end
 end
 
+-- Going into a tutorial from the menus: the curtains close on the screen, onClosed runs behind them, and they part
+local function PlayEntrance(onClosed)
+    local gui = Create("ScreenGui", {
+        Name = "TutorialIntro",
+        DisplayOrder = hud.DisplayOrder + 20,
+        IgnoreGuiInset = true,
+        ResetOnSpawn = false,
+    }, playerGui)
+
+    local curtains, showCurtainFrame = CreateCurtains(gui)
+    local last = TutorialConfig.CURTAIN_FRAMES - 1
+
+    -- Nothing behind them can be clicked while they move
+    curtains.Active = true
+    PlayCurtains(showCurtainFrame, last, 0)
+    onClosed()
+    task.wait(TutorialConfig.CURTAIN_HOLD)
+
+    if gui.Parent then
+        PlayCurtains(showCurtainFrame, 1, last)
+    end
+
+    gui:Destroy()
+end
+
 -- The opening every session starts with: the studio logo on black, then red curtains shut over the screen.
 -- onClosed runs while they're shut (to put up the tutorial board or leave the menu), then they part on it
 local function PlayOpening(onClosed)
@@ -570,7 +697,7 @@ end
 local function SetUpBoard()
     ScreenPages.Show(nil)
     hud.Enabled = true
-    TutorialRemote:FireServer("Start")
+    TutorialRemote:FireServer("Start", tutorialName)
 end
 
 -- Once the curtains have parted on the board, the King lands
@@ -618,8 +745,13 @@ local function ShowStep(name, data)
     end
     if not isRunning or token ~= stepToken then return end
 
-    local step = TutorialConfig.Steps[name]
+    local step = TUTORIALS[tutorialName].Steps[name]
     if not step then return end
+
+    -- Build Mode's lessons end inside it, and the supply room's with a panel over the exit
+    SiegeHudController.StopBuilding()
+    SupplyPanelController.Close()
+    ArtifactTooltip.Hide()
 
     lesson = {Step = step, Data = data, Line = nil, StageKey = nil}
     local current = lesson
@@ -635,7 +767,7 @@ local function ShowStep(name, data)
 
     if not isRunning or token ~= stepToken then return end
 
-    if name == "AdvisorIntroduction" then
+    if step.isDialogue then
         TutorialRemote:FireServer("Continue")
     elseif name == "Completion" then
         advisor:Hide()
@@ -698,7 +830,11 @@ local function ReturnToMenu()
     leaveMatch()
 
     hud.Enabled = false
-    playerGui:WaitForChild("MainMenu").Enabled = true
+    if returnPage then
+        ScreenPages.Show(returnPage)
+    else
+        playerGui:WaitForChild("MainMenu").Enabled = true
+    end
 
     task.wait(TutorialConfig.CURTAIN_HOLD)
     PlayCurtains(showCurtainFrame, 1, last)
@@ -767,7 +903,7 @@ local function BuildOverlay()
             return
         end
 
-        TutorialRemote:FireServer("Skip")
+        TutorialRemote:FireServer("Skip", tutorialName)
     end)
 
     -- For playtesting, everyone gets it for now: leaves the tutorial match and plays it again from the opening
@@ -803,19 +939,24 @@ local function BuildOverlay()
                 task.wait()
             end
 
-            TutorialController.Play()
+            TutorialController.Play(tutorialName, returnPage)
         end)
     end)
 end
 
--- Starts the tutorial from the top; also how players replay it later
-local function BeginTutorial()
+-- Starts a tutorial from the top: name is one of TUTORIALS, page the screen it goes back to (nil for the main menu)
+local function BeginTutorial(name, page)
+    tutorialName = name
+    returnPage = page
     isRunning = true
     isIntroDone = false
 
-    -- The overlay sits above the opening, so Skip works from the very start
-    ScreenPages.Show(nil)
+    -- From a menu screen, that screen stays up until the curtains have closed on it
+    if not page then
+        ScreenPages.Show(nil)
+    end
 
+    -- The overlay sits above the opening, so Skip works from the very start
     BuildOverlay()
     advisor = AdvisorDialogueClass.new(hud.DisplayOrder + 40)
     advisor:SetAutoAdvance(TutorialConfig.LINE_TIME, TutorialConfig.AUTO_ON)
@@ -836,14 +977,17 @@ local function IsTutorialDue()
     return ProfileController.Data.TutorialDone == false or isForced
 end
 
--- Starts the tutorial from the top, with its own opening; how players replay it later
-function TutorialController.Play()
+-- Starts a tutorial from the top, with its own opening: the studio logo from the main menu, just the curtains from
+-- another screen (page), which is where it goes back to
+function TutorialController.Play(name, page)
     if isRunning or player:GetAttribute("InMatch") then return end
 
-    BeginTutorial()
+    BeginTutorial(name or "Basics", page)
 
     task.spawn(function()
-        PlayOpening(function()
+        local playIntro = page and PlayEntrance or PlayOpening
+
+        playIntro(function()
             if isRunning then
                 SetUpBoard()
             end
@@ -901,7 +1045,7 @@ local function PlaySessionOpening()
 
         if IsTutorialDue() then
             isTutorial = true
-            BeginTutorial()
+            BeginTutorial("Basics")
             SetUpBoard()
         end
     end)
@@ -946,7 +1090,7 @@ function TutorialController.Init(leaveMatchCallback, getCommandPieceIdCallback)
         if action == "Step" then
             task.spawn(ShowStep, name, data or {})
         elseif action == "Retry" then
-            local step = TutorialConfig.Steps[name]
+            local step = TUTORIALS[tutorialName].Steps[name]
             if step and step.Retry then
                 task.spawn(function()
                     advisor:Say({step.Retry}, true)

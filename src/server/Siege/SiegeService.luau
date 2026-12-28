@@ -91,7 +91,7 @@ end
 function SiegeService.CreateBuilderMatch(player, template)
     BoardConfig.SIZE = BoardConfig.DEFAULT_SIZE
 
-    if not SiegeConfig.Templates[template] then
+    if not table.find(SiegeConfig.TEMPLATE_ORDER, template) then
         template = "Custom"
     end
 

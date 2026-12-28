@@ -197,7 +197,7 @@ The King every new player starts with (`ClassConfig.STARTER`; was Monarch), so t
 
 ### Health Bars
 
-Every health bar (pieces and kings) has a divider between each point of health, like the energy bar, so players can count the hits left. The board sits above the other HUD panels, so health bars and names over the back row show on top of the King's health card and the top bar.
+Health bars (pieces, kings, the info card and the Expedition run panel) are plain fills with no dividers (Dec 26 2026), so they stay readable at 100+ health; only the energy bar has them. The board sits above the other HUD panels, so health bars and names over the back row show on top of the King's health card and the top bar.
 
 **Enemy Index** (Armory, Nov 28 2026): a card stays a question mark ("???") until the player has killed that kind of enemy; kills are saved in the profile (`IndexKills`, keyed by Index entry, Kings by the class they fight with) by `MatchClass:RecordKill`. Dev accounts get a **Dev: Show All** button that reveals every entry without touching the profile.
 
@@ -429,7 +429,7 @@ Unlocks at level 10 (the Multiplayer screen itself has no level lock). Uses the 
 - **Practice** (the last card on the **Singleplayer** screen, after Campaign and Siege; no level needed): Choose Difficulty picks the AI rating (500–2500 in steps of 500, `DuelConfig.PRACTICE_RATINGS`) and the AI king's shotgun and class. It's a normal duel (coin flip for White, 5:00 clock) against `PracticeAIService`, with no rewards.
 - **Practice mode cards** (Dec 14 2026, patch 0.9.5): Practice opens on three cards like Singleplayer's (`PracticeView.Modes` in the Studio UI): **1v1 AI** (Duels drawing) and **Sandbox** (Practice drawing) open their setup panel (the Mode picker is gone), and **Base Builder** (Siege drawing) starts straight away. Back steps from a panel to the cards, then out of Practice. Base Builder is locked on phones and tablets like Siege.
 - **Practice Base Builder** (Dec 14 2026): a solo Siege match with the player's loadout (`SiegeService.CreateBuilderMatch`, `SiegeRules.new(true)`, `StartMatch "SiegeBuilder"`). The board starts empty; Build Mode's stock holds the standard layout's barriers (16 Heavy, 4 Light) to place, move and remove on his half. It stays in the opening intermission: no Ready, no waves, no Silver, respawns or base card, no rewards. Nothing is saved; leaving through the Menu ends it.
-- **Practice Sandbox** (0.7.8): Practice's Mode picker switches between 1v1 AI and Sandbox. Sandbox uses the player's pick of any shotgun and class (owned or not) on a normal board with no enemies. Tools beside the board: Place Piece (enemies: any AI piece incl. Kings, Fallen pieces, Necromancer, Regent, Ghost, Zombie; allies: Pawn–Queen, commandable), Remove Piece (no soul, no charge), Move King (any empty tile, no move spent, no traps), Refill (full energy, ammo, health and ultimate, every action ready again). Enemies are dummies that never act (enemy turn is the usual timed wait); no clock, no rewards, it never ends until the player leaves through the Menu. Actions are unlimited in Sandbox: no energy is spent, no action is used up, moves are unlimited and the ultimate stays charged (ammo is still spent, Reload is free). The hovered tile previews the picked tool (light for Place/Move King on an empty tile, red over a piece for Remove).
+- **Practice Sandbox** (0.7.8): Practice's Mode picker switches between 1v1 AI and Sandbox. Sandbox uses the player's pick of any shotgun and class (owned or not), starting on the Classic King, on a normal board with no enemies. Tools beside the board: Place Piece (enemies: any AI piece incl. Kings, Fallen pieces, Necromancer, Regent, Ghost, Zombie; allies: Pawn–Queen, commandable), Remove Piece (no soul, no charge), Move King (any empty tile, no move spent, no traps), Refill (full energy, ammo, health and ultimate, every action ready again). Enemies are dummies that never act (enemy turn is the usual timed wait); no clock, no rewards, it never ends until the player leaves through the Menu. Actions are unlimited in Sandbox: no energy is spent, no action is used up, moves are unlimited and the ultimate stays charged (ammo is still spent, Reload is free). The hovered tile previews the picked tool (light for Place/Move King on an empty tile, red over a piece for Remove).
 - **Practice AI (simple for now):** each turn it moves the king to the tile with the best shot (or toward your King), then shoots; with no shot it attacks with a piece if it can. It reloads when empty, saves energy for a randomly picked piece and summons it near its king, and uses spare energy to push a piece forward. The rating is its chance of picking a worse move (`AIConfig.Ratings`). It doesn't use class specials or ultimates yet. Smarter player techniques get added over time.
 - **Challenges:** a challenge shows the target an Accept/Decline popup on any menu screen for 30 seconds (`DuelConfig.CHALLENGE_TIMEOUT`). Players already in a match show as Busy.
 - **Setup:** kings only, no starting pieces. A coin flip picks White, who moves first from E1; Black starts on the mirrored tile (F10). Each player brings their equipped shotgun and class.
@@ -533,20 +533,32 @@ Cosmetic only: skins never change stats, hitboxes or timings, and don't depend o
 | Rarity | Boards | Guns |
 |---|---|---|
 | Common | Plain recolors, no extra detail | Plain recolors |
-| Uncommon | None yet | Distinctive finishes, materials and textures |
-| Rare | Richer palettes and pairings, thin accent border on every tile | Detailed artwork, engravings and patterns |
-| Epic | Detailed themed redesigns, mostly static | Unique models and visual effects (none yet) |
-| Legendary | Animated | Unique models and custom animations, maybe sounds and effects (none yet) |
+| Rare | Richer palettes and pairings, thin accent border on every tile | Distinctive finishes and materials, or detailed artwork and engravings |
+| Epic | Detailed themed redesigns, mostly static | Unique look, visual effects and firing sound: Blood Moon |
+| Legendary | Animated | Unique models and custom animations, sounds and effects: Clockwork |
 
 - **Crates are separate rolls** (Dec 25 2026): each crate has its own `Odds` in `SkinConfig.Crates` and only drops skins of its own kind. A crate without `Odds` stays closed.
 - **Gameboard Crate** odds: Common 80%, Rare 15%, Epic 4.5%, Legendary 0.5%. A rarity with no skins drops the next one down. 1,000 Gold or 10 for 8,000.
-- **Gun Skin Crate** and **Piece Skin Crate** say Coming Soon: their odds and prices, and how gun skins are earned, aren't designed. Piece skins aren't planned for now.
+- **Gun Skin Crate** (open since Dec 26 2026): the same odds and prices as boards, but its own roll. There is no Uncommon tier (Nikolas, Dec 26 2026).
+- **King Skin Crate** (was Piece Skin Crate) says Coming Soon. King skins will be variants of the classes' looks.
 - **Duplicates** refund 10% of the gold paid for that crate (100 from a single, 80 each from a 10-pack). No pity system for now.
 - **Board skins:** Classic (default, owned by everyone, never drops). Common: Crimson, Azure, Onyx, Moss. Rare: Black & Gold, Ivory & Crimson, Royal Buckshot (Shotgun King-inspired palette). Epic: Ruined Chessboard (cracked stone slabs), Abandoned Castle.
 - Epic boards are one 192x192 pixel image of the whole board (16 px per tile), rendered by `art/tools/build_board_skins.py` into `art/skins/boards`, so cracks and rubble run across tiles.
 - **Gun skins, Collection I** (Dec 25 2026): one equipped skin covers every shotgun. The original look is the default. The Gunslinger's revolver and Winchester aren't skinned.
-  - Common: Crimson, Azure, Onyx, Moss. Uncommon: Battleworn, Gilded, Jade. Rare: Porcelain, Dragon Etching, Sovereign.
-  - Painted over the guns' own sprites by `art/tools/build_gun_skins.py` into `art/skins/guns`, so shapes never change. Rares are painted at 4x detail for the engraving. `GunSkins` finds a skin's art; a skin's `Guns` table overrides it for one gun.
+  - Common: Crimson, Azure, Onyx, Moss, Violet, Ember. Rare: Battleworn, Gilded, Jade, Porcelain, Dragon Etching, Sovereign.
+- **Blood Moon** (Epic, Dec 26 2026): blackened steel, crimson furniture, a crescent on the receiver and glowing moon phases down the barrel, on the original gun shapes and with the original animations (custom ones are for Legendaries).
+  - Firing: crimson muzzle flash with a pale center, crimson tracers, red sparks where pellets stop, its own sound, and wispy crimson barrel smoke for 1–1.5 seconds after every blast. Knife Shotty swings have none of it.
+  - The smoke is only looks: it's drawn on each player's screen, under the pieces and marks, and has nothing to do with stealth or the Bandit's smoke.
+- **Clockwork** (Legendary, Dec 26 2026, first version; being reviewed piece by piece): a brass and blackened steel machine with walnut furniture and gear-shaped slugs, drawn as about 20 loose parts per gun that code moves (`MechGunClass`). The parts and both poses come from `art/tools/build_clockwork.py`, which writes `ClockworkConfig`. Grips and muzzles match the original guns.
+  - **HUD dial** (Nikolas, Dec 26 2026): with Clockwork equipped, a half dial replaces the shells on the game HUD (`AmmoDial`): marks for the shells, red at empty, the exact count in a window underneath. It never grows: with a bigger magazine (Siege) each shot just moves the needle less. Any moving-part skin can have one by giving its config a `HudDial`. The Gunslinger's sidearms still show their own rounds.
+  - **Dial on the gun:** the needle shows ammo out of max ammo, red at empty. Your own follows the HUD's count; other Kings' come from the server (`KingAmmo`).
+  - **Reload** (second pass, Dec 26 2026): the locks pop and hold a beat, the barrels and stock slam in, and the box turns upright on the screen so the dial can be read. The crank turns once per shell with the needle climbing alongside it, the box squeezes, bursts open, locks and lets off steam. About 1.4 seconds for one shell, plus a turn of the crank for each one more. It's only looks: the shells are in at once, and a shot in the middle slams the gun back together. Timings are at the top of `MechGunClass`.
+  - **Firing:** gears kick round, the piston cycles, steam hisses out of the vents puff after puff; golden flash, hot sparks that fall and cool, and small gears flying at the head of each pellet's streak, which ricochet off whatever they hit (looks only). Two gears turn slowly at rest, silently.
+  - **Preview:** hovering or tapping it in the Armory plays the reload.
+  - **Sounds** (Nikolas's files, Dec 26 2026, cut into `art/sfx/GunSkins`): the shot; the reload (`Click`, `Crank`, `Lock`) from the cranking gears mixed with the air blast: a puff under each crank, and the full blast on the clunk as it locks, so `Steam` is left out; the quieter `Vent` after a shot is the air blast alone. The crank is heard once per turn, in place of the pump.
+- **Moving-part skins** set `Rig` to a config like `ClockworkConfig`; the rest of the system is shared.
+- **Firing effects** are a skin's `Effects` in `SkinConfig`, every part optional (flash, tracer, impact, smoke, `FireSound`); what's left out stays plain. Drawn by `GunEffects` from one white sheet (`art/tools/build_gun_effects.py`) that each skin tints. At most 36 puffs and 48 sparks play at once.
+  - Painted over the guns' own sprites by `art/tools/build_gun_skins.py` into `art/skins/guns`, so shapes never change. The engraved Rares and Blood Moon are painted at 4x detail. `GunSkins` finds a skin's art; a skin's `Guns` table overrides it for one gun.
   - Everyone in a match sees each King's gun skin (`KingClass.GunSkin`, taken from the player as the fight begins). AI Kings use the default.
 - Each player sees their own equipped board, in the campaign and in duels.
 
@@ -573,7 +585,7 @@ Not yet specified in the design doc. Do not implement guesses without confirming
 - Exact ranges/arcs for Double Barrel and Long Barrel
 - Duel reward amounts and ranked play; whether bolas should skip 3 King turns or fewer
 - Duels with two Outlaws show only the most recent smoke cloud on each screen
-- Skins: how much featured skins boost crate rates, the Gun Skin Crate's odds and price, how gun skins are earned
+- Skins: how much featured skins boost crate rates, King skins (class variants) and their crate's odds
 
 ## Prototype Test Setup
 

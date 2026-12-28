@@ -5,6 +5,7 @@ local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
 local GunPartsConfig = require(ReplicatedStorage.Shared.Sprites.GunPartsConfig)
 local GunSkins = require(ReplicatedStorage.Shared.Skins.GunSkins)
 local SpeedController = require(script.Parent.Parent.Controllers.SpeedController)
+local MechGunClass = require(script.Parent.MechGunClass)
 
 local PIXEL = SpriteConfig.CELL_TILES / SpriteConfig.CELL
 
@@ -134,6 +135,10 @@ function GunRigClass.new(rig, sprite, skinName)
     -- The sprite's canvas, anchored on the grip; its pieces are rebuilt whenever the sprite or facing changes
     self.Image = NewFrame("Shotgun", self.Tilt)
     self.Pieces = nil
+    -- Takes the pieces' place for skins made of moving parts
+    self.Mech = nil
+    self.Ammo = 1
+    self.MaxAmmo = 1
 
     self.Slide = nil
     self.Hinge = nil
@@ -195,13 +200,32 @@ function GunRigClass:DrawSprite()
     self.Image.AnchorPoint = Vector2.new(grip.X / width, gripY / height)
     self.Image.Size = UDim2.fromScale(width * pixel / PIVOT_TILES, height * pixel / PIVOT_TILES)
 
+    -- Turning around keeps the moving gun as it is, mid-reload too
+    if self.Mech and self.Mech.GunName == name and self.Mech.SkinName == self.SkinName then
+        self.Mech:SetFlipped(self.isFlipped)
+        return
+    end
+
     if self.Pieces then
         self.Pieces:Destroy()
     end
-    self.Pieces = NewFrame("Pieces", self.Image)
     self.Slide = nil
     self.Hinge = nil
     self.Shell = nil
+    self.Mech = nil
+
+    if name and GunSkins.GetRig(name, self.SkinName) then
+        self.Mech = MechGunClass.new(self.Image, name, self.SkinName, function()
+            return self.Pivot.Rotation + self.Tilt.Rotation
+        end)
+        self.Mech:SetFlipped(self.isFlipped)
+        self.Mech:SetAmmo(self.Ammo, self.MaxAmmo)
+        self.Pieces = self.Mech.Frame
+        self:ApplyFade()
+        return
+    end
+
+    self.Pieces = NewFrame("Pieces", self.Image)
 
     if not parts then
         NewPiece(self.Pieces, source, 0, 0, width, height)
@@ -276,6 +300,11 @@ end
 function GunRigClass:ApplyFade()
     local transparency = self.Pivot:GetAttribute("GunTransparency") or 0
 
+    if self.Mech then
+        self.Mech:SetTransparency(transparency)
+        return
+    end
+
     for _, piece in ipairs(self.Pieces:GetDescendants()) do
         if piece:IsA("ImageLabel") then
             piece.ImageTransparency = transparency
@@ -290,6 +319,10 @@ function GunRigClass:Apply()
     local up = self.isFlipped and 1 or -1
 
     self.Tilt.Rotation = up * self.TiltValue.Value
+
+    if self.Mech then
+        self.Mech.Rack = self.SlideValue.Value
+    end
 
     if self.Hinge then
         self.Hinge.Rotation = -up * BREAK_ANGLE * self.BreakValue.Value
@@ -330,6 +363,16 @@ function GunRigClass:SetSkin(skinName)
     self:DrawSprite()
 end
 
+-- What a skin's ammo dial reads
+function GunRigClass:SetAmmo(ammo, maxAmmo)
+    self.Ammo = ammo
+    self.MaxAmmo = maxAmmo
+
+    if self.Mech then
+        self.Mech:SetAmmo(ammo, maxAmmo)
+    end
+end
+
 function GunRigClass:SetVisible(isVisible)
     self.Image.Visible = isVisible
 end
@@ -368,6 +411,10 @@ function GunRigClass:Fire(shouldRack)
     self:Reset()
     self:Kick()
 
+    if self.Mech and shouldRack then
+        self.Mech:Fire()
+    end
+
     if not shouldRack or self.Action ~= "Pump" then return end
 
     local token = self.Token
@@ -398,12 +445,24 @@ end
 function GunRigClass:BeginReload()
     self.isReloading = true
     self.LoadedShells = 0
+
+    if self.Mech then
+        self:Reset()
+        self.Mech:BeginReload()
+        return
+    end
+
     self:PoseReload()
 end
 
 -- One shell goes in; a shot mid-reload put the gun back up, so it goes back into the reload pose first
 function GunRigClass:LoadShell()
     if not self.isReloading then return end
+
+    if self.Mech then
+        self.Mech:LoadShell()
+        return
+    end
 
     local delay = 0
     if not self.isReloadPosed then
@@ -462,6 +521,11 @@ end
 -- Closes the barrels or lowers the gun once the last shell is in
 function GunRigClass:EndReload()
     self.isReloading = false
+
+    if self.Mech then
+        self.Mech:EndReload()
+        return
+    end
     if not self.isReloadPosed then return end
 
     self.isReloadPosed = false

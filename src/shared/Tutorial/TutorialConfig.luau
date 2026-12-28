@@ -65,9 +65,12 @@ local TutorialConfig = {
     -- or "Tiles:Group" for a tile group from the server
     -- PromptLine (optional): the line telling the player which box or key to press; before it only LineHighlights show
     -- LineHighlights (optional): line number -> what stage 1 outlines once he reaches that line
+    -- LineLit (optional): the same, but only kept out of the darkness (before PromptLine)
+    -- isDialogue (optional): nothing to do, so the next lesson starts once he's done talking
     -- Everything else on screen is darkened
     Steps = {
         AdvisorIntroduction = {
+            isDialogue = true,
             Lines = {
                 "Greetings, Your Majesty! I shall be your advisor throughout your conquest.",
                 "Although that weapon of yours is rather unconventional, I suppose we can make it work.",

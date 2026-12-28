@@ -8,6 +8,8 @@ local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
 local GunSkins = require(ReplicatedStorage.Shared.Skins.GunSkins)
+local GunPreview = require(script.Parent.Parent.UI.GunPreview)
+local AmmoDial = require(script.Parent.Parent.UI.AmmoDial)
 local AtlasImage = require(script.Parent.Parent.UI.AtlasImage)
 local ArtifactTooltip = require(script.Parent.Parent.UI.ArtifactTooltip)
 local RevolverCylinder = require(script.Parent.Parent.UI.RevolverCylinder)
@@ -51,7 +53,6 @@ local ENERGY_PREVIEW_BLINK_COLOR = Color3.fromHex("332A35")
 local ENERGY_PREVIEW_BLINK_TIME = 0.25
 -- In pixels
 local DIVIDER_WIDTH = 2
-local HEALTH_DIVIDER_WIDTH = 1
 
 -- Pieces that join the player's side and get their own health card, with the name shown above it
 local COMPANIONS = {
@@ -109,6 +110,8 @@ local className = nil
 -- The revolver's bullets show in its cylinder in place of the shells (a Reload pops them back in), the Winchester's as rifle rounds
 local drawnSidearm = nil
 local revolverCylinder = nil
+-- Takes the shells' place for skins with a dial of their own (Clockwork)
+local ammoDial = nil
 local isLoadingCylinder = false
 -- The gun the HUD icon shows (SpriteConfig.Guns name), and the last turn state, for redrawing when Quickdraw comes out
 local iconGun = nil
@@ -277,6 +280,13 @@ local function DrawSlugs()
     for i, slug in ipairs(slugs) do
         AtlasImage.SetRect(slug, i <= loaded and slugRects.Full or slugRects.Empty)
     end
+
+    -- Skins with an ammo dial, in the King's hands and on the icon; the Winchester's rounds aren't the shotgun's
+    if slugRects == SHELL_RECTS then
+        ShotgunController.SetAmmo(loaded, #slugs)
+        GunPreview.SetAmmo(gunIcon, loaded, #slugs)
+        ammoDial:SetAmmo(loaded, #slugs)
+    end
 end
 
 local function PopSlug(slug)
@@ -344,7 +354,7 @@ local function OnReloaded()
 
         FinishReloadIfDone()
         DrawSlugs()
-    end)
+    end, ShotgunController.GetCrankSound() ~= nil)
 end
 
 -- Shooting mid-reload spends shells already loaded, pauses for the shot, then loads the rest
@@ -454,7 +464,7 @@ local function Update(state)
     if newIconGun ~= iconGun or state.GunSkin ~= iconSkin then
         iconGun = newIconGun
         iconSkin = state.GunSkin
-        AtlasImage.SetRect(gunIcon, SpriteConfig.Guns[iconGun].Rect, GunSkins.GetSheet(iconGun, iconSkin))
+        GunPreview.Set(gunIcon, iconGun, iconSkin)
     end
 
     className = state.Class
@@ -464,6 +474,13 @@ local function Update(state)
 
     slugRects = drawn == gunslinger.HighNoon and RIFLE_ROUND_RECTS or SHELL_RECTS
     revolverCylinder:SetVisible(drawn == gunslinger.Quickdraw)
+
+    local isShotgunOut = not drawn and slugFrame.Visible
+    local skinRig = isShotgunOut and GunSkins.GetRig(shotgunName, state.GunSkin) or nil
+    ammoDial:Show(skinRig and skinRig.HudDial and skinRig or nil)
+    if ammoDial:IsVisible() then
+        slugFrame.Visible = false
+    end
 
     if drawn == gunslinger.HighNoon then
         -- An empty Winchester is loaded on its first shot
@@ -525,7 +542,7 @@ function CombatHudController.SetDrawnSidearm(sidearm)
     end
 end
 
--- A portrait card's health text and bar, with one tick per point of max health
+-- A portrait card's health text and bar
 function CombatHudController.NewHealthCard(frame)
     local bar = frame:WaitForChild("HealthBar")
 
@@ -534,16 +551,10 @@ function CombatHudController.NewHealthCard(frame)
         Text = frame:WaitForChild("HealthText"),
         Bar = bar,
         Fill = bar:WaitForChild("Fill"),
-        DividerCount = 0,
     }
 end
 
 function CombatHudController.DrawHealthCard(card, health, maxHealth)
-    if card.DividerCount ~= maxHealth then
-        DrawDividers(card.Bar, card.Fill, maxHealth, HEALTH_DIVIDER_WIDTH)
-        card.DividerCount = maxHealth
-    end
-
     -- Revolver hits deal half points
     local shown = health % 1 == 0 and string.format("%d", health) or string.format("%.1f", health)
 
@@ -675,6 +686,7 @@ function CombatHudController.Init()
     slugList = slugFrame:WaitForChild("UIListLayout")
     slugFrameSize = slugFrame.Size
     revolverCylinder = RevolverCylinder.new(ammoBar, slugFrame.LayoutOrder)
+    ammoDial = AmmoDial.new(ammoBar, slugFrame.LayoutOrder)
     slugGrid = Instance.new("UIGridLayout")
     slugGrid.FillDirection = Enum.FillDirection.Horizontal
     slugGrid.FillDirectionMaxCells = SLUGS_PER_ROW

@@ -27,6 +27,7 @@ local GraveEffectsController = require(script.Parent.GraveEffectsController)
 local BoardSkinController = require(script.Parent.BoardSkinController)
 local LegendaryBoardController = require(script.Parent.LegendaryBoardController)
 local ShotgunController = require(script.Parent.ShotgunController)
+local GunEffects = require(script.Parent.Parent.UI.GunEffects)
 local SummonPanelController = require(script.Parent.SummonPanelController)
 local CombatHudController = require(script.Parent.CombatHudController)
 local SpeedController = require(script.Parent.SpeedController)
@@ -1260,7 +1261,7 @@ local function OnShotFired(pellets, hitTiles, damaged, shotType)
 
             kingRig.Sprite:Play("Recoil")
             if shotType ~= "Knife" and shotType ~= "Slash" then
-                SoundController.Play("Shot")
+                SoundController.PlayShot(ShotgunController.GetFireSound())
             end
 
             if shotType == "Slash" then
@@ -1528,7 +1529,7 @@ local function OnEnemyShotFired(shooterId, pellets, hitTiles, damaged, shotType,
 
     local function PlayBlast(blast)
         if shotType ~= "Slash" then
-            SoundController.Play("Shot")
+            SoundController.PlayShot(shotType ~= "Knife" and ShotgunController.GetFireSound(shooter.Rig.Rig) or nil)
         end
 
         ShotgunController.PlayShot(pellets, hitTiles, function(column, row)
@@ -1605,6 +1606,14 @@ local function FireBossShot(shot)
             end
         end
     end, shooter.Rig.Column, shooter.Rig.Row + shooter.Rig.SeatLift, shooter.Rig.Rig, true)
+end
+
+-- Another player's King's ammo, for skins that show it on the gun
+local function OnKingAmmo(id, ammo, maxAmmo)
+    local king = PieceController.Get(id)
+    if not king then return end
+
+    ShotgunController.SetEnemyAmmo(king.Rig.Rig, ammo, maxAmmo)
 end
 
 -- Another player's King reloading, so everyone sees the gun being loaded
@@ -1786,6 +1795,7 @@ function BoardController.Init(actionPanelController)
             sentSidearm = nil
             PieceController.Clear()
             BoardEffectsController.Clear()
+            GunEffects.Clear()
             HonoredEffectsController.Clear()
             DisgracedEffectsController.Clear()
             MonarchEffectsController.Clear()
@@ -2002,6 +2012,8 @@ function BoardController.Init(actionPanelController)
             OnKingAttacked(...)
         elseif action == "EnemyShotFired" then
             OnEnemyShotFired(...)
+        elseif action == "KingAmmo" then
+            OnKingAmmo(...)
         elseif action == "KingReloaded" then
             OnKingReloaded(...)
         elseif action == "KingSidearm" then
@@ -2077,6 +2089,7 @@ function BoardController.ClearMatch()
     SandboxController.SetActive(false)
     PieceController.Clear()
     BoardEffectsController.Clear()
+    GunEffects.Clear()
     HonoredEffectsController.Clear()
     DisgracedEffectsController.Clear()
     MonarchEffectsController.Clear()

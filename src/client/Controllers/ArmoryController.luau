@@ -6,13 +6,12 @@ local GuiService = game:GetService("GuiService")
 local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
-local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
 local DisgracedEffectsConfig = require(ReplicatedStorage.Shared.Sprites.DisgracedEffectsConfig)
 local HonoredSingularityConfig = require(ReplicatedStorage.Shared.Sprites.HonoredSingularityConfig)
 local ArmoryArt = require(ReplicatedStorage.Shared.UI.ArmoryArt)
 local SkinConfig = require(ReplicatedStorage.Shared.Skins.SkinConfig)
-local GunSkins = require(ReplicatedStorage.Shared.Skins.GunSkins)
 local AtlasImage = require(script.Parent.Parent.UI.AtlasImage)
+local GunPreview = require(script.Parent.Parent.UI.GunPreview)
 local AnimatedSpriteClass = require(script.Parent.Parent.UI.AnimatedSpriteClass)
 local PlayerCard = require(script.Parent.Parent.UI.PlayerCard)
 local ProfileController = require(script.Parent.ProfileController)
@@ -29,15 +28,13 @@ local DEV_COLOR = Color3.fromHex("E0483C")
 local SELECTED_TAB_COLOR = Color3.fromHex("9C574B")
 local TAB_COLOR = Color3.fromHex("271F29")
 local LOCKED_SHADE = 0.35
--- Behind the gun skins' previews, light enough for their dark outlines to show
-local GUN_BACKDROP = Color3.fromHex("5F5160")
 -- Skin card height over width
 local CARD_RATIO = 1.3
 local KINDS = {"Passive", "Special", "Ultimate"}
 -- The Skins tab's own two tabs. Slot is the equipped slot (a player attribute) and Kind the SkinConfig skin list
 local SKIN_SECTIONS = {
     Guns = {Tab = "GunsTab", Kind = "Shotgun", Slot = "GunSkin", Default = SkinConfig.DEFAULT_GUN, Order = SkinConfig.GUN_ORDER,
-        Hint = "A gun skin fits every shotgun you own"},
+        Hint = "Open Gun Skin Crates in the Shop. A skin fits every shotgun"},
     Boards = {Tab = "BoardsTab", Kind = "Board", Slot = "BoardSkin", Default = SkinConfig.DEFAULT_BOARD, Order = SkinConfig.BOARD_ORDER,
         Hint = "Open Gameboard Crates in the Shop to collect boards"},
 }
@@ -126,18 +123,20 @@ local function ShowShotgun()
     dropdowns.Shotgun.isLocked = isClassWeapon
 
     if classWeapon.IsSlash then
+        GunPreview.Clear(gunImage)
         AtlasImage.SetRect(gunImage, nil, {AssetId = DisgracedEffectsConfig.ASSET_ID, Rect = DisgracedEffectsConfig.Effects.SlashHand.Rects[1]})
         gunBody.Text = string.format("The Disgraced One's weapon: his bare hand. Slash cuts through everything in its spread. Each one spends 1 of his %d cursed energy; Channel brings it all back.\n\nEnergy %d   Range %d   Damage %g", classWeapon.MaxAmmo, classWeapon.MaxAmmo, classWeapon.MaxRange, classWeapon.MaxDamage)
         return
     end
 
     if classWeapon.IsSingularity then
+        GunPreview.Clear(gunImage)
         AtlasImage.SetRect(gunImage, nil, {AssetId = HonoredSingularityConfig.ASSET_ID, Rect = HonoredSingularityConfig.Effects.SingularityHand.Rects[1]})
         gunBody.Text = string.format("The Honored One's weapon: Blue. Singularity hits every enemy in its spread (nothing blocks it) and pulls them 1 tile closer. Each one spends 1 of his %d cursed energy; Channel brings it all back.\n\nEnergy %d   Range %d   Damage %g", classWeapon.MaxAmmo, classWeapon.MaxAmmo, classWeapon.MaxRange, classWeapon.MaxDamage)
         return
     end
 
-    AtlasImage.SetRect(gunImage, SpriteConfig.Guns[name].Rect, GunSkins.GetSheet(name, player:GetAttribute("GunSkin")))
+    GunPreview.Set(gunImage, name, player:GetAttribute("GunSkin"))
     gunBody.Text = string.format("%s\n\nAmmo %d   Range %d   Damage %s", weapon.Description, weapon.MaxAmmo, weapon.MaxRange, damage)
 end
 
@@ -267,21 +266,9 @@ local function ShowGunPreviews()
 
     for _, entry in ipairs(skinCards) do
         if entry.Section == "Guns" then
-            AtlasImage.SetRect(entry.Card.Preview.Gun, SpriteConfig.Guns[gunName].Rect, GunSkins.GetSheet(gunName, entry.Name))
+            GunPreview.Set(entry.Card.Preview.Gun, gunName, entry.Name)
         end
     end
-end
-
-local function BuildGunPreview(preview)
-    local image = Instance.new("ImageLabel")
-    image.Name = "Gun"
-    image.BackgroundTransparency = 1
-    image.AnchorPoint = Vector2.new(0.5, 0.5)
-    image.Position = UDim2.fromScale(0.5, 0.5)
-    image.Size = UDim2.fromScale(0.92, 0.92)
-    image.ZIndex = preview.ZIndex
-    image.Parent = preview
-    preview.BackgroundColor3 = GUN_BACKDROP
 end
 
 local function BuildSkins(box)
@@ -312,7 +299,7 @@ local function BuildSkins(box)
             if section.Kind == "Board" then
                 BoardSkinController.BuildPreview(card.Preview, name)
             else
-                BuildGunPreview(card.Preview)
+                GunPreview.Build(card.Preview, player:GetAttribute("Shotgun") or ShotgunConfig.STARTER, name)
             end
 
             -- Skins you don't own yet show dimmed under a shade
@@ -328,6 +315,9 @@ local function BuildSkins(box)
             card.Parent = grid
 
             card.Activated:Connect(function()
+                if section.Kind == "Shotgun" then
+                    GunPreview.PlayReload(card.Preview.Gun)
+                end
                 if name == player:GetAttribute(section.Slot) then return end
                 if card.Preview.Shade.Visible then return end
 
@@ -342,7 +332,6 @@ local function BuildSkins(box)
         end)
     end
 
-    ShowGunPreviews()
     ShowSection("Guns")
 
     -- Cards keep their shape at any screen size
@@ -407,6 +396,9 @@ function ArmoryController.Init()
     kingPreview.Image.ZIndex = 3
 
     gunImage = shotgunBox:WaitForChild("Art"):WaitForChild("Gun")
+    gunImage.Parent.MouseEnter:Connect(function()
+        GunPreview.PlayReload(gunImage)
+    end)
     gunBody = shotgunBox:WaitForChild("Info"):WaitForChild("Body")
 
     -- Clicking anywhere outside an open dropdown (and its bar, which toggles it itself) closes it
