@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local ExpeditionConfig = require(script.Parent.ExpeditionConfig)
 local ExpeditionMap = require(script.Parent.ExpeditionMap)
+local ArtifactRarity = require(script.Parent.ArtifactRarity)
 
 local EnemyConfig = ExpeditionConfig.Enemies
 local ArtifactPool = ExpeditionConfig.Artifacts.Pool
@@ -13,6 +14,16 @@ local TreasureConfig = MysteryConfig.Treasure
 -- A run is one Expedition attempt: the three rolled regions, the walk through the current Act's map, the King's
 -- health, upgrades and Artifacts, and the pouch. It lives in the profile until it is won or abandoned
 local ExpeditionRules = {}
+
+--ARTIFACT RARITIES--
+
+-- nil for the Cursed Dolls and Siege's own artifacts
+function ExpeditionRules.GetArtifactRarity(name)
+    local artifact = ArtifactPool[name]
+    if not artifact or artifact.Cursed or artifact.SiegeOnly then return nil end
+
+    return ArtifactRarity.Get(artifact.Price, ExpeditionConfig.Artifacts)
+end
 
 --RUNS--
 
@@ -214,8 +225,7 @@ end
 
 -- Max health of an enemy piece in this Act, rounded up
 function ExpeditionRules.GetEnemyHealth(pieceType, act)
-    -- The only enemy Kings are the bosses
-    local base = pieceType == "King" and ScalingConfig.BOSS_HEALTH or PieceConfig.Health[pieceType]
+    local base = PieceConfig.Health[pieceType]
     if ScalingConfig.FIXED[pieceType] then return base end
 
     return math.ceil(base * (1 + (ScalingConfig.HealthByAct[act] or 0)))
@@ -223,9 +233,14 @@ end
 
 -- Damage added to an enemy piece's base damage in this Act
 function ExpeditionRules.GetEnemyDamageBonus(pieceType, act)
-    if ScalingConfig.FIXED[pieceType] or ScalingConfig.NO_DAMAGE[pieceType] then return 0 end
+    if ScalingConfig.FIXED[pieceType] then return 0 end
 
     return ScalingConfig.DamageByAct[act] or 0
+end
+
+-- What a boss's and his army's health, then damage, are multiplied by in this Act
+function ExpeditionRules.GetBossScales(act)
+    return ScalingConfig.BossHealthByAct[act] or 1, ScalingConfig.BossDamageByAct[act] or 1
 end
 
 --REWARDS--

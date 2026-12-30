@@ -6,6 +6,7 @@ local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 local ExpeditionRules = require(ReplicatedStorage.Shared.Expedition.ExpeditionRules)
+local ArtifactRarity = require(ReplicatedStorage.Shared.Expedition.ArtifactRarity)
 local EncounterRules = require(script.Parent.EncounterRules)
 local ExpeditionBoss = require(script.Parent.ExpeditionBoss)
 local ExpeditionParty = require(script.Parent.ExpeditionParty)
@@ -208,6 +209,35 @@ local function GetArtifactOptions(run, cursed)
     return options
 end
 
+-- Up to count different Artifacts the run doesn't hold: each rolls a rarity, then a random one in it. Cursed Dolls have
+-- no rarity, so any of them can come up
+local function RollArtifacts(run, count, cursed)
+    local options = GetArtifactOptions(run, cursed)
+    local random = Random.new()
+    local rolled = {}
+
+    if cursed then
+        random:Shuffle(options)
+
+        return table.move(options, 1, math.min(count, #options), 1, rolled)
+    end
+
+    local pools = {}
+    for _, rarity in ipairs(ArtifactConfig.RARITY_ORDER) do
+        pools[rarity] = {}
+    end
+
+    for _, option in ipairs(options) do
+        table.insert(pools[ExpeditionRules.GetArtifactRarity(option)], option)
+    end
+
+    for _ = 1, math.min(count, #options) do
+        table.insert(rolled, ArtifactRarity.Take(pools, ArtifactConfig, random))
+    end
+
+    return rolled
+end
+
 -- Artifacts that do something the moment they're picked up
 local function AddArtifact(run, name, slot)
     if slot then
@@ -227,10 +257,8 @@ end
 -- Returns the Artifact's name, or nil when there are none left to find
 local function GiveArtifact(run, name)
     if not name then
-        local options = GetArtifactOptions(run)
-        if #options == 0 then return nil end
-
-        name = options[Random.new():NextInteger(1, #options)]
+        name = RollArtifacts(run, 1)[1]
+        if not name then return nil end
     end
 
     if ExpeditionRules.HasArtifactRoom(run) then
@@ -564,10 +592,10 @@ local function CompleteFight(group, nodeId, node, isEncounter, rules)
     if node.Type == "Elite" then
         for player, summary in pairs(summaries) do
             local run = group.Runs[player]
-            local options = GetArtifactOptions(run)
+            local loot = RollArtifacts(run, 1)[1]
 
-            if #options > 0 then
-                run.LootArtifact = options[Random.new():NextInteger(1, #options)]
+            if loot then
+                run.LootArtifact = loot
                 summary.Loot = run.LootArtifact
                 summary.LootFull = not ExpeditionRules.HasArtifactRoom(run)
             end
@@ -1003,14 +1031,9 @@ local function SendEncounterAll(group)
 end
 
 local function NewShopStock(run, isMinsky)
-    local options = GetArtifactOptions(run, isMinsky)
-    local random = Random.new()
-    random:Shuffle(options)
-
     local stock = {}
 
-    for i = 1, math.min(ExpeditionConfig.Shop.INVENTORY_SIZE, #options) do
-        local name = options[i]
+    for _, name in ipairs(RollArtifacts(run, ExpeditionConfig.Shop.INVENTORY_SIZE, isMinsky)) do
         table.insert(stock, {Name = name, Price = ArtifactConfig.Pool[name].Price, Sold = false})
     end
 

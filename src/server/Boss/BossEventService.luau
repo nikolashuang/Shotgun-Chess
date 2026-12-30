@@ -4,6 +4,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
 local BossConfig = require(ReplicatedStorage.Shared.Boss.BossConfig)
 local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
+local EarlyAccessConfig = require(ReplicatedStorage.Shared.Player.EarlyAccessConfig)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 local MatchClass = require(ServerScriptService.Match.MatchClass)
 local LoadoutService = require(ServerScriptService.Player.LoadoutService)
@@ -24,6 +25,8 @@ local startMatch = nil
 
 local function CanHost(player, bossName)
     if typeof(bossName) ~= "string" or not BossRoster[bossName] and bossName ~= "BossRush" then return false end
+
+    if not EarlyAccessConfig.CanPlayMode(player, bossName) then return false end
 
     return BossConfig.IsActive(bossName) or DevConfig.IsDev(player)
 end

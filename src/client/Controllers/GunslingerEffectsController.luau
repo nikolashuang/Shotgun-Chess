@@ -274,14 +274,19 @@ local function PlayDrag(fx, boss)
     local fromColumn = from.X.Scale * BoardConfig.SIZE + 0.5
     local fromRow = (1 - from.Y.Scale) * BoardConfig.SIZE + 0.5
 
+    -- A King who has moved again since is left where he went
+    local function IsHeld()
+        return king.Rig.Parent ~= nil and king.Column == fx.Column and king.Row == fx.Row
+    end
+
     Glide(DRAG_TIME, function(alpha)
-        if not king.Rig.Parent then return end
+        if not IsHeld() then return end
 
         local eased = TweenService:GetValue(alpha, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
         king:PlaceAt(fromColumn + (fx.Column - fromColumn) * eased, fromRow + (fx.Row - fromRow) * eased)
     end)
 
-    if king.Rig.Parent and king.Column == fx.Column and king.Row == fx.Row then
+    if IsHeld() then
         king:SetTile(fx.Column, fx.Row)
     end
 

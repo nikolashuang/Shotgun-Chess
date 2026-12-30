@@ -23,6 +23,15 @@ local REVOLVER_SCALE = 0.55
 local KICK = 0.12
 local KICK_TIME = 0.15
 
+-- The Ronin's katana: degrees a swing starts behind the aim and ends past it, and tiles a thrust reaches
+local SWING_START = 75
+local SWING_END = -65
+local SWING_TIME = 0.12
+local SWING_RETURN_TIME = 0.14
+local THRUST_REACH = 0.75
+local THRUST_TIME = 0.07
+local THRUST_RETURN_TIME = 0.16
+
 -- Pump guns tilt up and rack the slide once the shot's kick has settled; angles in degrees
 local RACK_DELAY = 0.2
 local RACK_TILT = 25
@@ -125,6 +134,12 @@ function GunRigClass.GetHold(sprite)
     return sprite == SpriteConfig.Guns.Revolver and REVOLVER_HOLD or SHOTGUN_HOLD
 end
 
+-- {X, Y, Width, Height} of a gun's sprite; the katana has a sheet of its own, so its rects come with it
+function GunRigClass.GetRect(sprite, isFlipped)
+    local rect = isFlipped and sprite.FlippedRect or sprite.Rect
+    return sprite.AssetId and rect or SpriteConfig.Rects[rect]
+end
+
 function GunRigClass.new(rig, sprite, skinName)
     local self = setmetatable({}, GunRigClass)
 
@@ -184,12 +199,12 @@ function GunRigClass:DrawSprite()
     local sprite = self.Sprite
     local name = spriteNames[sprite]
     local parts = name and GunPartsConfig.Guns[name]
-    local rect = SpriteConfig.Rects[self.isFlipped and sprite.FlippedRect or sprite.Rect]
+    local rect = GunRigClass.GetRect(sprite, self.isFlipped)
     local width, height = rect[3], rect[4]
     local pixel = PIXEL * GunRigClass.GetScale(sprite)
 
     local art = name and GunSkins.GetArt(name, self.SkinName, self.isFlipped)
-        or {AssetId = SpriteConfig.ASSET_ID, X = rect[1], Y = rect[2], Detail = 1}
+        or {AssetId = sprite.AssetId or SpriteConfig.ASSET_ID, X = rect[1], Y = rect[2], Detail = 1}
     local source = {AssetId = art.AssetId, X = art.X, Y = art.Y, Detail = art.Detail, Width = width, Height = height}
 
     self.Action = parts and parts.Action
@@ -407,7 +422,10 @@ end
 
 -- Firing cuts off any reload pose; pump guns then tilt up and rack the slide before aiming again
 -- shouldRack is false for blasts that don't cycle the gun (Knife swings, the revolver)
+-- The katana doesn't fire: its swings and thrusts are played by Swing and Thrust
 function GunRigClass:Fire(shouldRack)
+    if self.Sprite.IsBlade then return end
+
     self:Reset()
     self:Kick()
 
@@ -427,6 +445,38 @@ function GunRigClass:Fire(shouldRack)
         if not self:Step(token, self.SlideValue, 1, SpeedController.Scale(RACK_SLIDE_TIME)) then return end
         if not self:Step(token, self.SlideValue, 0, SpeedController.Scale(RACK_SLIDE_TIME)) then return end
         self:Step(token, self.TiltValue, 0, SpeedController.Scale(RACK_TILT_TIME))
+    end)
+end
+
+-- The katana sweeps across the aim, then comes back to it
+function GunRigClass:Swing()
+    self:Reset()
+    self.TiltValue.Value = SWING_START
+
+    local token = self.Token
+
+    task.spawn(function()
+        if not self:Step(token, self.TiltValue, SWING_END, SpeedController.Scale(SWING_TIME)) then return end
+        self:Step(token, self.TiltValue, 0, SpeedController.Scale(SWING_RETURN_TIME))
+    end)
+end
+
+function GunRigClass:Thrust()
+    self:Reset()
+
+    local token = self.Token
+    local rest = UDim2.fromScale(0.5, 0.5)
+    TweenService:Create(self.Image, TweenInfo.new(SpeedController.Scale(THRUST_TIME), Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        Position = rest + UDim2.fromScale(THRUST_REACH / PIVOT_TILES, 0),
+    }):Play()
+
+    task.delay(SpeedController.Scale(THRUST_TIME), function()
+        if token ~= self.Token then
+            self.Image.Position = rest
+            return
+        end
+
+        TweenService:Create(self.Image, TweenInfo.new(SpeedController.Scale(THRUST_RETURN_TIME)), {Position = rest}):Play()
     end)
 end
 

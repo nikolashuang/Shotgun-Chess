@@ -93,23 +93,34 @@ Gold and XP are multiplied by the Act: 1x, 1.5x, 2x.
 | Artifact | Silver | Effect |
 |---|---|---|
 | Enchanted Bead | 50 | Begin each combat with +1 energy |
-| Horn Flute | 70 | Command more than once per turn |
-| Guardian Token | 80 | When a hit would kill you, gain a 7 health shield first. Recharges after 3 Normal or Elite Battles |
-| Guardian Totem | 80 | When a hit would kill you, revive at 50% max HP with +1 energy next turn. Shatters after one use |
-| Handcrafted Scope | 60 | +1 shotgun range, and a spread 1 tile narrower |
-| Cavalry Drape | 70 | Summon more than once per turn |
+| Horn Flute | 120 | Command more than once per turn |
+| Guardian Token | 70 | When a hit would kill you, gain a 7 health shield first. Recharges after 3 Normal or Elite Battles |
+| Guardian Totem | 100 | When a hit would kill you, revive at 50% max HP with +1 energy next turn. Shatters after one use |
+| Handcrafted Scope | 80 | +1 shotgun range, and a spread 1 tile narrower |
+| Cavalry Drape | 120 | Summon more than once per turn |
 | Bandolier | 40 | +1 ammo (+2 with the Double Barrel) |
 | Magic Emblem | 50 | Start each combat with a 2 health shield that lasts until broken |
-| Stealth Cloth | 60 | Your kills turn you invisible for a turn, and you can't be targeted |
+| Stealth Cloth | 85 | Your kills turn you invisible for a turn, and you can't be targeted |
 | King's Pillow | 40 | Resting heals 15% more |
 | Bellowing Trumpet | 60 | Commands cost 1 energy per 5 tiles |
-| Badge of Honor | 50 | Your Pawns promote to a Knight or Bishop on the last row |
-| Winged Boots | 70 | Move twice per turn |
+| Badge of Honor | 60 | Your Pawns promote to a Knight or Bishop on the last row |
+| Winged Boots | 80 | Move twice per turn |
 | Silver Horseshoe | 50 | 25% more Silver |
 | Golden Toad | 40 | 10% more Gold |
-| Pristine Pocket Watch | 60 | +1 energy every 3 turns |
+| Pristine Pocket Watch | 50 | +1 energy every 3 turns |
 | Royal Blood Vial | 50 | +3 max HP when picked up |
-| Worn Cleats | 40 | Your first move each combat is free |
+| Worn Cleats | 60 | Your first move each turn is free |
+| Silver Stock | 60 | Your first shot each turn is free |
+| Golden Stock | 100 | Shoot twice per turn |
+
+**Rarities (Dec 29 2026):** like Siege, set by the Artifact's price, at lower prices. Each Shop slot, Elite drop and Haunted Mansion chest rolls a rarity, then a random Artifact in it. Held ones are out of the roll, and a rarity with nothing left is skipped. Cursed Dolls have no rarity.
+
+| Rarity | Silver | Chance | Artifacts |
+|---|---|---|---|
+| Common | under 60 | 50% | Bandolier (40), King's Pillow (40), Golden Toad (40), Enchanted Bead (50), Magic Emblem (50), Silver Horseshoe (50), Pristine Pocket Watch (50), Royal Blood Vial (50) |
+| Rare | 60-79 | 30% | Silver Stock (60), Worn Cleats (60), Bellowing Trumpet (60), Badge of Honor (60), Guardian Token (70) |
+| Epic | 80-99 | 12% | Handcrafted Scope (80), Winged Boots (80), Stealth Cloth (85) |
+| Legendary | 100+ | 8% | Guardian Totem (100), Golden Stock (100), Cavalry Drape (120), Horn Flute (120) |
 
 > **Stealth Cloth:** its in-game text says summons' kills don't count, but in the code a kill by a commanded piece does trigger it.
 

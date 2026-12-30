@@ -20,6 +20,14 @@ local CombatConfig = {
     -- Commands cost one energy per this many tiles the piece travels (rounded up), never less than ActionCost.Command
     COMMAND_TILES_PER_ENERGY = 2,
 
+    -- Every bleed's damage a turn, as a share of the bleeding unit's max health, whoever caused it
+    Bleed = {
+        SHARE = 0.05,
+        -- Taken off for bosses
+        BOSS_RESISTANCE = 0.75,
+        MIN_DAMAGE = 1,
+    },
+
     Ultimate = {
         MAX_CHARGE = 100,
         -- Charge per point of damage the King's own weapons actually deal to enemy pieces (overkill doesn't count);

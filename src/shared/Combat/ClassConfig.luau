@@ -3,7 +3,7 @@ local CombatConfig = require(script.Parent.CombatConfig)
 local ClassConfig = {
     -- Equipped until the player picks another in the Armory; only the tutorial plays without a class
     STARTER = "Classic",
-    ORDER = {"Classic", "Monarch", "Reaper", "Hunter", "Gunslinger", "Outlaw", "HonoredOne", "DisgracedOne"},
+    ORDER = {"Classic", "Monarch", "Reaper", "Hunter", "Gunslinger", "Outlaw", "Ronin", "HonoredOne", "DisgracedOne"},
 
     -- Text is display only; the numbers each ability uses sit beside its text
     -- Distances are in tiles (chess king distance), durations in enemy turns
@@ -33,7 +33,7 @@ local ClassConfig = {
             DisplayName = "Monarch",
             Passive = "Loyalty: Queens always cost you 4 energy.",
             Special = "Morale: Every allied King and piece gains a shield of 2 + 20% of their max health for 2 turns.",
-            Ultimate = "Unyielding: Every allied King and piece deals bonus damage equal to 50% of your shotgun's damage on their next attack.",
+            Ultimate = "Unyielding: The next attack of every allied King and piece deals 50% more damage, abilities included.",
 
             Loyalty = {
                 QueenCost = 4,
@@ -47,7 +47,7 @@ local ClassConfig = {
                 Turns = 2,
             },
 
-            -- Share of one shell's damage from the King's current shotgun (point blank, upgrades included) every attack gains, rounded up
+            -- Share of its own damage each unit's next attack gains (shots, commands and abilities), rounded up
             Unyielding = {
                 DamageShare = 0.5,
             },
@@ -152,6 +152,59 @@ local ClassConfig = {
             Ambush = {
                 -- The landing tile must be within this many tiles of at least one enemy
                 MaxEnemyDistance = 1,
+            },
+        },
+
+        Ronin = {
+            DisplayName = "Ronin",
+            Passive = "Wanderer's Path: Deal 15% more damage while no allied King or summon is within 2 tiles of you. The first damage you take raises a shield worth 15% of your max health that absorbs it and lasts 1 turn. It comes back after 6 turns.",
+            -- The HUD's info card has less room
+            ShortPassive = "Wanderer's Path: +15% damage with no ally within 2 tiles. A shield meets the first hit.",
+            Special = "Steel Thrust / Tempered Wind: Draw your katana. Steel Thrust (1 energy) stabs up to 3 tiles away for 3 damage and 3 turns of bleed. Land 2 and it becomes Tempered Wind once, for the same cost: a dash through the nearest enemy in a line within 4 tiles for 6 damage and 2 turns of bleed.",
+            Ultimate = "Wind Weaver: Send a tornado 3 tiles wide and 5 tiles long the way you aim. It pushes enemies in the middle 1 tile back and enemies on its sides 1 tile aside, and they all bleed for 5 turns. Deals no damage. Kings are pushed too.",
+
+            -- Steel Thrust until enough of them have landed, then Tempered Wind once (RoninRules.GetSpecialMode); the player can't
+            -- swap them
+            SPECIAL_MODES = {"SteelThrust", "TemperedWind"},
+            IsAutoSpecial = true,
+
+            -- In his hands while the Special or Ultimate is selected and through its cuts, in the shotgun's place
+            Katana = {DisplayName = "Katana", Sprite = "Katana"},
+
+            WanderersPath = {
+                Range = 2,
+                DamageShare = 0.15,
+                -- His bleeds' share of max health a turn while alone (CombatConfig.Bleed.SHARE otherwise)
+                BleedShare = 0.1,
+                -- The shield that meets a hit, as a share of his max health, and his turns until it's ready again
+                ShieldShare = 0.15,
+                ShieldTurns = 6,
+            },
+
+            TemperedWind = {
+                Text = "Tempered Wind: Dash through the nearest enemy in a straight line within 4 tiles for 6 damage and 2 turns of bleed. Becomes Steel Thrust again afterwards.",
+                Cost = 1,
+                Range = 4,
+                Damage = 6,
+                BleedTurns = 2,
+                -- Steel Thrusts he has to land for each one
+                Thrusts = 2,
+            },
+
+            SteelThrust = {
+                Text = "Steel Thrust: Stab the first enemy in a straight line within 3 tiles for 3 damage and 3 turns of bleed. Land 2 to ready Tempered Wind.",
+                Cost = 1,
+                Range = 3,
+                Damage = 3,
+                BleedTurns = 3,
+            },
+
+            WindWeaver = {
+                -- Tiles long; it's always 3 wide (RoninRules.GetWindWeaver)
+                Range = 5,
+                -- Tiles each enemy is moved
+                Tiles = 1,
+                BleedTurns = 5,
             },
         },
 

@@ -12,7 +12,7 @@ local BossRoster = require(ServerScriptService.Boss.BossRoster)
 local SiegeBoss = {}
 
 -- What the match asks its Rules for; answered by the boss while he's alive
-local HOOKS = {"OnPieceHit", "OnPieceDamaged", "BreakClone", "OnUnitMoved", "InterceptPath", "GetTrapAt", "OnSync"}
+local HOOKS = {"OnPieceHit", "OnPieceDamaged", "BreakClone", "OnUnitMoved", "OnUnitPushed", "InterceptPath", "GetTrapAt", "OnSync"}
 -- Going round another piece is only worth it when it isn't longer
 local PIECE_COST = 1.1
 

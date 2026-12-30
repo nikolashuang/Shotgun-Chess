@@ -5,6 +5,7 @@ local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local SkinConfig = require(ReplicatedStorage.Shared.Skins.SkinConfig)
 local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
+local EarlyAccessConfig = require(ReplicatedStorage.Shared.Player.EarlyAccessConfig)
 local ProfileService = require(ServerScriptService.Player.ProfileService)
 
 local LoadoutRemote = ReplicatedStorage.Remotes.LoadoutRemote
@@ -22,6 +23,7 @@ function LoadoutService.IsUnlocked(player, kind, name)
     if kind == "Shotgun" then return ShotgunConfig.Shotguns[name] ~= nil and profile.Data.Shotguns[name] == true end
     if kind == "Class" then
         if ClassConfig.IsDevOnly(name) and not DevConfig.IsDev(player) then return false end
+        if not EarlyAccessConfig.CanUseClass(player, name) then return false end
 
         return ClassConfig.Classes[name] ~= nil and profile.Data.Classes[name] == true
     end

@@ -2,40 +2,35 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
-local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local BossConfig = require(ReplicatedStorage.Shared.Boss.BossConfig)
 local ExpeditionRules = require(ReplicatedStorage.Shared.Expedition.ExpeditionRules)
 local BossRoster = require(ServerScriptService.Boss.BossRoster)
 
--- An Act's boss: the same fight as Boss Rush (his own army, the 10x10 board, the party's scaling), grown for the Act
--- like the region's other enemies
+-- An Act's boss: the same fight as Boss Rush (his own army, the 10x10 board, the party's scaling), with his and his
+-- army's health and damage grown for the Act
 local ExpeditionBoss = {}
 
 function ExpeditionBoss.new(run, count)
     local scale = BossConfig.GetScale(count)
     local module = BossRoster[BossConfig.GetNameByClass(ExpeditionRules.GetRegion(run).BossClass)]
-    local act = run.Act
+    local healthScale, damageScale = ExpeditionRules.GetBossScales(run.Act)
 
     local function StatsFor(pieceType)
-        local damage = PieceConfig.Damage[pieceType] or 0
-        local actDamage = damage + ExpeditionRules.GetEnemyDamageBonus(pieceType, act)
-
-        return {
-            MaxHealth = BossConfig.Scale(ExpeditionRules.GetEnemyHealth(pieceType, act), scale),
-            DamageBonus = BossConfig.Scale(actDamage, scale) - damage,
-        }
+        return BossConfig.GetPieceStats(pieceType, scale * healthScale, scale * damageScale)
     end
 
     local rules = module.new(scale)
     rules.StatsFor = StatsFor
+    rules.ActScale = damageScale
 
     local enemies = module.GetEnemies(scale, count)
 
     for _, enemy in ipairs(enemies) do
-        local stats = StatsFor(enemy.Type)
-        enemy.MaxHealth = stats.MaxHealth
-
-        if enemy.Type ~= "King" then
+        if enemy.Type == "King" then
+            enemy.MaxHealth = BossConfig.Scale(enemy.MaxHealth, healthScale)
+        else
+            local stats = StatsFor(enemy.Type)
+            enemy.MaxHealth = stats.MaxHealth
             enemy.DamageBonus = stats.DamageBonus
         end
     end

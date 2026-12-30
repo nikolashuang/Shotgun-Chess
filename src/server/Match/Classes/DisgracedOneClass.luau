@@ -42,11 +42,13 @@ end
 
 -- Hurts an enemy now and shows it once the effect reaches it on players' screens
 -- death (optional) is how a kill goes: his cuts slice pieces into a grid
+-- buildsCharge marks his own cuts and arrows, which Unyielding boosts too; the Altar's aren't his attack
 function DisgracedOneClass:Hurt(piece, damage, delay, buildsCharge, death)
     local match = self.Match
     if piece.isImmune then return end
 
-    match:DamagePiece(piece, match:GetAbilityDamage(self.Side, damage), self.Side, buildsCharge)
+    local dealt = buildsCharge and match:GetAbilityAttackDamage(self.Side, damage) or match:GetAbilityDamage(self.Side, damage)
+    match:DamagePiece(piece, dealt, self.Side, buildsCharge)
 
     task.delay(delay, function()
         match:ShowDamage(piece, nil, death)
@@ -90,6 +92,7 @@ function DisgracedOneClass:GlobalSlash(targetX, targetY)
     for _, target in ipairs(targets) do
         self:Hurt(target.Piece, GlobalSlashConfig.Damage, GlobalSlashConfig.Windup + target.Distance / GlobalSlashConfig.Speed, true, GRID_DEATH)
     end
+    match:SpendAllyBonus(king)
 
     return true
 end
@@ -123,6 +126,7 @@ function DisgracedOneClass:FlameArrow(targetX, targetY)
             self:Hurt(piece, FlameArrowConfig.Damage, delay, true)
         end
     end
+    match:SpendAllyBonus(king)
 
     return true
 end

@@ -119,7 +119,7 @@ Reaper is a resource-based boss who feeds on what dies. He starts with a large a
 
 ## Death's Grasp
 - Only used when he can attack
-- Pulls up to 2 Kings within 3 tiles next to him at once, 3 turn cooldown
+- Pulls up to 2 Kings within 2 tiles next to him at once, 3 turn cooldown
 
 ## Assimilate
 - Uses up any soul on the board to move like its piece, 3 turn cooldown

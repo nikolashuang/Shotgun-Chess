@@ -12,6 +12,8 @@ local DuelConfig = require(ReplicatedStorage.Shared.Duel.DuelConfig)
 local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
 local DevService = require(ServerScriptService.Player.DevService)
 local PurchaseService = require(ServerScriptService.Player.PurchaseService)
+local EarlyAccessService = require(ServerScriptService.Player.EarlyAccessService)
+local GiftService = require(ServerScriptService.Player.GiftService)
 local CrateService = require(ServerScriptService.Player.CrateService)
 local MirrorRules = require(ServerScriptService.Match.MirrorRules)
 local TutorialService = require(ServerScriptService.Tutorial.TutorialService)
@@ -73,6 +75,7 @@ ProfileService.Init()
 LoadoutService.Init()
 -- Both places take receipts, since Roblox retries an unfinished purchase wherever the player joins next
 PurchaseService.Init()
+EarlyAccessService.Init(ProfileService.GrantEarlyAccess)
 -- Chat runs in both places; teams come from the match a player is in
 ChatService.Init(function(player)
     return Matches[player]
@@ -89,6 +92,7 @@ else
     TutorialService.Init(StartMatch)
     DevService.Init()
     CrateService.Init()
+    GiftService.Init()
 end
 
 local function IsFiniteNumber(value)
@@ -176,7 +180,7 @@ BoardRemote.OnServerEvent:Connect(function(player, action, first, second, third)
     elseif action == "SandboxRefill" then
         match:SandboxRefill(side)
     elseif action == "DrawSidearm" then
-        -- Gunslinger: the revolver or Winchester he pulled out ("Revolver", "Rifle"), nil when it's put away
+        -- Gunslinger: the revolver or Winchester he pulled out ("Revolver", "Rifle"); Ronin: his "Katana"; nil when it's put away
         if first ~= nil and typeof(first) ~= "string" then return end
 
         match:CallAbility(side, "DrawSidearm", first)

@@ -11,8 +11,15 @@ local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionC
 local ExpeditionArt = require(ReplicatedStorage.Shared.Expedition.ExpeditionArt)
 local SiegeConfig = require(ReplicatedStorage.Shared.Siege.SiegeConfig)
 local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
+local StatusIconConfig = require(ReplicatedStorage.Shared.Sprites.StatusIconConfig)
 local AnimatedSpriteClass = require(script.Parent.Parent.UI.AnimatedSpriteClass)
+local BanditSprites = require(script.Parent.Parent.UI.BanditSprites)
+local EffectSpriteClass = require(script.Parent.Parent.UI.EffectSpriteClass)
+local GunslingerSprites = require(script.Parent.Parent.UI.GunslingerSprites)
+local HunterSprites = require(script.Parent.Parent.UI.HunterSprites)
+local SheetSprites = require(script.Parent.Parent.UI.SheetSprites)
 local TextUtil = require(script.Parent.Parent.UI.TextUtil)
+local UnyieldingSprites = require(script.Parent.Parent.UI.UnyieldingSprites)
 local ProfileController = require(script.Parent.ProfileController)
 
 local SELECTED_COLOR = Color3.fromHex("F1D4AC")
@@ -30,8 +37,22 @@ local TAB_OFF_COLOR = Color3.fromHex("332A35")
 local MODE_TEXT = {
     Enemies = {Title = "Enemy Index", Hint = "Pick an enemy to learn how it fights", Empty = "Kill an enemy to add it to your Index"},
     Items = {Title = "Item Index", Hint = "Pick an Artifact to see what it does", Empty = "Pick up an Artifact to add it to your Index"},
+    Effects = {Title = "Effect Index", Hint = "Pick a status effect to see what it does", Empty = ""},
 }
--- Enemy-only parts of the info panel, hidden on the Items page
+-- The symbols shown over a unit's health bar, by Effect Id
+local EFFECT_ICONS = {
+    Bleeding = {Sprites = BanditSprites, Icon = "IconBleed"},
+    Crippled = {Sprites = BanditSprites, Icon = "IconCripple"},
+    Vulnerable = {Sprites = HunterSprites, Icon = "IconVulnerable"},
+    Poisoned = {Sprites = SheetSprites.new(StatusIconConfig), Icon = "IconPoison"},
+    HighNoon = {Sprites = GunslingerSprites, Icon = "IconHighNoon"},
+    Unyielding = {Sprites = UnyieldingSprites, Icon = "IconUnyielding"},
+}
+-- The ones with no symbol show what plays on the unit instead (SpriteConfig.Effects)
+local EFFECT_LOOKS = {Stunned = "Stun", Shielded = "Shield"}
+-- Share of a card or the portrait an effect fills
+local EFFECT_SIZE = 0.8
+-- Enemy-only parts of the info panel, hidden on the other pages
 local ENEMY_PARTS = {"Stats", "MovesTitle", "MoveGrid", "Legend"}
 
 local cards = {}
@@ -43,14 +64,19 @@ local isShowingAll = false
 local info = nil
 local portrait = nil
 local gridTiles = {}
--- "Enemies" or "Items": which list the Index shows
+-- "Enemies", "Items" or "Effects": which list the Index shows
 local mode = "Enemies"
 local indexBox = nil
 -- Artifact name -> its card, and the names in card order
 local itemCards = {}
 local itemNames = {}
 local selectedItem = nil
--- Where the Notes sit on the Enemies page; the Items page stretches them under the name
+-- Effect Id -> its card
+local effectCards = {}
+local selectedEffect = nil
+-- The picked effect in the info panel's portrait: an image, or an EffectSpriteClass
+local effectPortrait = nil
+-- Where the Notes sit on the Enemies page; the other pages stretch them under the name
 local notesPosition = nil
 local notesSize = nil
 
@@ -377,6 +403,57 @@ local function RefreshItems()
     end
 end
 
+--EFFECTS--
+
+local function NewEffectImage(effectId, stage)
+    local zIndex = stage.ZIndex + 1
+    local symbol = EFFECT_ICONS[effectId]
+
+    if symbol then
+        local image = symbol.Sprites.New(symbol.Icon, stage, UDim2.fromScale(0.5, 0.5), 1, zIndex)
+        image.Size = UDim2.fromScale(EFFECT_SIZE, EFFECT_SIZE)
+
+        return image
+    end
+
+    local look = EffectSpriteClass.new(EFFECT_LOOKS[effectId], stage)
+    local fit = EFFECT_SIZE / math.max(look.Width, look.Height)
+    look.Image.Size = UDim2.fromScale(look.Width * fit, look.Height * fit)
+    look.Image.ZIndex = zIndex
+    look.BasePosition = UDim2.fromScale(0.5, 0.5)
+
+    return look
+end
+
+local function ClearEffectPortrait()
+    if not effectPortrait then return end
+
+    effectPortrait:Destroy()
+    effectPortrait = nil
+end
+
+local function SelectEffect(effect)
+    selectedEffect = effect
+
+    for effectId, effectCard in pairs(effectCards) do
+        effectCard.UIStroke.Color = effectId == effect.Id and SELECTED_COLOR or CARD_STROKE_COLOR
+        effectCard.UIStroke.Thickness = effectId == effect.Id and 3 or 2
+    end
+
+    if portrait then
+        portrait:Destroy()
+        portrait = nil
+    end
+
+    ExpeditionArt.SetArtifactIcon(info.Portrait.Stage, nil)
+    ClearEffectPortrait()
+
+    info.EnemyName.Text = effect.Name
+    info.Where.Text = "From: " .. effect.From
+    info.Notes.Text = TextUtil.TrimPeriod(effect.Notes)
+    effectPortrait = NewEffectImage(effect.Id, info.Portrait.Stage)
+end
+
 local function BuildGrid(gridFrame)
     for y = 0, GRID_SIZE - 1 do
         for x = 0, GRID_SIZE - 1 do
@@ -448,6 +525,23 @@ function IndexController.Build(box)
         itemCard.Parent = list
     end
 
+    for effectOrder, effect in ipairs(IndexConfig.Effects) do
+        local effectCard = template:Clone()
+        effectCard.Name = effect.Id
+        effectCard.LayoutOrder = effectOrder
+        effectCard.Visible = false
+        effectCard.EnemyName.Text = effect.Name
+        effectCard.Unknown.Visible = false
+        NewEffectImage(effect.Id, effectCard.Stage)
+
+        effectCard.Activated:Connect(function()
+            SelectEffect(effect)
+        end)
+
+        effectCards[effect.Id] = effectCard
+        effectCard.Parent = list
+    end
+
     -- Square cards at any screen size
     local function Resize()
         local width = list.AbsoluteSize.X * layout.CellSize.X.Scale
@@ -468,6 +562,9 @@ function IndexController.Build(box)
     tabs.ItemsButton.Activated:Connect(function()
         IndexController.SetMode("Items")
     end)
+    tabs:WaitForChild("EffectsButton").Activated:Connect(function()
+        IndexController.SetMode("Effects")
+    end)
 
     local devButton = box:WaitForChild("DevButton")
     devButton.Visible = DevConfig.IsDev(Players.LocalPlayer)
@@ -481,45 +578,57 @@ function IndexController.Build(box)
     IndexController.Refresh()
 end
 
--- Swaps the card grid and info panel between enemies and Artifacts
+-- Swaps the card grid and info panel between enemies, Artifacts and status effects
 function IndexController.SetMode(newMode)
     mode = newMode
 
-    local isItems = mode == "Items"
-    local tabs = indexBox.ModeTabs
+    local isEnemies = mode == "Enemies"
 
-    tabs.EnemiesButton.BackgroundColor3 = isItems and TAB_OFF_COLOR or TAB_ON_COLOR
-    tabs.ItemsButton.BackgroundColor3 = isItems and TAB_ON_COLOR or TAB_OFF_COLOR
+    for modeName in pairs(MODE_TEXT) do
+        indexBox.ModeTabs[modeName .. "Button"].BackgroundColor3 = modeName == mode and TAB_ON_COLOR or TAB_OFF_COLOR
+    end
+
     indexBox.Title.Text = MODE_TEXT[mode].Title
     indexBox.Hint.Text = MODE_TEXT[mode].Hint
     indexBox.List.CanvasPosition = Vector2.zero
 
     for _, card in pairs(cards) do
-        card.Visible = not isItems
+        card.Visible = isEnemies
     end
 
     for _, child in ipairs(indexBox.List:GetChildren()) do
         if child:IsA("GuiButton") and child.Name:sub(1, 5) == "Empty" then
-            child.Visible = not isItems
+            child.Visible = isEnemies
         end
     end
 
     for _, itemCard in pairs(itemCards) do
-        itemCard.Visible = isItems
+        itemCard.Visible = mode == "Items"
+    end
+
+    for _, effectCard in pairs(effectCards) do
+        effectCard.Visible = mode == "Effects"
     end
 
     for _, partName in ipairs(ENEMY_PARTS) do
-        info[partName].Visible = not isItems
+        info[partName].Visible = isEnemies
     end
 
-    info.Notes.Position = isItems and UDim2.fromScale(0.04, 0.37) or notesPosition
-    info.Notes.Size = isItems and UDim2.fromScale(0.92, 0.58) or notesSize
+    info.Notes.Position = isEnemies and notesPosition or UDim2.fromScale(0.04, 0.37)
+    info.Notes.Size = isEnemies and notesSize or UDim2.fromScale(0.92, 0.58)
 
     IndexController.Refresh()
 end
 
 -- Killed enemies show their card; the rest stay a question mark until the first kill
 function IndexController.Refresh()
+    if mode == "Effects" then
+        SelectEffect(selectedEffect or IndexConfig.Effects[1])
+        return
+    end
+
+    ClearEffectPortrait()
+
     if mode == "Items" then
         RefreshItems()
         return

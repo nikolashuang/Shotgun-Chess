@@ -1,5 +1,6 @@
 local DataStoreService = game:GetService("DataStoreService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
 local Players = game:GetService("Players")
 
 local ProgressionConfig = require(ReplicatedStorage.Shared.Player.ProgressionConfig)
@@ -14,6 +15,7 @@ local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionC
 local ShopConfig = require(ReplicatedStorage.Shared.Shop.ShopConfig)
 local SkinConfig = require(ReplicatedStorage.Shared.Skins.SkinConfig)
 local TutorialConfig = require(ReplicatedStorage.Shared.Tutorial.TutorialConfig)
+local EarlyAccessService = require(ServerScriptService.Player.EarlyAccessService)
 
 local ProfileRemote = ReplicatedStorage.Remotes.ProfileRemote
 
@@ -79,6 +81,15 @@ local function NewData()
         SiegeTutorialSeen = false,
         -- Played on a phone or tablet before; the first mobile visit offers the tutorial again with touch controls
         MobileSeen = false,
+        -- Played before the Early Access gamepass existed, so they have it for free (see LoadData)
+        Tester = false,
+        -- Owned the gamepass at the last check, for when Roblox can't be reached
+        OwnsPass = false,
+        -- Another player bought them the pass
+        GiftedPass = false,
+        -- {UserId, Name} of the player they last picked to gift the pass to, so a receipt that arrives late still
+        -- reaches them. Cleared once the gift is delivered
+        PendingGift = nil,
     }
 end
 
@@ -214,6 +225,11 @@ local function LoadData(player)
             return store:GetAsync(tostring(player.UserId))
         end)
 
+        -- Every new profile has a Tester field, so a saved one without it is from before Early Access
+        if ok and result and result.Tester == nil then
+            result.Tester = true
+        end
+
         -- Runs are saved as they stand, so leaving mid-Expedition picks up exactly where the player left
         if ok then return Reconcile(result or NewData()) end
 
@@ -246,6 +262,7 @@ function ProfileService.Sync(player)
     player:SetAttribute("GameSpeed", SettingsConfig.SPEEDS[data.Settings.Speed] or 1)
     player:SetAttribute("GoldBoost", data.Boosts.Gold)
     player:SetAttribute("ExpBoost", data.Boosts.Exp)
+    player:SetAttribute("EarlyAccess", data.Tester or data.OwnsPass or data.GiftedPass or DevConfig.IsDev(player))
 
     ProfileRemote:FireClient(player, "Profile", {
         Shotguns = data.Shotguns,
@@ -262,6 +279,24 @@ function ProfileService.Sync(player)
         SiegeTutorialSeen = data.SiegeTutorialSeen,
         MobileSeen = data.MobileSeen,
     })
+end
+
+-- The player just bought the Early Access gamepass
+function ProfileService.GrantEarlyAccess(player)
+    local profile = Profiles[player]
+    if not profile then return end
+
+    profile.Data.OwnsPass = true
+    ProfileService.Sync(player)
+end
+
+-- Another player just gifted them the pass
+function ProfileService.GrantGiftedPass(player)
+    local profile = Profiles[player]
+    if not profile then return end
+
+    profile.Data.GiftedPass = true
+    ProfileService.Sync(player)
 end
 
 function ProfileService.SetTutorialDone(player)
@@ -444,8 +479,25 @@ local function SetupPlayer(player)
         warn("[ProfileService] Using a temporary profile for " .. player.Name .. ", progress won't be saved")
     end
 
+    local profileData = data or NewData()
+
+    -- Checked before the profile is ready, so a match never starts without knowing. A failed check keeps the last answer
+    if not profileData.Tester then
+        local ownsPass = EarlyAccessService.OwnsPass(player)
+        if not player.Parent then return end
+
+        if ownsPass ~= nil then
+            profileData.OwnsPass = ownsPass
+        end
+    end
+
+    if not profileData.Tester and not profileData.OwnsPass and not profileData.GiftedPass then
+        profileData.GiftedPass = EarlyAccessService.HasGift(player) == true
+        if not player.Parent then return end
+    end
+
     Profiles[player] = {
-        Data = data or NewData(),
+        Data = profileData,
         CanSave = data ~= nil,
     }
 

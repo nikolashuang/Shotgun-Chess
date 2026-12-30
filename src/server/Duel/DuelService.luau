@@ -7,6 +7,7 @@ local DuelConfig = require(ReplicatedStorage.Shared.Duel.DuelConfig)
 local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
+local EarlyAccessConfig = require(ReplicatedStorage.Shared.Player.EarlyAccessConfig)
 local AIConfig = require(ServerScriptService.AI.AIConfig)
 local MatchClass = require(ServerScriptService.Match.MatchClass)
 local LoadoutService = require(ServerScriptService.Player.LoadoutService)
@@ -298,6 +299,7 @@ local function StartPractice(player, rating, shotgunName, className)
     end
     if className ~= nil and (typeof(className) ~= "string" or not ClassConfig.Classes[className]) then return end
     if ClassConfig.IsDevOnly(className) and not DevConfig.IsDev(player) then return end
+    if not EarlyAccessConfig.CanUseClass(player, className) then return end
 
     RemoveFromQueue(player)
     challenges[player] = nil
@@ -344,6 +346,7 @@ local function StartSandbox(player, shotgunName, className)
     end
     if className ~= nil and (typeof(className) ~= "string" or not ClassConfig.Classes[className]) then return end
     if ClassConfig.IsDevOnly(className) and not DevConfig.IsDev(player) then return end
+    if not EarlyAccessConfig.CanUseClass(player, className) then return end
 
     RemoveFromQueue(player)
     challenges[player] = nil

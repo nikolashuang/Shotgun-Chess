@@ -2,6 +2,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
+local ArtifactRarity = require(ReplicatedStorage.Shared.Expedition.ArtifactRarity)
 local SiegeConfig = require(ReplicatedStorage.Shared.Siege.SiegeConfig)
 local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local ProfileService = require(ServerScriptService.Player.ProfileService)
@@ -67,30 +68,6 @@ function SiegeShop.new(random, sides)
     return self
 end
 
--- Takes one artifact out of pools (rarity -> names): the rarity by weight, then any artifact in it. A rarity with none
--- left is skipped, and the others keep their odds against each other
-function SiegeShop:TakeFromPools(pools)
-    local total = 0
-
-    for _, rarity in ipairs(Minsky.RARITY_ORDER) do
-        if #pools[rarity] > 0 then
-            total += Minsky.Rarities[rarity].Weight
-        end
-    end
-
-    local roll = self.Random:NextNumber() * total
-    local picked = nil
-
-    for _, tier in ipairs(Minsky.RARITY_ORDER) do
-        if #pools[tier] > 0 and (not picked or roll >= 0) then
-            picked = tier
-            roll -= Minsky.Rarities[tier].Weight
-        end
-    end
-
-    return picked and table.remove(pools[picked], self.Random:NextInteger(1, #pools[picked]))
-end
-
 -- Artifacts and dolls the King owns are left out of the roll; they can come up again once he no longer has them
 function SiegeShop:RollMinsky(side)
     local pools = {}
@@ -107,7 +84,7 @@ function SiegeShop:RollMinsky(side)
     end
 
     for _ = 1, Minsky.STOCK do
-        local artifact = self:TakeFromPools(pools)
+        local artifact = ArtifactRarity.Take(pools, Minsky, self.Random)
         if not artifact then break end
 
         table.insert(stock, {Name = artifact, Price = Minsky.Artifacts[artifact], Sold = false})

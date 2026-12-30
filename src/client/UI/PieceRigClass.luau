@@ -821,7 +821,8 @@ function PieceRigClass:PlaceAt(column, row)
 end
 
 -- Animates a hop between two board positions without changing the rig's tile
-function PieceRigClass:Hop(fromColumn, fromRow, toColumn, toRow, onLanded)
+-- dashTime (optional) glides him along the ground in that many seconds instead (the Ronin's Tempered Wind)
+function PieceRigClass:Hop(fromColumn, fromRow, toColumn, toRow, onLanded, dashTime)
     if self.HopConnection then
         self.HopConnection:Disconnect()
         self.HopConnection = nil
@@ -830,7 +831,8 @@ function PieceRigClass:Hop(fromColumn, fromRow, toColumn, toRow, onLanded)
     self.HopLanded = onLanded
 
     local hopAnim = SpriteConfig.Anims.Hop
-    local duration = SpeedController.Scale(hopAnim.Frames * hopAnim.FrameTime)
+    local duration = dashTime or SpeedController.Scale(hopAnim.Frames * hopAnim.FrameTime)
+    local height = dashTime and 0 or HOP_HEIGHT
     local startTime = time()
 
     self.Sprite:Play("Hop")
@@ -840,7 +842,7 @@ function PieceRigClass:Hop(fromColumn, fromRow, toColumn, toRow, onLanded)
         local hopColumn = fromColumn + (toColumn - fromColumn) * alpha
         local hopRow = fromRow + (toRow - fromRow) * alpha
 
-        PlaceRig(self.Rig, hopColumn, hopRow, math.sin(alpha * math.pi) * HOP_HEIGHT)
+        PlaceRig(self.Rig, hopColumn, hopRow, math.sin(alpha * math.pi) * height)
 
         if alpha < 1 then return end
 

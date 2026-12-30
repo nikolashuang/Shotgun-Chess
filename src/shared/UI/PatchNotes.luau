@@ -1,10 +1,53 @@
 -- Game version shown in the corner of every screen, and the patch notes on the main menu
 -- Bump the last number for each release (a day can have several), and the middle one (resetting the last) only for a huge update
 local PatchNotes = {
-    VERSION = "0.10.0",
+    VERSION = "0.10.2",
 
     -- Newest first
     Releases = {
+        {
+            Version = "0.10.2",
+            Date = "Dec 27",
+            Title = "The Ronin and Mobile Fixes",
+            Notes = {
+                "New class: the Ronin. He carries a shotgun like everyone else, and draws his katana for his abilities.",
+                "Ronin: Wanderer's Path makes him deal 15% more damage while no allied King or summon is within 2 tiles. The first damage he takes also raises a shield worth 15% of his max health. It lasts 1 turn and comes back after 6, and a blue bar on his card shows when.",
+                "Ronin: Steel Thrust is a 1 energy stab up to 3 tiles away for 3 damage and 3 turns of bleed. Land 2 of them and it turns into Tempered Wind once: a dash, still for 1 energy, through the nearest enemy in a line within 4 tiles for 6 damage and 2 turns of bleed. The button glows when it's ready.",
+                "Ronin: his bleeds deal half the damage of the hit that caused them each turn.",
+                "Ronin: Wind Weaver, his ultimate, sends out a tornado 3 tiles wide and 5 tiles long. It pushes enemies in the middle back and enemies on its sides out of the way, and they all bleed for 5 turns. It deals no damage. Every King is pushed too, bosses and rivals included.",
+                "Death's Grasp now only reaches 2 tiles instead of 3, for both the Grave Knight and the Reaper boss.",
+                "The Ronin is the first Early Access class. The Early Access pass is in the Shop for 399 Robux and lets you play new classes and modes first. If you played before the pass came out, you already have it for free.",
+                "You can gift the Early Access pass to another player in your server, from its card in the Shop.",
+                "Early Access classes show their names in gold.",
+                "Expedition: Artifacts now have rarities, like in Siege: Common, Rare, Epic and Legendary. Rarer ones cost more Silver and show up less often in Shops, Elite drops and chests.",
+                "Expedition: two Artifacts from Siege can now be found. Silver Stock (60): your first shot each turn is free. Golden Stock (100): shoot twice per turn.",
+                "Expedition: Worn Cleats (60) now free your first move every turn, not just the first of the fight.",
+                "Mobile: you can now swap between attacks that share a button, like the Knife Shotty's shot and swing. Swipe the button to swap, or pick Arrow for Swap Abilities in Settings to get an arrow beside it.",
+                "Mobile fix: the Knife Shotty's knife swing can now be used on phones and tablets.",
+            },
+        },
+        {
+            Version = "0.10.1",
+            Date = "Dec 27",
+            Title = "The Classic King and Gun Skins",
+            Notes = {
+                "New class: the Classic King, the one new players now start with. Resolve makes your King take 1 + 5% less damage from every hit, never less than 1. Stomp hits an enemy next to your King for 5 damage, and your King takes its spot if it dies. Castle swaps your King with any allied piece on the board, teammates included.",
+                "Gun skins are here. The Gun Skin Crate is open in the Shop for 1,000 Gold, or 10 for 8,000, with 14 skins to find. A skin fits every shotgun, and everyone in the match can see it. Equip them in the Armory's Skins tab.",
+                "Gun skins: Blood Moon is the first Epic, with crimson fire, smoke and its own sound. Clockwork is the first Legendary, a machine full of moving gears that packs itself up to reload and counts your shells on a dial.",
+                "Lots of new sounds: pieces striking and getting hurt, shields, heals, smoke, dynamite, bear traps, and many of the bosses' attacks and abilities.",
+                "The Monarch boss now raises his scepter and slams it down for Royal Decree, and his swing is drawn toward the tile he's aiming at.",
+                "New Siege tutorial: the King's Advisor teaches you how to defend the base. It's offered when you pick Siege, and both tutorials can be replayed from the new Tutorials card in Practice.",
+                "Siege: Minsky's Artifacts now have rarities based on their price: Common, Rare, Epic and Legendary. Rarer ones show up less often, and he no longer offers Artifacts you already own.",
+                "Siege: new Artifacts from Minsky. Soul Lantern (175): every 3 kills by you or your summons give you back 1 energy. Piece Offering (200): your summons' kills give you back 1 energy, which is what Hunter's Souvenir used to do.",
+                "Siege: Hunter's Souvenir (400) is reworked. It stacks up to 5 times as you and your summons get kills, and each stack gives your King's shots and abilities 10% more damage.",
+                "Siege: new prices for Silver Stock (150), Worn Cleats (150), Guardian Token (175), Handcrafted Scope (200), Winged Boots (210) and Stealth Cloth (235).",
+                "Siege: enemies get smarter every 20 waves, up to wave 80.",
+                "Siege: from wave 100, a boss comes every 10 waves with 3 Queens at his side.",
+                "Siege: the Inventory has a new Relics tab that shows every Artifact you own.",
+                "Hovering your gun now shows the damage it deals right now, with your upgrades and buffs counted.",
+                "Health bars no longer have a line for every point, so high health is easier to read.",
+            },
+        },
         {
             Version = "0.10.0",
             Date = "Dec 25",

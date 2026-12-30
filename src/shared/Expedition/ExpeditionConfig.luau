@@ -104,11 +104,11 @@ local ExpeditionConfig = {
     Scaling = {
         -- Share of base health added in each Act, rounded up
         HealthByAct = {0, 0.2, 0.4},
-        -- Boss Kings' base health (50, 60, 70 by Act)
-        BOSS_HEALTH = 50,
-        -- Damage added in each Act; Kings get the health only
+        -- Boss fights grow by these instead, in each Act: the boss's and his whole army's health and damage
+        BossHealthByAct = {1, 1.5, 2},
+        BossDamageByAct = {1, 1.25, 1.5},
+        -- Damage added in each Act
         DamageByAct = {0, 1, 2},
-        NO_DAMAGE = {King = true},
         -- Variants with their own stats are never scaled
         FIXED = {Necromancer = true, Regent = true, GuardPawn = true, ArcherBishop = true, ScoutPawn = true,
             GraveKnight = true, ProwlerRook = true, SkirmisherPawn = true, SharpshooterKnight = true, DynamiterPawn = true, FallenKnight = true, SniperBishop = true, Ghost = true, Zombie = true},
@@ -133,28 +133,37 @@ local ExpeditionConfig = {
     -- Cursed Dolls are only sold at Minsky's Market and never dropped; SiegeOnly ones never show up in Expeditions
     Artifacts = {
         MAX = 5,
+        -- An artifact's rarity comes from its price, like Siege's: the highest one whose MinPrice it reaches. Weight is
+        -- the chance of each Shop slot, Elite drop and Artifact chest rolling that rarity. Cursed Dolls have none
+        RARITY_ORDER = {"Common", "Rare", "Epic", "Legendary"},
+        Rarities = {
+            Common = {MinPrice = 0, Weight = 50},
+            Rare = {MinPrice = 60, Weight = 30},
+            Epic = {MinPrice = 80, Weight = 12},
+            Legendary = {MinPrice = 100, Weight = 8},
+        },
         Pool = {
             EnchantedBead = {DisplayName = "Enchanted Bead", Description = "Begin each combat with +1 energy.", Price = 50, ENERGY = 1},
-            HornFlute = {DisplayName = "Horn Flute", Description = "Command more than once per turn.", Price = 70},
+            HornFlute = {DisplayName = "Horn Flute", Description = "Command more than once per turn.", Price = 120},
             GuardianToken = {DisplayName = "Guardian Token", Description = "When a hit would kill you, gain a 7 health shield first. Recharges after 3 Battles.",
-                Price = 80, SHIELD = 7, COOLDOWN = 3},
+                Price = 70, SHIELD = 7, COOLDOWN = 3},
             GuardianTotem = {DisplayName = "Guardian Totem", Description = "When a hit would kill you, revive at 50% health with +1 energy next turn. Shatters after one use.",
-                Price = 80, HEALTH_SHARE = 0.5, ENERGY = 1},
-            HandcraftedScope = {DisplayName = "Handcrafted Scope", Description = "Shotgun +1 range, and its spread is 1 tile narrower.", Price = 60, RANGE = 1, WIDTH = 1},
-            CavalryDrape = {DisplayName = "Cavalry Drape", Description = "Summon more than once per turn.", Price = 70},
+                Price = 100, HEALTH_SHARE = 0.5, ENERGY = 1},
+            HandcraftedScope = {DisplayName = "Handcrafted Scope", Description = "Shotgun +1 range, and its spread is 1 tile narrower.", Price = 80, RANGE = 1, WIDTH = 1},
+            CavalryDrape = {DisplayName = "Cavalry Drape", Description = "Summon more than once per turn.", Price = 120},
             Bandolier = {DisplayName = "Bandolier", Description = "Carry +1 ammo (+2 with the Double Barrel, enough for one more shot).", Price = 40, AMMO = 1},
             MagicEmblem = {DisplayName = "Magic Emblem", Description = "Start each combat with a 2 health shield that lasts until broken.", Price = 50, SHIELD = 2},
-            StealthCloth = {DisplayName = "Stealth Cloth", Description = "Your kills turn you invisible for a turn. Summons' kills don't count.", Price = 60},
+            StealthCloth = {DisplayName = "Stealth Cloth", Description = "Your kills turn you invisible for a turn. Summons' kills don't count.", Price = 85},
             KingsPillow = {DisplayName = "King's Pillow", Description = "Resting heals 15% more.", Price = 40, HEAL_MISSING = 0.15},
             BellowingTrumpet = {DisplayName = "Bellowing Trumpet", Description = "Commands cost 1 energy per 5 tiles.", Price = 60, TILES_PER_ENERGY = 5},
-            BadgeOfHonor = {DisplayName = "Badge of Honor", Description = "Your Pawns promote to a Knight or Bishop on the last row.", Price = 50,
+            BadgeOfHonor = {DisplayName = "Badge of Honor", Description = "Your Pawns promote to a Knight or Bishop on the last row.", Price = 60,
                 PROMOTIONS = {"Knight", "Bishop"}},
-            WingedBoots = {DisplayName = "Winged Boots", Description = "Move twice per turn.", Price = 70, MOVES = 2},
+            WingedBoots = {DisplayName = "Winged Boots", Description = "Move twice per turn.", Price = 80, MOVES = 2},
             SilverHorseshoe = {DisplayName = "Silver Horseshoe", Description = "Gain 25% more Silver.", Price = 50, SILVER = 0.25},
             GoldenToad = {DisplayName = "Golden Toad", Description = "Gain 10% more Gold.", Price = 40, GOLD = 0.1},
-            PristinePocketWatch = {DisplayName = "Pristine Pocket Watch", Description = "Gain +1 energy every 3 turns.", Price = 60, EVERY = 3, ENERGY = 1},
+            PristinePocketWatch = {DisplayName = "Pristine Pocket Watch", Description = "Gain +1 energy every 3 turns.", Price = 50, EVERY = 3, ENERGY = 1},
             RoyalBloodVial = {DisplayName = "Royal Blood Vial", Description = "+3 max health when picked up.", Price = 50, HEALTH = 3},
-            WornCleats = {DisplayName = "Worn Cleats", Description = "Your first move each combat is free.", Price = 40},
+            WornCleats = {DisplayName = "Worn Cleats", Description = "Your first move each turn is free.", Price = 60},
 
             DoubleEdgedDoll = {DisplayName = "Minsky's Double Edged Doll", Description = "Take +1 damage from every hit. Deal +1 damage with your shots and summons.",
                 Price = 50, Cursed = true, TAKEN = 1, DEALT = 1},
@@ -183,8 +192,8 @@ local ExpeditionConfig = {
                 Cursed = true, SiegeOnly = true},
             LiegeDoll = {DisplayName = "Minsky's Liege Doll", Description = "Summoning costs half. Your shotgun deals 5% less damage.",
                 Cursed = true, SiegeOnly = true, COST_SHARE = 0.5},
-            SilverStock = {DisplayName = "Silver Stock", Description = "Your first shot each turn is free.", SiegeOnly = true},
-            GoldenStock = {DisplayName = "Golden Stock", Description = "Shoot twice per turn.", SiegeOnly = true, SHOTS = 2},
+            SilverStock = {DisplayName = "Silver Stock", Description = "Your first shot each turn is free.", Price = 60},
+            GoldenStock = {DisplayName = "Golden Stock", Description = "Shoot twice per turn.", Price = 100, SHOTS = 2},
             PowerClasps = {DisplayName = "Power Clasps", Description = "Gain 3 energy per turn instead of 2.", SiegeOnly = true, ENERGY = 3},
             PieceOffering = {DisplayName = "Piece Offering", Description = "Your summons' kills give you back 1 energy.", SiegeOnly = true, ENERGY = 1},
             -- Each stack takes STACK_KILLS more kills than the last (10, 20, 30, 40, 50) and adds DAMAGE to the King's

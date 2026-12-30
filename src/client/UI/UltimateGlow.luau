@@ -10,7 +10,7 @@ local GLOW_THICKNESS = 4
 local SPIN_SPEED = 220
 
 -- The Ultimate button's look: grayed out while it builds charge, and a glowing border with a shine spinning round it
--- while it's ready (or still in use, like a loaded Winchester)
+-- while it's ready (or still in use, like a loaded Winchester). The Special borrows the glow when a stronger one is ready
 local UltimateGlow = {}
 
 UltimateGlow.__index = UltimateGlow

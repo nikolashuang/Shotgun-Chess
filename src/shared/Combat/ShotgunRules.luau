@@ -376,6 +376,16 @@ end
 
 --FIRING--
 
+-- The class weapons (Slash, Singularity) keep their whole cone up close
+function ShotgunRules.KeepsCone(weapon)
+    return weapon.IsSlash or weapon.IsSingularity
+end
+
+-- Swings of a real blade (the Knife Shotty's): no heat, no slugs, and nobody sidesteps them
+function ShotgunRules.IsMelee(shotType)
+    return shotType == "Knife"
+end
+
 function ShotgunRules.GetAmmoCost(weapon, mode)
     if mode == "Alt" and weapon.AltMode == "Knife" then return 0 end
 
@@ -395,8 +405,7 @@ function ShotgunRules.GetFireResult(kingColumn, kingRow, targetX, targetY, weapo
     local originX, originY = ShotgunRules.GetKingOrigin(kingColumn, kingRow)
 
     local pointBlankColumn, pointBlankRow = ShotgunRules.GetPointBlankTarget(kingColumn, kingRow, targetX, targetY, isBlocking)
-    -- Slash and Singularity keep their whole cone up close
-    if pointBlankColumn and not (weapon.IsSlash or weapon.IsSingularity) then
+    if pointBlankColumn and not ShotgunRules.KeepsCone(weapon) then
         local pellets, hitTiles = nil, nil
 
         -- Piercing blasts go through the adjacent enemy and on in a straight line to max range
@@ -437,6 +446,13 @@ function ShotgunRules.ScaleDamage(amount, scale)
     if not scale or scale == 1 or amount <= 0 then return amount end
 
     return math.max(math.floor(amount * scale + 0.5), 1)
+end
+
+-- Unyielding on a whole attack, rounded up. scale is nil or 1 without it
+function ShotgunRules.BoostDamage(amount, scale)
+    if not scale or scale == 1 or amount <= 0 then return amount end
+
+    return math.ceil(amount * scale)
 end
 
 return ShotgunRules

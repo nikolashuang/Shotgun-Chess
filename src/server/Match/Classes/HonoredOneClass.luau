@@ -120,7 +120,7 @@ function HonoredOneClass:Repulsion(targetX, targetY)
 
     for _, piece in ipairs(targets) do
         local hit = {Piece = piece, Column = piece.Column, Row = piece.Row}
-        match:DamagePiece(piece, match:GetAbilityDamage(self.Side, RepulsionConfig.Damage), self.Side, true)
+        match:DamagePiece(piece, match:GetAbilityAttackDamage(self.Side, RepulsionConfig.Damage), self.Side, true)
         hit.Health = piece.Health
         -- Shown when the red orb reaches it (seconds); a kill is blown away down the blast (a tile, so duels mirror it)
         hit.Delay = distances[piece] / RepulsionConfig.BallSpeed
@@ -147,6 +147,7 @@ function HonoredOneClass:Repulsion(targetX, targetY)
         local distance = math.sqrt((last.Column - king.Column) ^ 2 + (last.Row - king.Row) ^ 2)
         self:Oblivion(distance / RepulsionConfig.BallSpeed)
     end
+    match:SpendAllyBonus(king)
 
     return true
 end
@@ -178,7 +179,7 @@ function HonoredOneClass:PullIn(tiles, damage, pull, getWarpTile)
     for _, piece in ipairs(targets) do
         local hit = {Piece = piece, Column = piece.Column, Row = piece.Row}
 
-        if match:DamagePiece(piece, match:GetAbilityDamage(side, damage), side, true) then
+        if match:DamagePiece(piece, match:GetAbilityAttackDamage(side, damage), side, true) then
             hasKill = true
         end
 
@@ -223,6 +224,7 @@ function HonoredOneClass:MaxSingularity(targetX, targetY)
         return {Column = king.Column + deltaColumn / length * MaxConfig.Radius, Row = king.Row + deltaRow / length * MaxConfig.Radius}
     end)
     self:SendBlast({}, tiles, hits)
+    self.Match:SpendAllyBonus(king)
 
     if hasKill then
         self:DropOrb(endTile.Column, endTile.Row)
@@ -261,7 +263,7 @@ function HonoredOneClass:Singularity(targetX, targetY)
     match:SendAll("HonoredFx", {Kind = "Singularity", Center = {Column = pivotColumn, Row = pivotRow}, Tiles = fxTiles})
 
     -- Kills are sucked into the blue at the middle of the spread; only Max Singularity leaves an orb
-    local hits = self:PullIn(hitTiles, SingularityConfig.Damage + match:GetAllyBonus(king), SingularityConfig.Pull, function()
+    local hits = self:PullIn(hitTiles, SingularityConfig.Damage, SingularityConfig.Pull, function()
         return {Column = pivotColumn, Row = pivotRow}
     end)
 
@@ -302,7 +304,7 @@ function HonoredOneClass:Oblivion(delay)
     end
 
     for _, piece in ipairs(caught) do
-        match:DamagePiece(piece, match:GetAbilityDamage(side, OblivionConfig.Damage), side, true)
+        match:DamagePiece(piece, match:GetAbilityAttackDamage(side, OblivionConfig.Damage), side, true)
 
         -- Everyone sees the pieces vaporize once the blast lands on their screen
         task.delay(OblivionConfig.RevealDelay + delay, function()

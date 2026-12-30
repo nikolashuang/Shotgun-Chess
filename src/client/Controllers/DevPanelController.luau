@@ -39,7 +39,7 @@ local function GetGiftableSkins()
     return list
 end
 
--- Gift gold or any skin to a player in this server; the server answers with what happened
+-- Gift gold, any skin or the Early Access pass to a player in this server; the server answers with what happened
 local function BindGifts(panel, status)
     local nameBox = panel:WaitForChild("GiftName")
     local amountBox = panel:WaitForChild("GiftGoldAmount")
@@ -76,6 +76,14 @@ local function BindGifts(panel, status)
 
         DevRemote:FireServer("GiftSkin", nameBox.Text, skin.Kind, skin.Name)
         status.Text = "Sending..."
+    end)
+
+    -- Apart from the rest, so a place without the button yet still starts up
+    task.spawn(function()
+        panel:WaitForChild("GiftPassButton").Activated:Connect(function()
+            DevRemote:FireServer("GiftPass", nameBox.Text)
+            status.Text = "Sending..."
+        end)
     end)
 
     DevRemote.OnClientEvent:Connect(function(action, message)

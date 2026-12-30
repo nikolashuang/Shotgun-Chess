@@ -539,6 +539,11 @@ function BanditEffectsController.PlaySwing(kingRig, swing)
     local fromColumn, fromRow = kingRig.Column, kingRig.Row
     kingRig.Column, kingRig.Row = swing.Column, swing.Row
 
+    -- A King who has moved again since (a dash can come before the chain is done) is left where he went
+    local function IsHeld()
+        return kingRig.Rig.Parent ~= nil and kingRig.Column == swing.Column and kingRig.Row == swing.Row
+    end
+
     -- The damage comes in before the throw; he only flinches once the chain hits
     SoundController.Stop("PieceHurt")
     if kingRig.Sprite.Anim == "Hit" then
@@ -549,7 +554,9 @@ function BanditEffectsController.PlaySwing(kingRig, swing)
         local bandit = PieceController.Get(swing.BanditId)
 
         if not bandit or not layer then
-            kingRig:SetTile(swing.Column, swing.Row)
+            if IsHeld() then
+                kingRig:SetTile(swing.Column, swing.Row)
+            end
             return
         end
 
@@ -607,6 +614,8 @@ function BanditEffectsController.PlaySwing(kingRig, swing)
                     SoundController.Play("PieceHurt")
                 end
 
+                if not IsHeld() then break end
+
                 local wrapped = math.min((elapsed - throwTime) / wrapTime, 1)
                 local swung = math.max(elapsed - swingStart, 0) / swingTime
                 local eased = TweenService:GetValue(swung, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
@@ -621,8 +630,8 @@ function BanditEffectsController.PlaySwing(kingRig, swing)
             else
                 if not hasLanded then
                     hasLanded = true
-                    -- Moved again since, he's left to that
-                    if kingRig.Rig.Parent and kingRig.Column == swing.Column and kingRig.Row == swing.Row then
+
+                    if IsHeld() then
                         kingRig:SetTile(swing.Column, swing.Row)
                         SoundController.Play("PieceMove")
                     end

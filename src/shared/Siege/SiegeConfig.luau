@@ -6,6 +6,7 @@ local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
 local BoardRules = require(ReplicatedStorage.Shared.Board.BoardRules)
 local PieceRules = require(ReplicatedStorage.Shared.Board.PieceRules)
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
+local ArtifactRarity = require(ReplicatedStorage.Shared.Expedition.ArtifactRarity)
 
 local SiegeConfig = {
     -- The run ends when the base or every King falls
@@ -183,8 +184,8 @@ local SiegeConfig = {
 
     -- Special shells sold by Markel, carried in the Inventory apart from the bag. A picked slug is what Reload loads
     Slugs = {
-        -- Poison is a burn of POISON of the piece's max health a turn: a new hit restarts it
-        Venomous = {DisplayName = "Venomous Slugs", Description = "Poisons what it hits: 20% of its max health a turn for 3 turns. A new hit restarts it. Bosses take 70% less.", POISON = 0.2, TURNS = 3},
+        -- Poison deals its turns left as damage each turn, and every hit adds TURNS more
+        Venomous = {DisplayName = "Venomous Slugs", Description = "Each hit adds 3 turns of poison, which deals 1 damage a turn for every turn left.", TURNS = 3},
         -- Every piece hit blows up: itself for HIT_DAMAGE + HIT_SHARE of its max health, the enemies around it for
         -- BLAST_DAMAGE + BLAST_SHARE of theirs plus the shot's damage on the piece hit
         Explosive = {DisplayName = "Explosive Slugs", Description = "Every piece hit explodes: it takes 10 + 75% of its max health on top of the shot, and enemies around it take 5 + 50% of their max health + the shot's damage. Bosses take 70% less from the explosion.",
@@ -265,7 +266,6 @@ local SiegeConfig = {
         },
         Descriptions = {
             GuardianToken = "When a hit would kill you, gain a 10 health shield first. Recharges every intermission.",
-            WornCleats = "Your first move each turn is free.",
             DoubleEdgedDoll = "Deal and take 10% more damage from every source.",
             PuppeteerDoll = "Every Command costs 1 energy. Summons deal 10% less damage and your shotgun 5% less.",
         },
@@ -664,16 +664,8 @@ end
 -- nil for the dolls, which roll on their own
 function SiegeConfig.GetArtifactRarity(name)
     local price = SiegeConfig.Minsky.Artifacts[name]
-    local rarity = nil
-    if not price then return nil end
 
-    for _, tier in ipairs(SiegeConfig.Minsky.RARITY_ORDER) do
-        if price >= SiegeConfig.Minsky.Rarities[tier].MinPrice then
-            rarity = tier
-        end
-    end
-
-    return rarity
+    return price and ArtifactRarity.Get(price, SiegeConfig.Minsky)
 end
 
 -- The Hunter's Souvenir after this many kills: its stacks, the kills towards the next one, and how many that one takes

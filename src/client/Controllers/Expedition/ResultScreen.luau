@@ -2,6 +2,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local ExpeditionConfig = require(ReplicatedStorage.Shared.Expedition.ExpeditionConfig)
 local ExpeditionArt = require(ReplicatedStorage.Shared.Expedition.ExpeditionArt)
+local ExpeditionRules = require(ReplicatedStorage.Shared.Expedition.ExpeditionRules)
+local SkinConfig = require(ReplicatedStorage.Shared.Skins.SkinConfig)
 local ArtifactTooltip = require(script.Parent.Parent.Parent.UI.ArtifactTooltip)
 local ExpeditionRun = require(script.Parent.ExpeditionRun)
 local ExpeditionUI = require(script.Parent.ExpeditionUI)
@@ -85,6 +87,7 @@ local function ShowLoot(summary)
     resultLoot.Item:SetAttribute("Artifact", name)
     ExpeditionArt.SetArtifactIcon(resultLoot.Item, name)
     resultLoot.Title.Text = artifact and artifact.DisplayName or name
+    resultLoot.Title.TextColor3 = SkinConfig.Rarities[ExpeditionRules.GetArtifactRarity(name) or "Common"].Color
     resultLoot.Hint.Text = summary.LootFull and "Artifacts full: taking it swaps one out" or "Hover to read it"
     SetLootTaken(false)
 end

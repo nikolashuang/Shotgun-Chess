@@ -9,6 +9,7 @@ local CrtController = require(script.Parent.CrtController)
 local SpeedController = require(script.Parent.SpeedController)
 local ProfileController = require(script.Parent.ProfileController)
 local TouchInput = require(script.Parent.Parent.UI.TouchInput)
+local AbilitySwap = require(script.Parent.Parent.UI.AbilitySwap)
 local ShotgunController = require(script.Parent.ShotgunController)
 
 local ProfileRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("ProfileRemote")
@@ -236,6 +237,42 @@ local function BindDoubleTapFire()
     SetDoubleTapFire(SettingsConfig.DEFAULTS.DoubleTapFire)
 end
 
+-- Mobile only too: a copy of the Double Tap to Fire row, one row further down
+local function BindAbilitySwap()
+    local doubleTapRow = gameplayPage:WaitForChild("DoubleTapFire")
+    local rowStep = doubleTapRow.Position.Y.Scale - gameplayPage:WaitForChild("Speed").Position.Y.Scale
+    local swapRow = doubleTapRow:Clone()
+    swapRow.Name = "AbilitySwap"
+    swapRow.Position += UDim2.fromScale(0, math.abs(rowStep))
+    swapRow.Label.Text = "Swap Abilities"
+    swapRow.Parent = gameplayPage
+
+    local swapOptions = SettingsConfig.OPTIONS.AbilitySwap
+
+    local function StepSwap(direction)
+        local index = table.find(swapOptions, AbilitySwap.Mode) or 1
+
+        AbilitySwap.SetMode(swapOptions[(index - 1 + direction) % #swapOptions + 1])
+        ProfileRemote:FireServer("SetSetting", "AbilitySwap", AbilitySwap.Mode)
+    end
+
+    swapRow.Previous.Activated:Connect(function()
+        StepSwap(-1)
+    end)
+    swapRow.Next.Activated:Connect(function()
+        StepSwap(1)
+    end)
+
+    local function UpdateSwapRow()
+        swapRow.Visible = TouchInput.IsTouchDevice()
+        swapRow.Value.Text = AbilitySwap.Mode
+    end
+
+    UpdateSwapRow()
+    TouchInput.Changed:Connect(UpdateSwapRow)
+    AbilitySwap.Changed:Connect(UpdateSwapRow)
+end
+
 local function BindSpeed()
     local row = gameplayPage:WaitForChild("Speed")
     local value = row:WaitForChild("Value")
@@ -291,6 +328,7 @@ function SettingsController.Init(inputController)
     BindCrt()
     BindSpeed()
     BindDoubleTapFire()
+    BindAbilitySwap()
 
     for _, page in ipairs({settingsPage, gameplayPage, keybindsPage}) do
         page:WaitForChild("CloseButton").Activated:Connect(SettingsController.Close)
@@ -338,6 +376,10 @@ function SettingsController.Init(inputController)
 
         if typeof(saved.DoubleTapFire) == "boolean" then
             SetDoubleTapFire(saved.DoubleTapFire)
+        end
+
+        if saved.AbilitySwap then
+            AbilitySwap.SetMode(saved.AbilitySwap)
         end
 
         if saved.Speed and saved.Speed ~= SpeedController.Mode then

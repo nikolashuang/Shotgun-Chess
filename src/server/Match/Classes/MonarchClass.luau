@@ -1,12 +1,11 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
-local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 
 local MonarchConfig = ClassConfig.Classes.Monarch
 
 -- Loyalty makes every Queen cheaper, Morale shields every allied King and piece for a few turns,
--- Unyielding gives every allied King and piece extra damage on their next attack
+-- Unyielding boosts the next attack of every allied King and piece, whatever that attack is
 local MonarchClass = {}
 
 MonarchClass.__index = MonarchClass
@@ -78,7 +77,7 @@ function MonarchClass:Special()
     return true
 end
 
--- The King's own shots get the bonus too, so it can be cast with no pieces out; pieces summoned later don't get it
+-- The King's own attacks get the boost too, so it can be cast with no pieces out; pieces summoned later don't get it
 function MonarchClass:Ultimate()
     self.Empowered[self.Side.King] = true
 
@@ -90,15 +89,9 @@ function MonarchClass:Ultimate()
     return true
 end
 
--- Worked out from the King's shotgun as it is now, so upgrades count
-function MonarchClass:GetUnyieldingDamage()
-    local king = self.Side.King
-
-    return math.ceil(ShotgunRules.GetShellDamage(king.Shotgun, king.DamageBonus) * MonarchConfig.Unyielding.DamageShare)
-end
-
-function MonarchClass:GetAllyDamageBonus(unit)
-    return self.Empowered[unit] and self:GetUnyieldingDamage() or 0
+-- Share of its own damage a unit's next attack gains
+function MonarchClass:GetAllyDamageShare(unit)
+    return self.Empowered[unit] and MonarchConfig.Unyielding.DamageShare or 0
 end
 
 -- Each unit keeps Unyielding until it attacks, hit or miss

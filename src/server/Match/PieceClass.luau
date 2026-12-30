@@ -1,6 +1,9 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
+local CombatConfig = require(ReplicatedStorage.Shared.Combat.CombatConfig)
+
+local BleedConfig = CombatConfig.Bleed
 
 local PieceClass = {}
 
@@ -26,6 +29,10 @@ function PieceClass.new(id, pieceType, team, column, row)
     -- Minsky's Flame Doll; a new burn restarts rather than stacks
     self.BurnDamage = 0
     self.BurnTurns = 0
+    -- Deals its turns left as damage, so it's strongest when it's fresh (Siege's Venomous Slugs)
+    self.PoisonTurns = 0
+    -- Share of the poison that gets through (bosses resist it)
+    self.PoisonScale = 1
     -- Can't move, but can still do everything else (the Bandit boss's Cripple, the Hunter boss's traps, the Gunslinger
     -- boss's lasso)
     self.CrippleTurns = 0
@@ -58,7 +65,8 @@ end
 -- Returns the health actually lost
 function PieceClass:TakeDamage(amount)
     local dealt = math.min(amount, self.Health)
-    self.Health -= dealt
+    -- Wanderer's Path and its bleeds deal tenths of a point; rounding keeps the sums exact
+    self.Health = math.round((self.Health - dealt) * 10) / 10
 
     return dealt
 end
@@ -67,10 +75,24 @@ function PieceClass:IsAlive()
     return self.Health > 0
 end
 
--- Reapplying refreshes the bleed instead of stacking it; a shorter one never cuts a longer one off
-function PieceClass:ApplyBleed(damage, turns)
+-- What a bleed takes each turn, to a tenth of a point. share is of max health, the usual one when nil
+function PieceClass:GetBleedDamage(share)
+    local damage = self.MaxHealth * (share or BleedConfig.SHARE)
+
+    -- Bosses are the only Kings with no shotgun
+    if self.Type == "King" and self.hasNoGun then
+        damage *= 1 - BleedConfig.BOSS_RESISTANCE
+    end
+
+    return math.max(math.round(damage * 10) / 10, BleedConfig.MIN_DAMAGE)
+end
+
+-- Bleeding again adds its turns to the ones left; the damage doesn't stack, the stronger bleed's counts for all of them
+function PieceClass:ApplyBleed(turns, share)
+    local damage = self:GetBleedDamage(share)
+
     self.BleedDamage = self.BleedTurns > 0 and math.max(self.BleedDamage, damage) or damage
-    self.BleedTurns = math.max(self.BleedTurns, turns)
+    self.BleedTurns += turns
 end
 
 -- onTurn is the match's turn, so being caught during its own turn doesn't use the Cripple up before the next one
@@ -112,11 +134,17 @@ function PieceClass:ApplyBurn(damage, turns)
     self.BurnTurns = turns
 end
 
-function PieceClass:IsBleeding()
-    return self.BleedTurns > 0 or self.BurnTurns > 0
+-- Every new hit adds its turns to the ones left, and so to the damage
+function PieceClass:ApplyPoison(turns, scale)
+    self.PoisonTurns += turns
+    self.PoisonScale = scale
 end
 
--- Bleed and burn tick together
+function PieceClass:IsBleeding()
+    return self.BleedTurns > 0 or self.BurnTurns > 0 or self.PoisonTurns > 0
+end
+
+-- Bleed, burn and poison tick together
 function PieceClass:TickBleed()
     local damage = 0
 
@@ -128,6 +156,11 @@ function PieceClass:TickBleed()
     if self.BurnTurns > 0 then
         self.BurnTurns -= 1
         damage += self.BurnDamage
+    end
+
+    if self.PoisonTurns > 0 then
+        damage += math.max(math.round(self.PoisonTurns * self.PoisonScale), 1)
+        self.PoisonTurns -= 1
     end
 
     return damage

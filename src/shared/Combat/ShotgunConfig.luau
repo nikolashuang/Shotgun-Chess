@@ -106,7 +106,6 @@ local ShotgunConfig = {
             AltMode = "Knife",
             Knife = {
                 Damage = 5,
-                BleedDamage = 1,
                 BleedTurns = 3,
             },
         },

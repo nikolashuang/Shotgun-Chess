@@ -22,6 +22,7 @@ ReaperBoss.__index = ReaperBoss
 
 -- Shared with the Monarch boss
 ReaperBoss.Scale = MonarchBoss.Scale
+ReaperBoss.ScaleDamage = MonarchBoss.ScaleDamage
 ReaperBoss.SendScale = MonarchBoss.SendScale
 ReaperBoss.GetPieceStats = MonarchBoss.GetPieceStats
 ReaperBoss.StepTo = MonarchBoss.StepTo
@@ -32,7 +33,7 @@ ReaperBoss.GetArmyPoints = MonarchBoss.GetArmyPoints
 ReaperBoss.StrikeTile = MonarchBoss.StrikeTile
 ReaperBoss.GetSlashTiles = MonarchBoss.GetSlashTiles
 
--- scale grows with the party (BossConfig.GetScale), playerCount brings its extra pieces
+-- scale grows with the party (BossConfig.GetScale), playerCount sets his own health and brings the extra pieces
 function ReaperBoss.GetEnemies(scale, playerCount)
     local enemies = {
         {
@@ -40,7 +41,7 @@ function ReaperBoss.GetEnemies(scale, playerCount)
             Column = Config.TILE[1],
             Row = Config.TILE[2],
             Class = Config.Class,
-            MaxHealth = BossConfig.Scale(Config.HEALTH, scale),
+            MaxHealth = BossConfig.GetBossHealth(Config.HEALTH, playerCount),
             DamageBonus = 0,
             -- A scythe, not a shotgun: the enemy AI never plans a shot for him
             NoGun = true,
@@ -70,6 +71,8 @@ function ReaperBoss.new(scale)
     self.Match = nil
     self.King = nil
     self.PlayerScale = scale
+    -- His damage's growth on top of the party's (Expedition's Acts)
+    self.ActScale = 1
 
     -- Souls on the board he can take, filled by the match (MatchClass:DropSoul)
     self.Souls = {}
@@ -131,10 +134,11 @@ function ReaperBoss:IsWindingUp()
     return self.Attack ~= nil
 end
 
--- tiles is a list of {Column, Row}
-function ReaperBoss:SendEffect(kind, tiles)
+-- tiles is a list of {Column, Row}; from is the tile it plays on, his own when nil
+function ReaperBoss:SendEffect(kind, tiles, from)
     local king = self.King
-    self.Match:SendAll("ReaperFx", {Kind = kind, KingId = king.Id, Column = king.Column, Row = king.Row, Tiles = tiles})
+    local origin = from or king
+    self.Match:SendAll("ReaperFx", {Kind = kind, KingId = king.Id, Column = origin.Column, Row = origin.Row, Tiles = tiles})
 end
 
 --SOUL BAR--
@@ -623,7 +627,7 @@ function ReaperBoss:AimAttack()
         local value = self:GetTargetValue(tiles) * attack.DAMAGE
 
         if value > 0 and (not best or value > best.Value) then
-            best = {Name = name, Damage = self:Scale(attack.DAMAGE), Tiles = tiles, Value = value, Aim = aim}
+            best = {Name = name, Damage = self:ScaleDamage(attack.DAMAGE), Tiles = tiles, Value = value, Aim = aim}
         end
     end
 
@@ -646,6 +650,8 @@ function ReaperBoss:AimAttack()
     -- Cleave starts it too, so every hit is followed by a turn to breathe
     self.AttackReadyTurn = match.Turn + Config.Slash.COOLDOWN + 1
 
+    -- Wind Weaver can move him before it lands, but not the marked tiles
+    best.From = {Column = self.King.Column, Row = self.King.Row}
     self.Attack = best
     self.King.isResting = true
 end
@@ -658,7 +664,7 @@ function ReaperBoss:ResolveAttack()
 
     if not attack or self.King:IsStunned() then return end
 
-    self:SendEffect(attack.Name, {attack.Aim})
+    self:SendEffect(attack.Name, {attack.Aim}, attack.From)
 
     local struck = {}
     local dealt = 0

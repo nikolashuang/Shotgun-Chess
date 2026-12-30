@@ -5,18 +5,21 @@ local GuiService = game:GetService("GuiService")
 
 local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
+local EarlyAccessConfig = require(ReplicatedStorage.Shared.Player.EarlyAccessConfig)
 local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local DisgracedEffectsConfig = require(ReplicatedStorage.Shared.Sprites.DisgracedEffectsConfig)
 local HonoredSingularityConfig = require(ReplicatedStorage.Shared.Sprites.HonoredSingularityConfig)
 local ArmoryArt = require(ReplicatedStorage.Shared.UI.ArmoryArt)
 local SkinConfig = require(ReplicatedStorage.Shared.Skins.SkinConfig)
 local AtlasImage = require(script.Parent.Parent.UI.AtlasImage)
+local AbilitySwap = require(script.Parent.Parent.UI.AbilitySwap)
 local GunPreview = require(script.Parent.Parent.UI.GunPreview)
 local AnimatedSpriteClass = require(script.Parent.Parent.UI.AnimatedSpriteClass)
 local PlayerCard = require(script.Parent.Parent.UI.PlayerCard)
 local ProfileController = require(script.Parent.ProfileController)
 local BoardSkinController = require(script.Parent.BoardSkinController)
 local IndexController = require(script.Parent.IndexController)
+local EarlyAccessController = require(script.Parent.EarlyAccessController)
 
 local LoadoutRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("LoadoutRemote")
 
@@ -71,6 +74,14 @@ local function IsOver(gui, position)
     return position.X >= corner.X and position.Y >= corner.Y and position.X <= corner.X + size.X and position.Y <= corner.Y + size.Y
 end
 
+-- Developer-only classes are red and Early Access ones gold; the rest take the usual color
+local function GetClassColor(name, usualColor)
+    if ClassConfig.IsDevOnly(name) then return DEV_COLOR end
+    if EarlyAccessConfig.IsEarlyClass(name) then return EarlyAccessConfig.NAME_COLOR end
+
+    return usualColor
+end
+
 -- Ability text is "Name: description"
 local function SplitAbility(text)
     local name, description = string.match(text, "^(.-):%s*(.*)$")
@@ -83,7 +94,7 @@ local function ShowClass()
     local class = name and ClassConfig.Classes[name]
 
     classBar.Label.Text = class and class.DisplayName or "No Class"
-    classBar.Label.TextColor3 = ClassConfig.IsDevOnly(name) and DEV_COLOR or DEFAULT_COLOR
+    classBar.Label.TextColor3 = GetClassColor(name, DEFAULT_COLOR)
     kingPreview:SetOutfit(class and name or nil)
     kingCaption.Text = class and class.DisplayName .. " outfit" or "Classic"
 
@@ -94,7 +105,7 @@ local function ShowClass()
             local title, description = SplitAbility(class[kind])
 
             row.Text.Title.Text = title
-            row.Text.Body.Text = description
+            row.Text.Body.Text = AbilitySwap.GetText(description)
             ArmoryArt.SetIcon(row.IconBox.Icon, name .. kind)
         else
             row.Text.Title.Text = "Locked"
@@ -114,8 +125,9 @@ local function ShowShotgun()
     end
 
     -- The dev classes fight with their own weapon whatever shotgun is equipped: it's named in red and can't be swapped
-    local classWeapon = ShotgunRules.GetWeapon(name, player:GetAttribute("Class"))
-    local isClassWeapon = classWeapon.IsSlash == true or classWeapon.IsSingularity == true
+    local className = player:GetAttribute("Class")
+    local classWeapon = ShotgunRules.GetWeapon(name, className)
+    local isClassWeapon = ClassConfig.IsDevOnly(className)
 
     shotgunBar.Label.Text = isClassWeapon and classWeapon.DisplayName or weapon.DisplayName
     shotgunBar.Label.TextColor3 = isClassWeapon and DEV_COLOR or DEFAULT_COLOR
@@ -158,14 +170,21 @@ local function FillDropdown(dropdown)
         option.Size = UDim2.new(1, 0, 0, height)
         option.Label.Text = entry.DisplayName
         option.Label.TextColor3 = entry.Name == equipped and EQUIPPED_COLOR or DEFAULT_COLOR
-        if dropdown.Kind == "Class" and ClassConfig.IsDevOnly(entry.Name) then
-            option.Label.TextColor3 = DEV_COLOR
+        if dropdown.Kind == "Class" then
+            option.Label.TextColor3 = GetClassColor(entry.Name, option.Label.TextColor3)
+        end
+
+        local isLocked = dropdown.Kind == "Class" and not EarlyAccessConfig.CanUseClass(player, entry.Name)
+        if isLocked then
+            option.Label.Text = entry.DisplayName .. " (Early Access)"
         end
         option.Visible = true
         option.Parent = dropdown.List
 
         option.Activated:Connect(function()
-            if entry.Name ~= equipped then
+            if isLocked then
+                EarlyAccessController.Prompt()
+            elseif entry.Name ~= equipped then
                 LoadoutRemote:FireServer("Equip", dropdown.Kind, entry.Name)
             end
 
@@ -433,6 +452,7 @@ function ArmoryController.Init()
     player:GetAttributeChangedSignal("GunSkin"):Connect(ShowSkins)
     player:GetAttributeChangedSignal("BoardSkin"):Connect(ShowSkins)
     ProfileController.OnChanged(ShowSkins)
+    AbilitySwap.Changed:Connect(ShowClass)
     ShowClass()
     ShowShotgun()
     ShowSkins()

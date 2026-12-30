@@ -33,6 +33,7 @@ local ClassComponents = {
     Gunslinger = require(script.Parent.Classes.GunslingerClass),
     Outlaw = require(script.Parent.Classes.OutlawClass),
     Monarch = require(script.Parent.Classes.MonarchClass),
+    Ronin = require(script.Parent.Classes.RoninClass),
     HonoredOne = require(script.Parent.Classes.HonoredOneClass),
     DisgracedOne = require(script.Parent.Classes.DisgracedOneClass),
 }
@@ -366,14 +367,15 @@ function MatchClass:CallAbility(side, method, ...)
 end
 
 -- Unyielding on a unit, from any Monarch on its team
-function MatchClass:GetAllyBonus(unit)
-    local bonus = 0
+-- What its next attack's damage is multiplied by (ShotgunRules.BoostDamage)
+function MatchClass:GetAllyScale(unit)
+    local scale = 1
 
     for _, side in ipairs(self:GetTeamSides(unit.Team)) do
-        bonus += self:CallAbility(side, "GetAllyDamageBonus", unit) or 0
+        scale += self:CallAbility(side, "GetAllyDamageShare", unit) or 0
     end
 
-    return bonus
+    return scale
 end
 
 -- Unyielding is used up by the attack, hit or miss
@@ -508,12 +510,12 @@ function MatchClass:GetTurnState(side)
         CanResume = self:CanResumeTurn(side),
         -- Co-op and 2v2: who on this side's team has ended their turn, shown under End Turn
         EndedTurn = self:GetEndedPlayers(side),
-        KingShield = (side.King.Shield or 0) + (side.King.LastingShield or 0),
+        KingShield = (side.King.WanderShield or 0) + (side.King.Shield or 0) + (side.King.LastingShield or 0),
         -- Under the Stealth Cloth, or unseen in one of the Hunter boss's bushes
         KingHidden = self:IsKingHidden(side.King) or side.King.isInCover == true,
         NextShotBonus = side.NextShotBonus,
         DamageBonus = side.King.DamageBonus,
-        KingDamageBonus = self:GetAllyBonus(side.King),
+        KingDamageScale = self:GetAllyScale(side.King),
         SummonDamageBonus = side.SummonBonus and side.SummonBonus.Damage or 0,
         -- Siege's dolls scale the King's and summons' hits, so the damage previews do too
         ShotScale = side.ShotScale,
@@ -599,8 +601,9 @@ function MatchClass:SyncStatus()
         end
 
         -- Unyielding shows its extra damage instead of turns: a Monarch's on his team, or the Monarch boss's on his army
-        -- A King's gun adds it to each blast
-        turns.Unyielding = self:GetAllyBonus(unit) * (unit.Shotgun and unit.Shotgun.Blasts or 1) + (unit.UnyieldingDamage or 0)
+        -- A King's is what a point blank shot gains
+        local attackDamage = unit.Shotgun and ShotgunRules.GetShellDamage(unit.Shotgun, unit.DamageBonus) * (unit.Shotgun.Blasts or 1) or unit:GetDamage()
+        turns.Unyielding = ShotgunRules.BoostDamage(attackDamage, self:GetAllyScale(unit)) - attackDamage + (unit.UnyieldingDamage or 0)
         isChanged = isChanged or (shown.Unyielding or 0) ~= turns.Unyielding
 
         if isChanged then
@@ -784,10 +787,12 @@ function MatchClass:SaveState()
             HasMoved = side.HasMoved,
             MovesMade = side.MovesMade,
             FreeMoves = side.FreeMoves,
+            ShotsFired = side.ShotsFired,
             UsedActions = usedActions,
             TurnsTaken = side.TurnsTaken,
             BonusEnergy = side.BonusEnergy,
             NextShotBonus = side.NextShotBonus,
+            Ability = self:CallAbility(side, "SaveState"),
         },
         King = GetSavedStatus(king, {Column = king.Column, Row = king.Row, Health = king.Health, Ammo = king.Ammo, StunnedOnTurn = king.StunnedOnTurn}),
         Pieces = pieces,
@@ -809,6 +814,7 @@ function MatchClass:RestoreTurn(side)
     side.HasMoved = saved.HasMoved
     side.MovesMade = saved.MovesMade
     side.FreeMoves = saved.FreeMoves
+    side.ShotsFired = saved.ShotsFired or 0
     side.TurnsTaken = saved.TurnsTaken
     side.BonusEnergy = saved.BonusEnergy
     side.NextShotBonus = saved.NextShotBonus
@@ -816,6 +822,10 @@ function MatchClass:RestoreTurn(side)
 
     for _, action in ipairs(saved.UsedActions) do
         side.UsedActions[action] = true
+    end
+
+    if saved.Ability then
+        self:CallAbility(side, "RestoreState", saved.Ability)
     end
 
     self.TurnStartedAt = time()
@@ -1243,6 +1253,12 @@ function MatchClass:GetAbilityDamage(side, amount)
     return ScaleDamage(amount, side.AbilityScale)
 end
 
+-- The same for an ability that's an attack of his own (not a trap or an Altar going off), with Unyielding on it. The
+-- ability spends it once every target is hit (SpendAllyBonus)
+function MatchClass:GetAbilityAttackDamage(side, amount)
+    return self:GetAbilityDamage(side, ShotgunRules.BoostDamage(amount, self:GetAllyScale(side.King)))
+end
+
 -- attacker is the side dealing the damage, if any; isKingHit marks damage that builds that side's ultimate charge:
 -- its King's own weapons (shotgun, knife, bleed, revolver) and attacks by the pieces it summoned
 -- fromRow is the row the hit comes from, for a Guard Pawn's shield (nil for hits it can't block)
@@ -1444,9 +1460,19 @@ function MatchClass:TrampleSouls(unit)
     self:SendAll("SoulsRemoved", trampled)
 end
 
--- Shields soak up damage before health: Morale and Rally shields first (Shield), then ones that last until broken
--- (LastingShield: Magic Emblem, Guardian Token); returns the damage left over
-local SHIELDS = {"Shield", "LastingShield"}
+-- Shields soak up damage before health: Wanderer's Path's first (WanderShield), then Morale and Rally shields (Shield),
+-- then ones that last until broken (LastingShield: Magic Emblem, Guardian Token); returns the damage left over
+local SHIELDS = {"WanderShield", "Shield", "LastingShield"}
+
+local function GetTotalShield(unit)
+    local total = 0
+
+    for _, field in ipairs(SHIELDS) do
+        total += unit[field] or 0
+    end
+
+    return total
+end
 
 function MatchClass:AbsorbShield(unit, amount)
     local isChanged = false
@@ -1464,13 +1490,22 @@ function MatchClass:AbsorbShield(unit, amount)
         self:SendShield(unit)
     end
 
+    -- Wanderer's Path (Ronin) puts a shield up to meet the damage that got through
+    if amount > 0 and unit.Type == "King" then
+        for _, side in pairs(self.Sides) do
+            if side.King == unit and self:CallAbility(side, "RaiseShield") then
+                return self:AbsorbShield(unit, amount)
+            end
+        end
+    end
+
     return amount
 end
 
 -- Each player sees their own King's shield through its own event, since it isn't one of their pieces
 function MatchClass:SendShield(unit)
     for _, side in pairs(self.Sides) do
-        local shield = (unit.Shield or 0) + (unit.LastingShield or 0)
+        local shield = GetTotalShield(unit)
 
         if unit == side.King then
             side:Send("KingShielded", shield)
@@ -1774,8 +1809,7 @@ end
 function MatchClass:ApplyTurnArtifacts(side)
     side.TurnsTaken += 1
 
-    -- Siege's Worn Cleats free the first move of every turn, not just the first of the fight
-    if self.Rules and self.Rules.FreeMoveEveryTurn and self:HasArtifact("WornCleats", side) then
+    if self:HasArtifact("WornCleats", side) then
         side.FreeMoves = 1
     end
 
@@ -1804,7 +1838,7 @@ function MatchClass:IsRepeatable(action, side)
     return artifact ~= nil and self:HasArtifact(artifact, side)
 end
 
--- Worn Cleats make the first move free; the Shackled Doll makes every other one dearer
+-- Worn Cleats make each turn's first move free; the Shackled Doll makes every other one dearer
 function MatchClass:GetMoveCost(side)
     if (side.FreeMoves or 0) > 0 then return 0 end
     if self:HasArtifact("ShackledDoll", side) then return ArtifactPool.ShackledDoll.MOVE_COST end
@@ -2326,7 +2360,9 @@ function MatchClass:Fire(side, targetX, targetY, mode)
 
     local pellets, hitTiles, shotType = king:GetShot(targetX, targetY, mode, IsBlocking)
     if not pellets then return end
-    if shotType ~= "Knife" and self:IsOverheated(side) then return end
+
+    local isMelee = ShotgunRules.IsMelee(shotType)
+    if not isMelee and self:IsOverheated(side) then return end
 
     local targets = {}
 
@@ -2339,8 +2375,8 @@ function MatchClass:Fire(side, targetX, targetY, mode)
         if IsEnemyTile(tile.Column, tile.Row) and IsHit(tile.Column, tile.Row) then
             local piece = self:GetPieceAt(tile.Column, tile.Row)
 
-            -- A Skirmisher may sidestep a shot (not the knife); a Guard Pawn's shield is hit in DamagePiece
-            local isDodged = shotType ~= "Knife" and not self:IsShieldBlocked(piece, king.Row) and self:TryDodge(piece)
+            -- A Skirmisher may sidestep a shot (not a blade); a Guard Pawn's shield is hit in DamagePiece
+            local isDodged = not isMelee and not self:IsShieldBlocked(piece, king.Row) and self:TryDodge(piece)
 
             -- The Altar covers several tiles of a blast but is only hit once
             if not isDodged and not table.find(targets, piece) then
@@ -2349,13 +2385,13 @@ function MatchClass:Fire(side, targetX, targetY, mode)
         end
     end
 
-    if shotType == "Knife" and #targets == 0 then return end
+    if isMelee and #targets == 0 then return end
 
     local weapon = king.Shotgun
     -- Siege: special slugs loaded for this shot ({type = count}), nil for plain shells
     local slugs = nil
     local shotShells = ShotgunRules.GetAmmoCost(weapon, mode)
-    if shotType ~= "Knife" and self.Rules and self.Rules.SpendSlugs then
+    if not isMelee and self.Rules and self.Rules.SpendSlugs then
         slugs = self.Rules:SpendSlugs(side, shotShells)
     end
     local damaged = {}
@@ -2375,9 +2411,6 @@ function MatchClass:Fire(side, targetX, targetY, mode)
     for _, piece in ipairs(targets) do
         bonuses[piece] = side.NextShotBonus + (self:CallAbility(side, "GetHitBonus", piece) or 0)
 
-        -- Unyielding (Monarch) adds to the King's own hits too
-        bonuses[piece] += self:GetAllyBonus(king)
-
         bonuses[piece] += king.DamageBonus
         bonuses[piece] *= blasts
 
@@ -2391,6 +2424,7 @@ function MatchClass:Fire(side, targetX, targetY, mode)
 
     -- A kill that adds a Hunter's Souvenir stack only counts from the next shot
     local shotScale = side.ShotScale
+    local allyScale = self:GetAllyScale(king)
 
     for _, piece in ipairs(targets) do
         local column, row = piece.Column, piece.Row
@@ -2402,6 +2436,10 @@ function MatchClass:Fire(side, targetX, targetY, mode)
             hitDamage += self.Rules:GetSlugDamage(slugs, hitDamage, shotShells)
         end
 
+        -- Unyielding (Monarch) boosts the King's own hits too
+        hitDamage = ShotgunRules.BoostDamage(hitDamage, allyScale)
+        -- Wanderer's Path (Ronin)
+        hitDamage = self:CallAbility(side, "ScaleHit", hitDamage) or hitDamage
         hitDamage = ScaleDamage(hitDamage, shotScale)
 
         -- A hit on a Guard Pawn's shield leaves no bleed, burn, slug effect or knockback
@@ -2415,10 +2453,10 @@ function MatchClass:Fire(side, targetX, targetY, mode)
         end
 
         if shotType == "Knife" and piece:IsAlive() then
-            piece:ApplyBleed(weapon.Knife.BleedDamage, weapon.Knife.BleedTurns)
+            piece:ApplyBleed(weapon.Knife.BleedTurns, self:CallAbility(side, "GetBleedShare"))
         end
 
-        if shotType ~= "Knife" and piece:IsAlive() and self:HasArtifact("FlameDoll", side) then
+        if not isMelee and piece:IsAlive() and self:HasArtifact("FlameDoll", side) then
             piece:ApplyBurn(ArtifactPool.FlameDoll.BURN_DAMAGE, ArtifactPool.FlameDoll.BURN_TURNS)
         end
 
@@ -2506,7 +2544,7 @@ function MatchClass:IsOverheated(side)
 end
 
 function MatchClass:AddHeat(side, shotType)
-    if shotType == "Knife" or not self:HasArtifact("FlameDoll", side) then return end
+    if ShotgunRules.IsMelee(shotType) or not self:HasArtifact("FlameDoll", side) then return end
 
     side.Heat = math.min((side.Heat or 0) + 1, ArtifactPool.FlameDoll.MAX_HEAT)
 end
@@ -2556,7 +2594,9 @@ end
 
 -- payload is a table whose fields depend on the class; the class component validates it
 function MatchClass:Special(side, payload)
-    local cost = ClassConfig.GetSpecialCost(side.ClassName, payload.Mode)
+    -- The Ronin's landed thrusts pick his mode, not the player
+    local mode = self:CallAbility(side, "GetSpecialMode") or payload.Mode
+    local cost = ClassConfig.GetSpecialCost(side.ClassName, mode)
     if not self:CanAct(side, cost, "Special") then return end
     if not self:CastAbility(side, "Special", payload) then return end
 
@@ -2648,7 +2688,7 @@ function MatchClass:Command(side, pieceId, column, row)
 
         self:SpendEnergy(side, cost, "Command")
 
-        local allyBonus = self:GetAllyBonus(piece)
+        local allyScale = self:GetAllyScale(piece)
         self:SpendAllyBonus(piece)
         self:OnUnitAttacked(piece)
 
@@ -2675,7 +2715,7 @@ function MatchClass:Command(side, pieceId, column, row)
         end
 
         -- A Guard Pawn's shield takes a hit from in front of it
-        local damage = ScaleDamage(piece:GetDamage() + allyBonus, side.SummonScale)
+        local damage = ScaleDamage(ShotgunRules.BoostDamage(piece:GetDamage(), allyScale), side.SummonScale)
         local isKill = self:DamagePiece(target, damage, side, true, piece.Row)
         local isCapture = isKill and not PieceRules.IsWide(target.Type)
 
@@ -3077,6 +3117,7 @@ function MatchClass:SandboxRefill(side)
     side.Energy = side.MaxEnergy
     side.UltimateCharge = UltimateConfig.MAX_CHARGE
     side.Heat = 0
+    self:CallAbility(side, "Refill")
     side.UsedActions = {}
     side.HasMoved = false
     side.MovesMade = 0
@@ -3100,7 +3141,7 @@ function MatchClass:RunCompanion()
         local target = self:GetPieceAt(plan.Column, plan.Row)
         if not target or target.Team == piece.Team then return end
 
-        local damage = piece:GetDamage() + self:GetAllyBonus(piece)
+        local damage = ShotgunRules.BoostDamage(piece:GetDamage(), self:GetAllyScale(piece))
         self:SpendAllyBonus(piece)
 
         local isCapture = self:DamagePiece(target, damage, self.Sides.White, nil, piece.Row)
@@ -3888,7 +3929,7 @@ function MatchClass:EnemyShoot(piece, aimX, aimY)
 end
 
 -- Bleeding pieces lose health at the start of their team's turn; it counts as the other side's King's damage,
--- since only the Knife Shotty causes it. Against the AI, players' Kings are hurt like by any other enemy hit
+-- since only the Knife Shotty and the Ronin cause it. Against the AI, players' Kings are hurt like by any other enemy hit
 function MatchClass:TickBleed(team)
     local attacker = self:GetDefender(team)
 

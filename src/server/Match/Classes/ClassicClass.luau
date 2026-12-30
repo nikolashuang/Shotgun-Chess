@@ -61,7 +61,7 @@ function ClassicClass:Special(payload)
     if not target or target.Team == side.Team then return false end
 
     -- Damage upgrades and a teammate's Unyielding add to it, as they do to his shots
-    local damage = match:GetAbilityDamage(side, StompConfig.Damage + king.DamageBonus + match:GetAllyBonus(king))
+    local damage = match:GetAbilityAttackDamage(side, StompConfig.Damage + king.DamageBonus)
     match:SpendAllyBonus(king)
 
     -- Attacks into smoke can miss: he still lunges

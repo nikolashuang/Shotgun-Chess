@@ -123,7 +123,7 @@ Shotguns are bought in the Shop with gold and equipped in the Armory. Only the P
 
 **Alt modes** — right click while aiming switches between normal and alt; left click fires.
 
-- **Knife swing (Knife Shotty):** hits 2 adjacent tiles — the tile it points at plus its neighbor on the cursor's side. Needs an enemy in one of them. 5 damage and bleed (1 damage per turn for 3 turns, ticking at the start of the bleeding piece's turn; reapplying refreshes it). Costs 1 energy like any shot but no ammo, so it works at 0 ammo.
+- **Knife swing (Knife Shotty):** hits 2 adjacent tiles — the tile it points at plus its neighbor on the cursor's side. Needs an enemy in one of them. 5 damage and bleed (5% of the target's max health per turn for 3 turns, at least 1, bosses take 75% less; Dec 28 2026, `CombatConfig.Bleed`, ticking at the start of the bleeding piece's turn; reapplying adds its turns to the ones left, Dec 28 2026). Costs 1 energy like any shot but no ammo, so it works at 0 ammo.
 - Point blank applies to normal shots of every shotgun.
 
 ## Classes
@@ -133,7 +133,7 @@ Chosen in the Armory alongside the shotgun. All numbers live in `ClassConfig`; e
 - The king starts with **no class**: normal turns and normal summons only. Special and Ultimate are hidden in the HUD while no class is equipped.
 - Each class is unlocked by defeating a region's King (see Campaign): King's Training → Monarch, Hunter Forest → Hunter, Cliffside → Bandit, Outskirts → Gunslinger, Gravehollow → Reaper. Profiles that already cleared a region get its class when they load (this is how existing players got Monarch). Clicking the equipped class in the Armory unequips it.
 - **Damage upgrades power abilities (Dec 14 2026, patch 0.9.5):** the King's damage bonus (`KingClass.DamageBonus`: Expedition's Gunsmith, Queen's Altar, Gun Maintenance and damage Artifacts; Siege's Gunsmith) adds to the Gunslinger's revolver and Winchester bullets, the Bandit's Opportunist bonus, the Hunter's bear traps and every soul of the Reaper's High (per soul), on top of the shotgun it already powered. Opportunist and Reaper's High land on shotgun shots, so there the upgrade counts twice (Nikolas's choice).
-- **Bonuses add per barrel (Dec 24 2026):** everything that raises the King's shotgun damage (upgrades, Artifacts, Reaper's High, Opportunist, Unyielding) adds to each blast, so the Double Barrel gets it twice. Knife swings get it once. Percentages count one shell: Unyielding takes 50% of a shell's damage, and each Heavy Slug adds 50% of its own shell's, rounded up. Other players see both blasts (`EnemyShotFired` sends the blast count).
+- **Bonuses add per barrel (Dec 24 2026):** everything that raises the King's shotgun damage (upgrades, Artifacts, Reaper's High, Opportunist) adds to each blast, so the Double Barrel gets it twice. Knife swings get it once. Unyielding boosts the whole shot by 50% (Dec 28 2026). Each Heavy Slug adds 50% of its own shell's, rounded up. Other players see both blasts (`EnemyShotFired` sends the blast count).
 - **Ultimate button (Dec 14 2026, patch 0.9.5):** grayed out (`ChargingShade`) while charging; a glowing border with a spinning shine (`ReadyGlow`, `src/client/UI/UltimateGlow.luau`) once charged. A loaded High Noon Winchester counts as ready.
 - **Special:** 2 energy, once per turn (Trap Layout costs 3 since 0.6.5 and Quickdraw 1 since Dec 14 2026, `SpecialCost` in `ClassConfig`). **Ultimate:** needs 100 charge, costs no energy, once per turn, spends the whole charge.
 - Reaper's High and both of Monarch's abilities have no target and fire as soon as they're selected; the rest wait for an aim or clicks on the board.
@@ -157,7 +157,7 @@ The King every new player starts with (`ClassConfig.STARTER`; was Monarch), so t
 ### Monarch (added Nov 24 2026)
 - **Passive [Loyalty]:** Queens always cost 4 energy instead of 6 (Dec 22 2026: was only the first each match). Still one active Queen at a time. The Queen summon card always shows the lower cost.
 - **Special [Morale]:** every King and piece on your team (teammates' too, in co-op and 2v2; Dec 23 2026) gets a shield of 2 + 20% of their own max health (rounded up; Dec 22 2026: was a flat 2) that soaks up damage before health. It lasts two turns, coming off at the start of your second turn after casting (0.6.5: was your next turn), and shows as a light-blue border on the health bar. Boss Monarchs shield their own King the same way.
-- **Ultimate [Unyielding]:** every King and piece on your team (teammates' too, in co-op and 2v2; Dec 23 2026) gains bonus damage on their next attack equal to 50% of your current shotgun damage, rounded up (Dec 22 2026: was a flat +2). That's one shell's point blank damage with upgrades (Dec 24 2026: was the whole shot's): +3 with a plain Pump, +2 with a plain Double Barrel. It's the same number for everyone, added once per target hit (once per barrel on a King's Double Barrel, so +4; Dec 24 2026), and each unit keeps it until it attacks. A shield symbol with the extra damage ("+3") stays over the unit's health bar until then, on the Monarch boss's pieces too. It also covers commanded attacks and the Fallen Knight's attack. Shot and command damage previews include it. Boss Monarchs in Expedition and Siege use their own Pump (+3) for their King's shots and their pieces.
+- **Ultimate [Unyielding]:** every King and piece on your team (teammates' too, in co-op and 2v2; Dec 23 2026) has their next attack boosted by 50% of its own damage, rounded up (Nikolas, Dec 28 2026: was 50% of the Monarch's shotgun damage for everyone): a Pawn's 1 becomes 2, a Queen's 5 becomes 8. It covers any attack: shots, knife swings, commands and class abilities (not traps or Altars going off). Upgrades are boosted too. Every target of one attack takes the boost, and each unit keeps it until it attacks. A shield symbol with the extra damage ("+3") stays over the unit's health bar until then, on the Monarch boss's pieces too. It also covers commanded attacks and the Fallen Knight's attack. Shot and command damage previews include it. Boss Monarchs in Expedition and Siege use their own Pump (+3) for their King's shots and their pieces.
 - Armory drawings: Loyalty is the King's gold crown, Morale a silver heater shield, Unyielding the King's red banner rippling in the wind with his crown on it.
 
 ### Reaper
@@ -247,8 +247,8 @@ A replayable roguelike run, separate from Story Mode. Spec: the Expedition desig
 - Costs: Pawn 1, Knight 3, Bishop 3, Rook 5, Queen 9, King 0, Necromancer 7, Regent 4, Guard Pawn 2, Archer Bishop 3, Scout Pawn 2, Grave Knight 5, Prowler Rook 5, Skirmisher Pawn 2, Sharpshooter Knight 5, Dynamiter Pawn 3. Elites always field one Queen (her 9 comes out of the budget). 2 points are kept for Pawns, Knights/Bishops/Rooks (and Necromancers in Gravehollow) spend most of the rest with Rooks likelier as the budget grows, then Pawns fill (max 5). Max 1 Queen, 2 Necromancers, 2 Regents, 5 Guard Pawns, 3 Archer Bishops, 3 Scout Pawns, 2 Grave Knights, 2 Prowler Rooks, 5 Skirmisher Pawns, 3 Sharpshooter Knights, 3 Dynamiter Pawns. Region pools add: King's Throne Regents and Guard Pawns, Thorned Forest Archer Bishops and Scout Pawns, Cliffside Prowler Rooks and Skirmisher Pawns, Outskirts Sharpshooter Knights and Dynamiter Pawns, Gravehollow Necromancers and Grave Knights. Bishops (Archers included) alternate square colors.
 - Enemies spawn on rows 7–10 (the back of the 10×10 board).
 - Armies with a King are beaten by killing the King, armies without one by clearing every enemy piece.
-- **Act scaling** (Patch 0.6.6, `ExpeditionConfig.Scaling`): health +20% in Act II and +40% in Act III over base, rounded up; damage +1 in Act II and +2 in Act III for every scaled piece, Pawns included. Boss Kings have 50 base health (Dec 22 2026: `Scaling.BOSS_HEALTH`; 50 / 60 / 70 by Act) and get the health scaling only. Regional pieces (Regent, Guard Pawn, Archer Bishop, Scout Pawn, Prowler Rook, Skirmisher Pawn, Sharpshooter Knight, Dynamiter Pawn, Grave Knight) keep the stats in their spec and aren't scaled. The Necromancer and Fallen Knight keep their own stats. Player summons don't scale with Acts. Promoted pawns take the Act's stats for their new piece.
-- **Boss Kings** (since 0.10.0, Dec 25 2026) are the Boss Events bosses, fought like in Boss Rush: King's Throne Monarch, Thorned Forest Hunter, Cliffside Bandit, Outskirts Gunslinger, Gravehollow Reaper. Own army only, 10x10 board, +25% per extra player, plus the Act's scaling (`ExpeditionBoss.luau`).
+- **Act scaling** (Patch 0.6.6, `ExpeditionConfig.Scaling`): health +20% in Act II and +40% in Act III over base, rounded up; damage +1 in Act II and +2 in Act III for every scaled piece, Pawns included. **Boss fights scale on their own (Dec 28 2026, `Scaling.BossHealthByAct`, `BossDamageByAct`):** the boss's and his whole army's health is 100% / 150% / 200% and damage 100% / 125% / 150% by Act, regional pieces included (boss health 35 / 53 / 70 solo). Regional pieces (Regent, Guard Pawn, Archer Bishop, Scout Pawn, Prowler Rook, Skirmisher Pawn, Sharpshooter Knight, Dynamiter Pawn, Grave Knight) keep the stats in their spec and aren't scaled. The Necromancer and Fallen Knight keep their own stats. Player summons don't scale with Acts. Promoted pawns take the Act's stats for their new piece.
+- **Boss Kings** (since 0.10.0, Dec 25 2026) are the Boss Events bosses, fought like in Boss Rush: King's Throne Monarch, Thorned Forest Hunter, Cliffside Bandit, Outskirts Gunslinger, Gravehollow Reaper. Own army only, 10x10 board, his health +100% of the solo value and everything else +25% per extra player, plus the Act's scaling (`ExpeditionBoss.luau`).
 - **Regional AI:** every region uses the same AI with its own directive multipliers and risk tolerance (`ExpeditionConfig.Regions[...].AIWeights` / `Risk`): King's Throne defends and avoids bad trades, Thorned Forest weights position (blocking escape tiles) and teamwork, Cliffside position and advance (confinement), Outskirts attack with low risk aversion, Gravehollow defends its Necromancers and trades freely.
 
 ### Necromancer (Gravehollow)
@@ -302,7 +302,7 @@ Every regional piece is drawn in its region's colors (body, shade, detail and ou
 
 Knight variant: 10 health, 4 damage, 5 points, Knight movement and attacks (jumps traps), max 2 per army. Fights beside the Necromancer.
 
-- **Death's Grasp:** at the start of the enemy turn (before planning), a ready Grave Knight grabs the nearest King 2–3 tiles away and drags him in a straight line until he's next to the Knight, stopping early at anything in the way (pieces, walls, tiles a Regional Encounter keeps the King off); it can't pull through pieces. No damage. It only grabs when another enemy piece could strike the tile the King lands on, and the grab is the Knight's whole turn (`PieceConfig.GraveKnight`). 3-turn cooldown. The rest of the army plans after the drag, around where the King landed. Traps on the landing tile go off.
+- **Death's Grasp:** at the start of the enemy turn (before planning), a ready Grave Knight grabs the nearest King exactly 2 tiles away and drags him in a straight line until he's next to the Knight, stopping early at anything in the way (pieces, walls, tiles a Regional Encounter keeps the King off); it can't pull through pieces. No damage. It only grabs when another enemy piece could strike the tile the King lands on, and the grab is the Knight's whole turn (`PieceConfig.GraveKnight`). 3-turn cooldown. The rest of the army plans after the drag, around where the King landed. Traps on the landing tile go off.
 - The AI keeps it close to its allies (`AIConfig.Weights.GraveKnight`, high Teamwork).
 
 ### Prowler Rook (Cliffside, Dec 8 2026)
@@ -335,7 +335,7 @@ Pawn variant: 3 health, 3 damage, 3 points, Pawn movement and attacks, max 3 per
 
 ### Artifacts (Patch 0.6.6)
 
-Tuning and placeholder prices (40–80 Silver) live in `ExpeditionConfig.Artifacts.Pool`. In-fight effects are in `MatchClass` (`--ARTIFACTS--`), run effects in `ExpeditionService` / `ExpeditionRules`.
+Tuning, prices and rarities live in `ExpeditionConfig.Artifacts.Pool`. In-fight effects are in `MatchClass` (`--ARTIFACTS--`), run effects in `ExpeditionService` / `ExpeditionRules`.
 
 | Artifact | Effect |
 |---|---|
@@ -356,7 +356,18 @@ Tuning and placeholder prices (40–80 Silver) live in `ExpeditionConfig.Artifac
 | Golden Toad | +10% Gold earned (rounded down). |
 | Pristine Pocket Watch | +1 energy on turns 3, 6, 9… of each combat. |
 | Royal Blood Vial | +3 max health and +3 health when picked up. |
-| Worn Cleats | First move each combat costs 0. |
+| Worn Cleats | First move each turn costs 0 (Dec 29 2026, was each combat). |
+| Silver Stock | First shot each turn costs 0. |
+| Golden Stock | Two shots per turn, each paying its cost (with the Silver Stock, only the first is free). |
+
+**Rarities (Dec 29 2026):** like Siege, set by the Artifact's price, at lower prices. Each Shop slot, Elite drop and Haunted Mansion chest rolls a rarity, then a random Artifact in it. Held ones are out of the roll, and a rarity with nothing left is skipped. Cursed Dolls have no rarity.
+
+| Rarity | Silver | Chance | Artifacts |
+|---|---|---|---|
+| Common | under 60 | 50% | Bandolier (40), King's Pillow (40), Golden Toad (40), Enchanted Bead (50), Magic Emblem (50), Silver Horseshoe (50), Pristine Pocket Watch (50), Royal Blood Vial (50) |
+| Rare | 60-79 | 30% | Silver Stock (60), Worn Cleats (60), Bellowing Trumpet (60), Badge of Honor (60), Guardian Token (70) |
+| Epic | 80-99 | 12% | Handcrafted Scope (80), Winged Boots (80), Stealth Cloth (85) |
+| Legendary | 100+ | 8% | Guardian Totem (100), Golden Stock (100), Cavalry Drape (120), Horn Flute (120) |
 
 Minsky's Cursed Dolls (`Cursed = true`): **Double Edged** (the King takes +1 from every enemy hit; +1 to his shotgun hits per blast and to summons' damage), **Straw** (a hit on the King or a summon is split across allies, at least 2 each; the one hit always takes a share, then players' Kings (his own, then co-op teammates' in random order), then his summons at random; the Fallen Knight is left out), **Gluttonous** (+1 max health and health every 3 kills by the player's side, Necromancer-raised pieces excluded; all healing (Rest, Treatment, after-battle, Reaper's High) is cut to 25%, rounded down), **Shackled** (moving costs 2 energy, Worn Cleats' free move still free; +2 shotgun damage). **Flame** (Dec 1 2026: shotgun pellets apply Burn, 1 damage at the start of each of the target's next 2 turns, ticking with bleeds; a new burn restarts it. Each blast adds 1 Heat up to 4; at 4 the gun won't fire (knife swings still work), and a Reload with any Heat clears it all instead of loading). **Puppeteer** (Dec 1 2026: every Command costs 1 energy, beating the Trumpet; summons deal 1 less damage, never below 1). Icons: `art/expedition/artifacts/ArtifactIcons.png` (`ExpeditionArt.ARTIFACT_ICONS`, built by `art/tools/build_artifacts.py`), shown in the run panel slots, the replace prompt, the Shop cards and the HUD info card.
 
@@ -508,6 +519,17 @@ One scrolling page (`ShopController`, prices in `ShopConfig`), top to bottom:
 5. **Donations** (Robux): 500, 1,000, 1,500, 2,000. Grant nothing.
 
 Robux items are Developer Products (ids in `ShopConfig`, icons in `art/shop`). `PurchaseService` grants each purchase once: the purchase id is saved with the profile before the receipt is marked granted, and both places take receipts.
+
+### Early Access gamepass (Dec 27 2026)
+
+399 Robux, on a card in the Shop, under the 2x boosts. New classes and modes are locked behind it; everything out at launch stays free, and locked ones open to everyone when Nikolas decides.
+
+- **Testers:** everyone with a saved profile from before it existed has it for free (`Tester` in the profile).
+- **Locking something:** add its name to `CLASSES` or `MODES` in `EarlyAccessConfig`. Classes and Boss Events are wired; any other new mode needs a `CanPlayMode` check where the server starts it.
+- **Co-op:** only the host needs it for a locked mode. A locked class needs it whoever's hosting.
+- **Locked now:** the Ronin class.
+- **Purchases:** `EarlyAccessService` unlocks only once Roblox confirms the pass is owned, since a client can fake a finished purchase.
+- **Gifting (Dec 29 2026):** the Gift button on the Shop card picks a player in the same server who doesn't have access. It's a developer product at the pass's price (`ShopConfig.GiftPass`), with regional pricing off. The receiver keeps access for good, but Roblox won't list the pass in their inventory. `GiftService` saves who it's for before the purchase opens, and gifts are kept in their own data store, so one still arrives if either player leaves. The dev panel can also gift the pass for free to a player in the same server.
 
 ### Gold Economy (Nov 22 2026)
 

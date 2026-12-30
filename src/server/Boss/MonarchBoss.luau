@@ -18,15 +18,15 @@ local SAVED_FIELDS = {"isPhaseTwo", "ShieldEndTurn", "ScepterMarks", "ScepterFro
 local MonarchBoss = {}
 MonarchBoss.__index = MonarchBoss
 
--- scale grows with the party (BossConfig.GetScale)
-function MonarchBoss.GetEnemies(scale)
+-- scale grows with the party (BossConfig.GetScale), playerCount sets his own health
+function MonarchBoss.GetEnemies(scale, playerCount)
     return {
         {
             Type = "King",
             Column = Config.TILE[1],
             Row = Config.TILE[2],
             Class = Config.Class,
-            MaxHealth = BossConfig.Scale(Config.HEALTH, scale),
+            MaxHealth = BossConfig.GetBossHealth(Config.HEALTH, playerCount),
             DamageBonus = 0,
             -- A scepter, not a shotgun: drawn empty-handed, and the enemy AI never plans a shot for him
             NoGun = true,
@@ -40,6 +40,8 @@ function MonarchBoss.new(scale)
     self.Match = nil
     self.King = nil
     self.PlayerScale = scale
+    -- His damage's growth on top of the party's (Expedition's Acts)
+    self.ActScale = 1
     -- Turns that passed before he arrived (Siege), so his timers start from his own first turn
     self.TurnOffset = 0
 
@@ -86,7 +88,7 @@ end
 
 -- For his info card, which shows what his attacks deal
 function MonarchBoss:SendScale()
-    self.Match:SendAll("BossScale", self.King.Id, self.PlayerScale)
+    self.Match:SendAll("BossScale", self.King.Id, self.PlayerScale * self.ActScale)
 end
 
 function MonarchBoss:SaveState()
@@ -116,6 +118,10 @@ end
 
 function MonarchBoss:Scale(value)
     return BossConfig.Scale(value, self.PlayerScale)
+end
+
+function MonarchBoss:ScaleDamage(value)
+    return BossConfig.Scale(value, self.PlayerScale * self.ActScale)
 end
 
 -- A piece he brings in, scaled for the party; Expedition and Siege set StatsFor to add the Act's or the wave's growth
@@ -421,7 +427,7 @@ function MonarchBoss:ResolveHorn()
     if self.Horn.TurnsLeft > 0 then return end
 
     local horn = Config.Horn
-    local damage = self:Scale(self.isPhaseTwo and horn.PHASE_TWO_DAMAGE or horn.DAMAGE)
+    local damage = self:ScaleDamage(self.isPhaseTwo and horn.PHASE_TWO_DAMAGE or horn.DAMAGE)
     local struck = {}
 
     local tiles = self:GetHornTiles()
@@ -448,7 +454,7 @@ function MonarchBoss:ResolveScepter()
     if #marks == 0 or self.King:IsStunned() then return end
 
     local scepter = Config.Scepter
-    local damage = self:Scale(self.isPhaseTwo and scepter.PHASE_TWO_DAMAGE or scepter.DAMAGE)
+    local damage = self:ScaleDamage(self.isPhaseTwo and scepter.PHASE_TWO_DAMAGE or scepter.DAMAGE)
     local struck = {}
 
     self.Match:SendAll("MonarchFx", {Kind = "Scepter", Column = self.ScepterFrom[1], Row = self.ScepterFrom[2], Aim = self.ScepterAim, KingId = self.King.Id})

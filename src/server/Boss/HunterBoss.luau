@@ -29,6 +29,7 @@ HunterBoss.__index = HunterBoss
 
 -- Shared with the other bosses; his claws cover BossConfig.Swing's tiles, like the Reaper's scythe
 HunterBoss.Scale = MonarchBoss.Scale
+HunterBoss.ScaleDamage = MonarchBoss.ScaleDamage
 HunterBoss.SendScale = MonarchBoss.SendScale
 HunterBoss.StepTo = MonarchBoss.StepTo
 HunterBoss.IsKingAlive = MonarchBoss.IsKingAlive
@@ -43,14 +44,14 @@ local function GetKey(column, row)
     return column * 100 + row
 end
 
-function HunterBoss.GetEnemies(scale)
+function HunterBoss.GetEnemies(scale, playerCount)
     local enemies = {
         {
             Type = "King",
             Column = Config.TILE[1],
             Row = Config.TILE[2],
             Class = Config.Class,
-            MaxHealth = BossConfig.Scale(Config.HEALTH, scale),
+            MaxHealth = BossConfig.GetBossHealth(Config.HEALTH, playerCount),
             DamageBonus = 0,
             NoGun = true,
         },
@@ -71,6 +72,8 @@ function HunterBoss.new(scale)
     self.Match = nil
     self.King = nil
     self.PlayerScale = scale
+    -- His damage's growth on top of the party's (Expedition's Acts)
+    self.ActScale = 1
 
     -- Off in Siege, where he hunts in the open
     self.hasBushes = true
@@ -606,7 +609,7 @@ function HunterBoss:GetBestFangs(context)
         local landing = self:GetLanding(king.Column, king.Row, target)
 
         if landing then
-            local damage = self:Scale(Config.Fangs.DAMAGE) * (target:IsVulnerable() and 1 + Config.Vulnerable.DAMAGE or 1)
+            local damage = self:ScaleDamage(Config.Fangs.DAMAGE) * (target:IsVulnerable() and 1 + Config.Vulnerable.DAMAGE or 1)
             local score = damage + AI.VULNERABLE_VALUE
                 + (damage >= target.Health and AI.KILL_VALUE or 0)
                 - AIBoard.GetDanger(context, landing.Column, landing.Row, king) * self:GetCaution()
@@ -636,7 +639,7 @@ function HunterBoss:CastFangs(fangs)
     king.Column, king.Row = landing.Column, landing.Row
 
     if isHit then
-        local health, targetId = match:DamageWhiteTile(target.Column, target.Row, self:Scale(Config.Fangs.DAMAGE))
+        local health, targetId = match:DamageWhiteTile(target.Column, target.Row, self:ScaleDamage(Config.Fangs.DAMAGE))
 
         -- Co-op Kings are shown by DamageWhiteTile itself
         if not targetId then
@@ -784,7 +787,8 @@ function HunterBoss:AimClaw()
             local value = self:GetClawValue(tiles)
 
             if value > 0 and (not best or value > best.Value) then
-                best = {Tiles = tiles, Aim = {Column = unit.Column, Row = unit.Row}, Value = value}
+                -- From stays put with the marked tiles if Wind Weaver moves him
+                best = {Tiles = tiles, Aim = {Column = unit.Column, Row = unit.Row}, From = {Column = king.Column, Row = king.Row}, Value = value}
             end
         end
     end
@@ -800,13 +804,14 @@ function HunterBoss:ResolveClaw()
     if not attack or self.King:IsStunned() then return false end
 
     local king = self.King
+    local from = attack.From or king
     local struck = {}
 
     self:OnUnitAttacked(king)
-    self:SendEffect("Claw Slash", {Column = king.Column, Row = king.Row, Target = attack.Aim})
+    self:SendEffect("Claw Slash", {Column = from.Column, Row = from.Row, Target = attack.Aim})
 
     for _, tile in ipairs(attack.Tiles) do
-        self:StrikeTile(tile.Column, tile.Row, self:Scale(Config.Claw.DAMAGE), struck)
+        self:StrikeTile(tile.Column, tile.Row, self:ScaleDamage(Config.Claw.DAMAGE), struck)
     end
 
     self:Announce("Claw Slash")

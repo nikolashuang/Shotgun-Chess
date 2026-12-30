@@ -9,6 +9,7 @@ local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local SkinConfig = require(ReplicatedStorage.Shared.Skins.SkinConfig)
 local ProfileService = require(ServerScriptService.Player.ProfileService)
+local GiftService = require(ServerScriptService.Player.GiftService)
 
 local DevRemote = ReplicatedStorage.Remotes.DevRemote
 
@@ -96,6 +97,13 @@ local function GiftSkin(targetName, kind, skinName)
     return "Gave " .. skin.DisplayName .. " to " .. target.Name
 end
 
+local function GiftPass(player, targetName)
+    local target = FindPlayer(targetName)
+    if not target or not ProfileService.Get(target) then return "No player named " .. tostring(targetName) .. " in this server" end
+
+    return GiftService.GiveFree(player, target)
+end
+
 local init = false
 function DevService.Init()
     if init then return end
@@ -109,6 +117,9 @@ function DevService.Init()
             return
         elseif action == "GiftSkin" then
             DevRemote:FireClient(player, "GiftResult", GiftSkin(...))
+            return
+        elseif action == "GiftPass" then
+            DevRemote:FireClient(player, "GiftResult", GiftPass(player, ...))
             return
         end
 

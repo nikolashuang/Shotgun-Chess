@@ -99,7 +99,7 @@ Points are what a piece costs an army's budget. In Expedition, regular and Falle
 **Grave Knight (Gravehollow)**
 - 10 health, 4 damage, 5 points, Knight movement
 - Max 2 per army
-- Death's Grasp: grabs a King within 3 tiles and drags him in a straight line until he's next to the Knight. He can't be pulled through pieces
+- Death's Grasp: grabs a King within 2 tiles and drags him in a straight line until he's next to the Knight. He can't be pulled through pieces
 - Only used when another enemy could hit the tile he lands on. It's the Knight's whole turn
 - 3-turn cooldown
 - Follows other pieces to set it up

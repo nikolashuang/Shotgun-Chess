@@ -6,6 +6,7 @@ local BoardRules = require(ReplicatedStorage.Shared.Board.BoardRules)
 local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local DisgracedRules = require(ReplicatedStorage.Shared.Combat.DisgracedRules)
 local HonoredRules = require(ReplicatedStorage.Shared.Combat.HonoredRules)
+local RoninRules = require(ReplicatedStorage.Shared.Combat.RoninRules)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local CombatConfig = require(ReplicatedStorage.Shared.Combat.CombatConfig)
 local SiegeConfig = require(ReplicatedStorage.Shared.Siege.SiegeConfig)
@@ -24,10 +25,13 @@ local OUTLINE_COLOR = Color3.fromHex("332A35")
 
 local board = nil
 
--- Class -> the Special mode in use, for classes whose Special swaps with Right Click (the dev classes)
+-- Class -> the Special mode in use, for classes whose Special swaps with Right Click (the dev classes); the same for the
+-- Ultimate, which no class has right now
 local specialModes = {}
+local ultimateModes = {}
 for name, class in pairs(Classes) do
-    specialModes[name] = class.SPECIAL_MODES and class.SPECIAL_MODES[1]
+    specialModes[name] = class.SPECIAL_MODES and not class.IsAutoSpecial and class.SPECIAL_MODES[1] or nil
+    ultimateModes[name] = class.ULTIMATE_MODES and class.ULTIMATE_MODES[1]
 end
 
 -- Tiles or piece ids picked so far for multi-pick abilities (traps, bounty marks)
@@ -47,6 +51,9 @@ end
 
 local function GetSpecialMode()
     local state = board and board.GetTurnState()
+    -- The Ronin's follows the Steel Thrusts he has landed
+    if state and state.Class == "Ronin" and state.Ability then return RoninRules.GetSpecialMode(state.Ability.Thrusts) end
+
     return state and state.Class and specialModes[state.Class]
 end
 
@@ -171,6 +178,44 @@ local function DrawSpecial(className)
     end
 end
 
+--RONIN--
+
+-- Tile aims for the shotgun preview: the tiles, the way the King faces, and the ability for the damage marks
+local function AimTemperedWind(column, row, targetX, targetY)
+    local path, target, landing = RoninRules.GetTemperedWind(column, row, targetX, targetY, board.IsEnemyTile, board.IsOccupied, board.CanLandAt)
+    if not path[1] then return path end
+
+    local tiles = table.clone(path)
+    if target and landing and not (landing.Column == column and landing.Row == row) and not table.find(path, landing) then
+        table.insert(tiles, landing)
+    end
+
+    return tiles, math.atan2(path[1].Row - row, path[1].Column - column), "TemperedWind"
+end
+
+local function AimSteelThrust(column, row, targetX, targetY)
+    local path = RoninRules.GetSteelThrust(column, row, targetX, targetY, board.IsEnemyTile)
+    if not path[1] then return path end
+
+    return path, math.atan2(path[1].Row - row, path[1].Column - column), "SteelThrust"
+end
+
+-- No ability name: the tornado deals no damage to mark
+local function AimWindWeaver(column, row, targetX, targetY)
+    local tiles, stepColumn, stepRow = RoninRules.GetWindWeaver(column, row, targetX, targetY)
+    return tiles, math.atan2(stepRow, stepColumn)
+end
+
+-- nil when neither ability is being aimed
+function AbilityController.GetRoninAim()
+    local state = board and board.GetTurnState()
+    if not state or state.Class ~= "Ronin" then return nil end
+    if board.IsSelected("Ultimate") and CanUltimate() then return AimWindWeaver end
+    if not board.IsSelected("Special") or not CanSpecial() then return nil end
+
+    return GetSpecialMode() == "SteelThrust" and AimSteelThrust or AimTemperedWind
+end
+
 local function DrawUltimate(className)
     if className == "Classic" then
         ForEachTile(function(column, row)
@@ -232,12 +277,39 @@ end
 -- The Special button shows the mode in use and what it costs
 function AbilityController.ShowSpecialMode()
     local mode = GetSpecialMode()
+    local state = board.GetTurnState()
+    local thrusts = state.Class == "Ronin" and state.Ability and state.Ability.Thrusts or nil
+    board.SetSpecialCount(thrusts)
     if not mode then return end
 
-    local className = board.GetTurnState().Class
+    local className = state.Class
     local name, description = string.match(Classes[className][mode].Text, "^(.-):%s*(.*)$")
+
+    if thrusts and mode == "SteelThrust" then
+        description ..= string.format("\n\nLanded %d/%d", thrusts, Classes.Ronin.TemperedWind.Thrusts)
+    end
+
     board.SetAbilityLabel("Special", name, description)
     board.SetSpecialCost(GetSpecialCost())
+end
+
+-- The same for an Ultimate with two modes; it's always free
+function AbilityController.ShowUltimateMode()
+    local className = board.GetTurnState().Class
+    local mode = className and ultimateModes[className]
+    if not mode then return end
+
+    local title, body = string.match(Classes[className][mode].Text, "^(.-):%s*(.*)$")
+    board.SetAbilityLabel("Ultimate", title, body)
+end
+
+local function SwapUltimateMode()
+    local className = board.GetTurnState().Class
+    local modes = Classes[className].ULTIMATE_MODES
+    ultimateModes[className] = modes[table.find(modes, ultimateModes[className]) % #modes + 1]
+
+    AbilityController.ShowUltimateMode()
+    board.RefreshPreview()
 end
 
 local function SwapSpecialMode()
@@ -410,6 +482,24 @@ local function ClickSpecial(className, column, row)
         end
 
         Send("Special", {X = targetX, Y = targetY, Mode = mode})
+    elseif className == "Ronin" then
+        local targetX, targetY = board.GetAimPosition()
+        local kingColumn, kingRow = board.GetKingTile()
+        local mode = GetSpecialMode()
+        local target = nil
+
+        if mode == "TemperedWind" then
+            target = select(2, RoninRules.GetTemperedWind(kingColumn, kingRow, targetX, targetY, board.IsEnemyTile, board.IsOccupied, board.CanLandAt))
+        else
+            target = select(2, RoninRules.GetSteelThrust(kingColumn, kingRow, targetX, targetY, board.IsEnemyTile))
+        end
+
+        if not target then
+            board.ShowWarning("No Target")
+            return
+        end
+
+        Send("Special", {X = targetX, Y = targetY})
     end
 end
 
@@ -441,6 +531,19 @@ local function ClickUltimate(className, column, row)
         if not IsAmbushTile(column, row) then return end
 
         Send("Ultimate", {Column = column, Row = row})
+    elseif className == "Ronin" then
+        local targetX, targetY = board.GetAimPosition()
+        local kingColumn, kingRow = board.GetKingTile()
+
+        for _, tile in ipairs(RoninRules.GetWindWeaver(kingColumn, kingRow, targetX, targetY)) do
+            -- Deadman Walking's snipers can't be hurt or moved
+            if board.IsEnemyTile(tile.Column, tile.Row) and PieceController.GetAt(tile.Column, tile.Row).Type ~= "SniperBishop" then
+                Send("Ultimate", {X = targetX, Y = targetY})
+                return
+            end
+        end
+
+        board.ShowWarning("No Target")
     end
 end
 
@@ -501,6 +604,26 @@ function AbilityController.OnSelected(action)
     return false
 end
 
+-- The Special or Ultimate (action) swapped from its button, for touch players
+function AbilityController.SwapMode(action)
+    local state = board and board.GetTurnState()
+    if not state or not state.Class then return end
+
+    if action == "Special" and specialModes[state.Class] then
+        SwapSpecialMode()
+    elseif action == "Ultimate" and ultimateModes[state.Class] then
+        SwapUltimateMode()
+    end
+end
+
+-- Which of the class's abilities have two modes
+function AbilityController.HasModes(action)
+    local modeState = board and board.GetTurnState()
+    if not modeState or not modeState.Class then return false end
+
+    return (action == "Special" and specialModes or ultimateModes)[modeState.Class] ~= nil
+end
+
 local init = false
 function AbilityController.Init(boardApi)
     if init then return end
@@ -514,7 +637,11 @@ function AbilityController.Init(boardApi)
         if input.UserInputType ~= Enum.UserInputType.MouseButton2 then return end
         if not GetSpecialMode() or board.IsSelected("Fire") then return end
 
-        SwapSpecialMode()
+        if board.IsSelected("Ultimate") and ultimateModes[board.GetTurnState().Class] then
+            SwapUltimateMode()
+        elseif specialModes[board.GetTurnState().Class] then
+            SwapSpecialMode()
+        end
     end)
 end
 

@@ -13,6 +13,7 @@ local TouchInput = require(script.Parent.Parent.UI.TouchInput)
 local GunRigClass = require(script.Parent.Parent.UI.GunRigClass)
 local GunEffects = require(script.Parent.Parent.UI.GunEffects)
 local GunSkins = require(ReplicatedStorage.Shared.Skins.GunSkins)
+local RoninEffectsConfig = require(ReplicatedStorage.Shared.Sprites.RoninEffectsConfig)
 
 local HIT_COLOR = Color3.fromHex("C8644F")
 local TRACER_COLOR = Color3.fromHex("FFF4C8")
@@ -56,8 +57,10 @@ local aimWeapon = nil
 local gunSprite = SpriteConfig.Guns.Pump
 -- The equipped shotgun's sprite; gunSprite is the Gunslinger's sidearm while one is out
 local shotgunSprite = SpriteConfig.Guns.Pump
--- Gunslinger: the held revolver's or Winchester's sprite, nil while the shotgun is out
+-- Gunslinger: the held revolver's or Winchester's sprite, nil while the shotgun is out; Ronin: the katana's
 local sidearmSprite = nil
+-- Ronins in the middle of a cut: gun rig key (or "Own") -> a token for the latest one, which keeps the katana out
+local bladeHolds = {}
 -- The skin the player's shotgun is drawn in (SkinConfig.Skins.Shotgun)
 local gunSkin = nil
 -- What the HUD shows loaded, for skins with an ammo dial
@@ -289,8 +292,11 @@ local function DrawArc()
         local hitTiles = nil
         local faceAngle = nil
 
+        -- Set by aims whose damage is previewed too (the Ronin's abilities)
+        local aimType = nil
+
         if tileAim then
-            hitTiles, faceAngle = tileAim(column, row, targetX, targetY)
+            hitTiles, faceAngle, aimType = tileAim(column, row, targetX, targetY)
         elseif lineRange then
             hitTiles = select(2, ShotgunRules.GetPreciseShot(column, row, targetX, targetY, lineRange))
         else
@@ -306,7 +312,7 @@ local function DrawArc()
 
         UpdatePreviewTiles(table.concat(tileNames, ","), function()
             return hitTiles
-        end, not lineRange and not tileAim and not aimWeapon and "Knife" or nil)
+        end, aimType or not lineRange and not tileAim and not aimWeapon and "Knife" or nil)
 
         if faceAngle then
             AimGun(faceAngle)
@@ -320,7 +326,7 @@ local function DrawArc()
 
     local pointBlankColumn, pointBlankRow = ShotgunRules.GetPointBlankTarget(column, row, targetX, targetY, isBlockingTile)
 
-    if pointBlankColumn and not (weapon.IsSlash or weapon.IsSingularity) then
+    if pointBlankColumn and not ShotgunRules.KeepsCone(weapon) then
         local pointBlankAngle = math.atan2(pointBlankRow - 0.5 - originY, pointBlankColumn - 0.5 - originX)
 
         UpdatePreviewTiles("PointBlank" .. BoardRules.GetTileName(pointBlankColumn, pointBlankRow), function()
@@ -423,8 +429,15 @@ function ShotgunController.SetGunSkin(skinName)
     end
 end
 
+-- A gun's sprite by name; the Ronin's katana has a sheet of its own
+local function GetSidearmSprite(spriteName)
+    if spriteName == "Katana" then return RoninEffectsConfig.Katana end
+
+    return spriteName and SpriteConfig.Guns[spriteName] or nil
+end
+
 function ShotgunController.UpdateGunSprite()
-    local newSprite = sidearmSprite or shotgunSprite
+    local newSprite = bladeHolds.Own and RoninEffectsConfig.Katana or sidearmSprite or shotgunSprite
     if newSprite == gunSprite then return end
 
     gunSprite = newSprite
@@ -441,9 +454,10 @@ function ShotgunController.SetAimWeapon(weaponName, tuning)
     ClearPreviewTiles()
 end
 
--- Gunslinger: spriteName is the held sidearm's gun sprite (Quickdraw's revolver, High Noon's Winchester), nil for the shotgun
+-- Gunslinger: spriteName is the held sidearm's gun sprite (Quickdraw's revolver, High Noon's Winchester), nil for the shotgun;
+-- "Katana" for the Ronin's
 function ShotgunController.SetSidearm(spriteName)
-    sidearmSprite = spriteName and SpriteConfig.Guns[spriteName] or nil
+    sidearmSprite = GetSidearmSprite(spriteName)
     ShotgunController.UpdateGunSprite()
 end
 
@@ -629,12 +643,72 @@ function ShotgunController.AttachEnemyGun(rig, column, row, shotgunName, skinNam
     enemyGun:Pose(sprite, angle)
 end
 
--- Another Gunslinger's revolver or Winchester in his hands (spriteName), nil for his shotgun
+-- Puts what another King should be holding in his hands
+local function PoseEnemyGun(rig)
+    local enemyGun = enemyGuns[rig]
+    if not enemyGun then return end
+
+    local heldSprite = bladeHolds[rig] and RoninEffectsConfig.Katana or enemyGun.SidearmSprite or enemyGun.ShotgunSprite
+    enemyGun:Pose(heldSprite, enemyGun.Angle or math.pi)
+end
+
+-- Another Gunslinger's revolver or Winchester, or a Ronin's katana, in his hands (spriteName), nil for his shotgun
 function ShotgunController.SetEnemySidearm(rig, spriteName)
     local enemyGun = enemyGuns[rig]
     if not enemyGun then return end
 
-    enemyGun:Pose(SpriteConfig.Guns[spriteName] or enemyGun.ShotgunSprite, enemyGun.Angle or math.pi)
+    enemyGun.SidearmSprite = GetSidearmSprite(spriteName)
+    PoseEnemyGun(rig)
+end
+
+-- Keeps a Ronin's katana out for a cut, however soon his Special is deselected, then calls onDone; rig is another King's
+-- (nil for the player's own)
+function ShotgunController.HoldBlade(seconds, rig, onDone)
+    local key = rig or "Own"
+    local token = {}
+    bladeHolds[key] = token
+
+    local function Redraw()
+        if rig then
+            PoseEnemyGun(rig)
+        else
+            ShotgunController.UpdateGunSprite()
+        end
+    end
+
+    Redraw()
+
+    task.delay(seconds, function()
+        if bladeHolds[key] ~= token then return end
+
+        bladeHolds[key] = nil
+        Redraw()
+        onDone()
+    end)
+end
+
+function ShotgunController.IsBladeOut(rig)
+    if not rig then return gunSprite == RoninEffectsConfig.Katana end
+
+    return enemyGuns[rig] ~= nil and enemyGuns[rig].Sprite == RoninEffectsConfig.Katana
+end
+
+-- A Ronin's katana cutting toward an angle; motion is "Swing" or "Thrust", and rig another King's (nil for the player's own)
+function ShotgunController.PlayBlade(motion, angle, rig)
+    local blade = gun
+
+    if rig then
+        blade = enemyGuns[rig]
+    end
+    if not blade or not blade.Sprite.IsBlade then return end
+
+    if rig then
+        blade:Pose(blade.Sprite, angle)
+    else
+        AimGun(angle)
+    end
+
+    blade[motion](blade)
 end
 
 -- The player's own reload, paced by the reload's pumps: BeginReload, LoadShell per shell, then EndReload

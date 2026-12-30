@@ -73,7 +73,7 @@ Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `
     - Wave 50: Reaper (Gravehollow).
   - From wave 70 on, a random one of the 5. Nikolas will add custom bosses later.
   - **Since 0.10.0 (Dec 25 2026):** the Boss Events bosses, each with his own army on top of the wave's points (`SiegeBoss.luau`). The Hunter has no bushes. They go for Kings first; with none they can walk to, they break barriers and hit the doors for 5 (`BOSS_STRIKE`). Walls stop their leaps and teleports, and the base zone's 1-tile rule applies to them.
-  - **Boss health:** every boss has 50 base health (Dec 22), +25% per extra player, and scales with the waves like every other enemy: 50 on wave 10, 78 on wave 30, 108 on wave 50, 138 on wave 70.
+  - **Boss health:** every boss has 35 base health (Dec 28, was 50), +35 for every extra player, and scales with the waves like every other enemy: solo 35 on wave 10, 55 on wave 30, 84 on wave 50, 114 on wave 70.
 - **From wave 100 (Nikolas, Dec 25 2026):** a boss comes every 10 waves (100, 110, 120…) with **3 Queens** on top of his army and the wave's points, the same in co-op. These replace the Elite waves (`LATE_BOSS_FROM`, `LATE_BOSS_QUEENS`).
 - **Elite waves: 20, 40, 60, 80** add a Queen on top of the wave's points, and 2 Queens from wave 40.
 - **No new waves while a boss or an Elite wave's Queens are alive.**
@@ -165,7 +165,7 @@ Code: `src/shared/Siege/SiegeConfig.luau`, `src/server/Siege/SiegeRules.luau`, `
   - Bought medical items go to Doctor Rook's stock.
   - **Royal Blood Vial:** 50% chance per visit, one per player. +3 max health and heals 3 when bought. 75 Silver (set by Claude).
   - **Special slugs:** 10% chance per visit that one random type is stocked. A bundle is 20 shells for 40 Silver. Slugs are carried in the Inventory, separate from the bag. The King picks which ammo type Reload loads.
-    - **Venomous:** poisons for 3 turns at 1 damage a turn; a new hit restarts the 3 turns.
+    - **Venomous:** poisons for 3 turns. Each turn it deals its turns left as damage, then loses one: 3, 2, 1. Every hit adds 3 more turns, and so more damage (Nikolas, Dec 28 2026; was 20% of max health a turn, restarted by a new hit). Bosses take 70% less, at least 1.
     - **Explosive:** every piece hit sets off a 2-damage 3x3 blast, enemies only. It's extra on top of the shot and hits the center piece too.
     - **Heavy:** +2 shotgun damage.
     - **Bouncing:** removed for now.

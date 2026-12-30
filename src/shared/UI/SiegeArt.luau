@@ -29,6 +29,8 @@ local SiegeArt = {
         Gunslinger = "rbxassetid://93437608947543",
         Reaper = "rbxassetid://72034626405765",
         HonoredOne = "rbxassetid://100088684271121",
+        -- build_supply_ronin.py
+        Ronin = "rbxassetid://128572909800169",
     },
     KING_FRAME = Vector2.new(61, 67),
     KING_FEET = Vector2.new(28, 64.7),

@@ -25,11 +25,15 @@ local ShopConfig = {
         {Id = "Donate1500", ProductId = 3734584004, Robux = 1500},
         {Id = "Donate2000", ProductId = 3734584025, Robux = 2000},
     },
+
+    -- A gamepass can't be bought for someone else, so gifting one is a product at the pass's price
+    -- Keep regional pricing off for it, or players in cheaper regions could undercut the pass
+    GiftPass = {Id = "GiftEarlyAccess", ProductId = 3755807525, Robux = 399},
 }
 
--- ProductId -> {Kind = "Gold" | "Boost" | "Donation", Item = the entry above}
+-- ProductId -> {Kind = "Gold" | "Boost" | "Donation" | "Gift", Item = the entry above}
 function ShopConfig.GetProduct(productId)
-    for kind, list in pairs({Gold = ShopConfig.GoldPacks, Boost = ShopConfig.Boosts, Donation = ShopConfig.Donations}) do
+    for kind, list in pairs({Gold = ShopConfig.GoldPacks, Boost = ShopConfig.Boosts, Donation = ShopConfig.Donations, Gift = {ShopConfig.GiftPass}}) do
         for _, item in ipairs(list) do
             if item.ProductId ~= 0 and item.ProductId == productId then
                 return {Kind = kind, Item = item}

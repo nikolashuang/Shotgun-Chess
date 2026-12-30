@@ -78,6 +78,14 @@ local TAB_COLORS = {
     Idle = {Fill = Color3.fromHex("271F29"), Text = Color3.fromHex("D49A77")},
 }
 
+-- The Ronin's shield bar sits right under the health bar, and the passive's text starts below it
+local SHIELD_COLOR = Color3.fromHex("5AA9E6")
+local SHIELD_BAR_Y = 0.6
+local SHIELD_BAR_HEIGHT = 0.08
+local SHIELD_TEXT_Y = 0.57
+local SHIELD_TEXT_HEIGHT = 0.14
+local SHIELD_MOVES_Y = 0.71
+
 local card = nil
 local tabs = {}
 local tabRow = nil
@@ -92,6 +100,10 @@ local profileDamage = nil
 local portrait = nil
 local portraitCrown = nil
 local healthCard = nil
+-- Fills up as Wanderer's Path gets its shield back; only on the player's own Ronin
+local shieldBar = nil
+local shieldText = nil
+local movesPosition = nil
 local artifactRow = nil
 -- "Pieces" shows a piece's profile (the King's until another is hovered),
 -- "Surrender" turns the card into the Surrender button (only while a duel offers it)
@@ -134,7 +146,8 @@ end
 
 -- Kings show their class's passive (the class is already in their name); nil for a King with no class
 local function GetClassLine(className)
-    local name, description = ClassConfig.GetAbility(className, "Passive")
+    local class = ClassConfig.Classes[className or ""]
+    local name, description = ClassConfig.GetAbility(className, class and class.ShortPassive and "ShortPassive" or "Passive")
     if not name then return nil end
 
     return string.format("%s: %s", name, description)
@@ -152,6 +165,7 @@ local function GetPlayerKing()
         HideMoves = true,
         Name = state and state.Class and string.format("%s King", GetClassName(state.Class)) or "King",
         Class = GetClassLine(state and state.Class),
+        ShieldCooldown = state and state.Class == "Ronin" and state.Ability and state.Ability.ShieldCooldown or nil,
         -- Hovering the gun on the HUD explains it instead
         Damage = "",
     }
@@ -245,8 +259,21 @@ local function SetPortrait(rig)
     portraitCrown.Visible = sprite.Crown ~= nil
 end
 
+-- cooldown is the turns until the shield is back, nil for Kings without one
+local function ShowShieldBar(cooldown)
+    shieldBar.Visible = cooldown ~= nil
+    shieldText.Visible = cooldown ~= nil
+    if not cooldown then return end
+
+    local turns = ClassConfig.Classes.Ronin.WanderersPath.ShieldTurns
+    shieldBar.Fill.Size = UDim2.fromScale((turns - cooldown) / turns, 1)
+    shieldText.Text = cooldown <= 0 and "Shield ready" or cooldown == 1 and "1 turn" or string.format("%d turns", cooldown)
+end
+
 local function ShowProfile(profile)
     profileMoves.Size = movesSize
+    profileMoves.Position = movesPosition
+    ShowShieldBar(profile and profile.ShieldCooldown)
 
     if not profile then
         profileTitle.Text = ""
@@ -264,6 +291,9 @@ local function ShowProfile(profile)
     profileTitle.Text = profile.Name
     -- Kings all move alike and their class is in their name, so a King with a class shows its passive over both lines
     if profile.Class then
+        if profile.ShieldCooldown then
+            profileMoves.Position = UDim2.fromScale(movesPosition.X.Scale, SHIELD_MOVES_Y)
+        end
         profileMoves.Size = UDim2.new(movesSize.X.Scale, movesSize.X.Offset, profileDamage.Position.Y.Scale + profileDamage.Size.Y.Scale - profileMoves.Position.Y.Scale, 0)
         profileMoves.Text = profile.Class
         profileDamage.Text = ""
@@ -278,7 +308,7 @@ local function ShowProfile(profile)
         CombatHudController.DrawHealthCard(healthCard, rig.Health, rig.MaxHealth)
 
         if (rig.Shield or 0) > 0 then
-            healthCard.Text.Text ..= string.format(" +%d", rig.Shield)
+            healthCard.Text.Text ..= string.format(" +%s", FormatNumber(rig.Shield))
         end
     end
 end
@@ -382,6 +412,7 @@ function InfoCardController.Init()
     profileTitle = profileView:WaitForChild("Title")
     profileMoves = profileView:WaitForChild("Moves")
     movesSize = profileMoves.Size
+    movesPosition = profileMoves.Position
     profileDamage = profileView:WaitForChild("Damage")
     portrait = profileView:WaitForChild("PortraitFrame"):WaitForChild("Portrait")
     portraitCrown = AnimatedSpriteClass.NewCrown(portrait, PORTRAIT_SIZE)
@@ -389,6 +420,20 @@ function InfoCardController.Init()
     portraitCrown.ZIndex = portrait.ZIndex
     portraitCrown.Visible = false
     healthCard = CombatHudController.NewHealthCard(profileView)
+
+    shieldBar = healthCard.Bar:Clone()
+    shieldBar.Name = "ShieldBar"
+    shieldBar.Position = UDim2.fromScale(healthCard.Bar.Position.X.Scale, SHIELD_BAR_Y)
+    shieldBar.Size = UDim2.fromScale(healthCard.Bar.Size.X.Scale, SHIELD_BAR_HEIGHT)
+    shieldBar.Fill.BackgroundColor3 = SHIELD_COLOR
+    shieldBar.Parent = profileView
+
+    shieldText = healthCard.Text:Clone()
+    shieldText.Name = "ShieldText"
+    shieldText.Position = UDim2.fromScale(healthCard.Text.Position.X.Scale, SHIELD_TEXT_Y)
+    shieldText.Size = UDim2.fromScale(healthCard.Text.Size.X.Scale, SHIELD_TEXT_HEIGHT)
+    shieldText.TextColor3 = SHIELD_COLOR
+    shieldText.Parent = profileView
 
     tabRow = card:WaitForChild("Tabs")
 

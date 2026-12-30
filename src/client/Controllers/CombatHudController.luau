@@ -6,6 +6,7 @@ local Players = game:GetService("Players")
 local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
+local RoninRules = require(ReplicatedStorage.Shared.Combat.RoninRules)
 local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
 local GunSkins = require(ReplicatedStorage.Shared.Skins.GunSkins)
 local GunPreview = require(script.Parent.Parent.UI.GunPreview)
@@ -20,9 +21,12 @@ local PieceController = require(script.Parent.PieceController)
 local DisgracedEffectsController = require(script.Parent.DisgracedEffectsController)
 local DisgracedEffectsConfig = require(ReplicatedStorage.Shared.Sprites.DisgracedEffectsConfig)
 local HonoredSingularityConfig = require(ReplicatedStorage.Shared.Sprites.HonoredSingularityConfig)
+local RoninEffectsConfig = require(ReplicatedStorage.Shared.Sprites.RoninEffectsConfig)
 local SoundController = require(script.Parent.SoundController)
 
 local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BoardRemote")
+
+local RoninConfig = ClassConfig.Classes.Ronin
 
 local ALT_MODE_NAMES = {
     Knife = "Knife Swing",
@@ -93,6 +97,8 @@ local reload = nil
 local chargeFill = nil
 local chargeText = nil
 local ultimateGlow = nil
+-- The same glow on the Special, while the Ronin's Tempered Wind is ready
+local specialGlow = nil
 local ultimateCostLabel = nil
 -- The Ultimate's cost text while a loaded Winchester shows Equip instead, put back once it's emptied
 local ultimateCostText = nil
@@ -155,16 +161,29 @@ local function GetShotDamage(weapon, distance)
     local shotDamage = ShotgunRules.GetHitDamage(weapon, "Shot", distance)
     if not lastState then return shotDamage end
 
-    local bonus = (lastState.DamageBonus or 0) + (lastState.KingDamageBonus or 0) + (lastState.NextShotBonus or 0)
+    local bonus = (lastState.DamageBonus or 0) + (lastState.NextShotBonus or 0)
 
-    return ShotgunRules.ScaleDamage(shotDamage + bonus * weapon.Blasts, lastState.ShotScale)
+    shotDamage += bonus * weapon.Blasts
+    -- Unyielding
+    shotDamage = ShotgunRules.BoostDamage(shotDamage, lastState.KingDamageScale)
+    -- Wanderer's Path
+    if className == "Ronin" and lastState.Ability then
+        shotDamage = RoninRules.ScaleDamage(shotDamage, lastState.Ability.IsWandering)
+    end
+
+    return ShotgunRules.ScaleDamage(shotDamage, lastState.ShotScale)
 end
 
 -- Hovering the gun icon explains what the equipped shotgun does, with its damage, range and ammo as they are now
 local function ShowGunTooltip()
     local shown = drawnSidearm
+    if shown == RoninConfig.Katana then
+        ArtifactTooltip.ShowText(shown.DisplayName, "Drawn for Tempered Wind and Steel Thrust.", gunIcon)
+        return
+    end
+
     if shown then
-        local sidearmDamage = ShotgunRules.ScaleDamage(shown.Damage + (lastState.DamageBonus or 0), lastState.AbilityScale)
+        local sidearmDamage = ShotgunRules.ScaleDamage(ShotgunRules.BoostDamage(shown.Damage + (lastState.DamageBonus or 0), lastState.KingDamageScale), lastState.AbilityScale)
         local body = string.format("Fires down one of 8 directions, through every enemy (-2 damage for each one passed).\n\nAmmo %d   Range %d   Damage %g", shown.Bullets, shown.Range, sidearmDamage)
         ArtifactTooltip.ShowText(shown.DisplayName, body, gunIcon)
         return
@@ -458,13 +477,20 @@ local function Update(state)
     lastState = state
     shotgunName = state.Shotgun
     local gunslinger = ClassConfig.Classes.Gunslinger
-    local drawn = state.Class == "Gunslinger" and state.Ability and drawnSidearm or nil
+    local hasSidearm = state.Class == "Gunslinger" or state.Class == "Ronin"
+    local drawn = hasSidearm and state.Ability and drawnSidearm or nil
+    local isKatanaOut = drawn == RoninConfig.Katana
 
     local newIconGun = drawn and drawn.Sprite or shotgunName
     if newIconGun ~= iconGun or state.GunSkin ~= iconSkin then
         iconGun = newIconGun
         iconSkin = state.GunSkin
-        GunPreview.Set(gunIcon, iconGun, iconSkin)
+        if isKatanaOut then
+            GunPreview.Clear(gunIcon)
+            AtlasImage.SetRect(gunIcon, nil, {AssetId = RoninEffectsConfig.ASSET_ID, Rect = RoninEffectsConfig.Effects.KatanaSet.Rects[1]})
+        else
+            GunPreview.Set(gunIcon, iconGun, iconSkin)
+        end
     end
 
     className = state.Class
@@ -490,7 +516,7 @@ local function Update(state)
         UpdateAmmo(state.Ammo, state.MaxAmmo)
     end
 
-    if drawn == gunslinger.Quickdraw then
+    if drawn == gunslinger.Quickdraw or isKatanaOut then
         slugFrame.Visible = false
     end
     if state.Class == "Gunslinger" and state.Ability then
@@ -512,6 +538,8 @@ local function Update(state)
     local isRifleLoaded = state.Class == "Gunslinger" and state.Ability ~= nil and state.Ability.RifleBullets > 0
     local isCharged = state.UltimateCharge >= state.MaxUltimateCharge
     ultimateGlow:Set(state.Class ~= nil and (isCharged or isRifleLoaded), not isCharged)
+    local isWindReady = state.Class == "Ronin" and state.Ability ~= nil and RoninRules.GetSpecialMode(state.Ability.Thrusts) == "TemperedWind"
+    specialGlow:Set(isWindReady, false)
     if isRifleLoaded then
         ultimateCostText = ultimateCostText or ultimateCostLabel.Text
         ultimateCostLabel.Text = drawn == gunslinger.HighNoon and "Equipped" or "Equip"
@@ -532,7 +560,8 @@ local function Update(state)
     end
 end
 
--- Gunslinger: sidearm is Quickdraw's or High Noon's config while that ability is selected (its gun is out), else nil
+-- Gunslinger: sidearm is Quickdraw's or High Noon's config while that ability is selected (its gun is out), else nil;
+-- Ronin: his Katana config
 function CombatHudController.SetDrawnSidearm(sidearm)
     if sidearm == drawnSidearm then return end
 
@@ -704,6 +733,7 @@ function CombatHudController.Init()
     chargeText = ultimateButton:WaitForChild("ChargeText")
     ultimateCostLabel = ultimateButton:WaitForChild("CostLabel")
     ultimateGlow = UltimateGlow.new(ultimateButton)
+    specialGlow = UltimateGlow.new(ultimateButton.Parent:WaitForChild("SpecialButton"))
     energyBar = energyPanel:WaitForChild("EnergyBar")
     energyFill = energyBar:WaitForChild("Fill")
     energyCount = energyPanel:WaitForChild("EnergyCount")

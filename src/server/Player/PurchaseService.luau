@@ -5,20 +5,29 @@ local Players = game:GetService("Players")
 
 local ShopConfig = require(ReplicatedStorage.Shared.Shop.ShopConfig)
 local ProfileService = require(ServerScriptService.Player.ProfileService)
+local GiftService = require(ServerScriptService.Player.GiftService)
 
--- Grants Robux purchases (gold packs, 2x boosts, donations)
+-- Seconds a receipt waits for the buyer's profile
+local PROFILE_WAIT = 30
+
+-- Grants Robux purchases (gold packs, 2x boosts, donations, gifted passes)
 -- Each purchase is granted once: its id is saved with the profile before Roblox is told it went through
 local PurchaseService = {}
 
-local function Grant(player, product)
+-- Returns false when it couldn't be granted yet
+local function Grant(player, product, purchaseId)
     local item = product.Item
 
     if product.Kind == "Gold" then
         ProfileService.AddGold(player, item.Gold)
     elseif product.Kind == "Boost" then
         ProfileService.AddBoost(player, item.Kind, ShopConfig.BOOST_SECONDS)
+    elseif product.Kind == "Gift" then
+        return GiftService.Deliver(player, purchaseId)
     end
     -- Donations grant nothing
+
+    return true
 end
 
 local function ProcessReceipt(receipt)
@@ -31,7 +40,13 @@ local function ProcessReceipt(receipt)
         return Enum.ProductPurchaseDecision.NotProcessedYet
     end
 
-    -- Roblox retries the receipt later, so a profile that hasn't loaded yet just waits
+    -- An unfinished receipt comes back as the player joins, before their profile has loaded, and Roblox won't send it
+    -- again until their next join or purchase
+    local waitUntil = os.clock() + PROFILE_WAIT
+    while player.Parent and not ProfileService.Get(player) and os.clock() < waitUntil do
+        task.wait(0.5)
+    end
+
     local profile = ProfileService.Get(player)
     if not profile then return Enum.ProductPurchaseDecision.NotProcessedYet end
 
@@ -39,7 +54,8 @@ local function ProcessReceipt(receipt)
         return Enum.ProductPurchaseDecision.PurchaseGranted
     end
 
-    Grant(player, product)
+    if not Grant(player, product, receipt.PurchaseId) then return Enum.ProductPurchaseDecision.NotProcessedYet end
+
     ProfileService.AddReceipt(player, receipt.PurchaseId)
     ProfileService.Sync(player)
 

@@ -103,11 +103,13 @@ function GunslingerClass:FireSidearm(weaponName, targetX, targetY)
         if not match:RollHit(hit.Column, hit.Row, side) then continue end
         if not match:IsShieldBlocked(piece, king.Row) and match:TryDodge(piece) then continue end
 
-        match:DamagePiece(piece, match:GetAbilityDamage(side, hit.Damage), side, true, king.Row)
+        match:DamagePiece(piece, match:GetAbilityAttackDamage(side, hit.Damage), side, true, king.Row)
         match:ShowDamage(piece, side)
 
         table.insert(shots, {Column = hit.Column, Row = hit.Row, Id = piece.Id, Health = piece.Health})
     end
+
+    match:SpendAllyBonus(king)
 
     -- Spent after the hits, so High Noon's last bullet still builds no charge
     if weaponName == "Rifle" then

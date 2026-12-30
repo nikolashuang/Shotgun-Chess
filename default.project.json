@@ -40,6 +40,9 @@
         },
         "BossRemote": {
           "$className": "RemoteEvent"
+        },
+        "GiftRemote": {
+          "$className": "RemoteEvent"
         }
       }
     },

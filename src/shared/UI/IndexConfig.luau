@@ -23,7 +23,7 @@ local IndexConfig = {
         {Id = "Necromancer", Name = "Necromancer", Piece = "Necromancer", Where = "Gravehollow, Siege, Boss Rush",
             Notes = "Slides and strikes like a Rook. Raises a fallen ally within 3 tiles at half health instead of acting (3 turn cooldown, twice per battle). Can't raise Kings, Queens or other Necromancers."},
         {Id = "GraveKnight", Name = "Grave Knight", Piece = "GraveKnight", Where = "Gravehollow, Siege, Boss Rush",
-            Notes = "Jumps and strikes like a Knight. Death's Grasp: grabs you from within 3 tiles and drags you next to him, into reach of his allies; it can't pull you through pieces (3 turn cooldown)."},
+            Notes = "Jumps and strikes like a Knight. Death's Grasp: grabs you from 2 tiles away and drags you next to him, into reach of his allies; it can't pull you through pieces (3 turn cooldown)."},
         {Id = "Regent", Name = "Regent", Piece = "Regent", Where = "King's Throne, Siege, Boss Rush",
             Notes = "Jumps and strikes like a Knight. Instead of attacking, rallies every ally around him: a 1 health shield for a turn and +1 damage. Only attacks when no ally is near. Two of them split the board between them."},
         {Id = "GuardPawn", Name = "Guard Pawn", Piece = "GuardPawn", Where = "King's Throne, Siege, Boss Rush",
@@ -61,7 +61,27 @@ local IndexConfig = {
             Notes = "Rides like a King and a Knight. Fires in straight lines through everyone, throws dynamite, and his lasso Cripples you and drags you behind him. High Noon makes his guns hit you harder."},
         {Id = "ReaperKing", Name = "Reaper", Piece = "King", Outfit = "Reaper", Region = "Gravehollow", Boss = "Reaper",
             Attacks = {{"Slash", "Slash"}, {"Cleave", "Cleave"}},
-            Notes = "Gathers souls from the dead and from the damage he deals you, then spends them on an undead army or to heal. Drags you in from 3 tiles away, and moves like any piece whose soul he uses up."},
+            Notes = "Gathers souls from the dead and from the damage he deals you, then spends them on an undead army or to heal. Drags you in from 2 tiles away, and moves like any piece whose soul he uses up."},
+    },
+
+    -- The Effects page, in card order. Every one is shown from the start; the symbols are in IndexController
+    Effects = {
+        {Id = "Bleeding", Name = "Bleeding", From = "Knife Shotty, Ronin, Bandit King",
+            Notes = "Loses 5% of max health per turn, never less than 1. Can stack turns."},
+        {Id = "Crippled", Name = "Crippled", From = "Bandit King, Hunter King, Gunslinger King",
+            Notes = "Only movement is restricted."},
+        {Id = "Vulnerable", Name = "Vulnerable", From = "Hunter King",
+            Notes = "Takes 25% more damage. Can stack turns."},
+        {Id = "Stunned", Name = "Stunned", From = "Hunter, Hunter King",
+            Notes = "Can't do anything, turn is automatically skipped."},
+        {Id = "Poisoned", Name = "Poisoned", From = "Venomous Slugs (Siege)",
+            Notes = "Deals damage equal to number of turns stacked."},
+        {Id = "HighNoon", Name = "High Noon", From = "Gunslinger King",
+            Notes = "Takes 25% more damage from the Gunslinger King's arsenal."},
+        {Id = "Unyielding", Name = "Unyielding", From = "Monarch",
+            Notes = "The next attack's damage is boosted by 50%."},
+        {Id = "Shielded", Name = "Shielded", From = "Monarch, Ronin, Regents, some Artifacts",
+            Notes = "The shield soaks up damage before health does."},
     },
 }
 

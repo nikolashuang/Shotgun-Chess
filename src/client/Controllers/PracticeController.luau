@@ -5,12 +5,14 @@ local DuelConfig = require(ReplicatedStorage.Shared.Duel.DuelConfig)
 local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
 local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
+local EarlyAccessConfig = require(ReplicatedStorage.Shared.Player.EarlyAccessConfig)
 local ArmoryArt = require(ReplicatedStorage.Shared.UI.ArmoryArt)
 local AdvisorConfig = require(ReplicatedStorage.Shared.Sprites.AdvisorConfig)
 local SiegeConfig = require(ReplicatedStorage.Shared.Siege.SiegeConfig)
 local TouchInput = require(script.Parent.Parent.UI.TouchInput)
 local SiegeController = require(script.Parent.SiegeController)
 local TutorialController = require(script.Parent.TutorialController)
+local EarlyAccessController = require(script.Parent.EarlyAccessController)
 
 local DuelRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("DuelRemote")
 
@@ -34,6 +36,8 @@ local MODE_CARDS = {AICard = 0.04, SandboxCard = 0.275, BuilderCard = 0.51, Tuto
 local BASICS_X, SIEGE_X = 0.2775, 0.5125
 
 local panel = nil
+-- The class picker's own text color, put back after an Early Access class's gold
+local classNameColor = nil
 local modes = nil
 -- The Tutorials card's own cards: the first-time tutorial and Siege's
 local tutorials = nil
@@ -97,6 +101,11 @@ local function Update()
         or tostring(DuelConfig.PRACTICE_RATINGS[picks.Rating])
     panel.ShotgunPicker.Value.Text = ShotgunConfig.Shotguns[shotgunName].DisplayName
     panel.ClassPicker.Value.Text = className == "None" and "None" or ClassConfig.Classes[className].DisplayName
+    classNameColor = classNameColor or panel.ClassPicker.Value.TextColor3
+    panel.ClassPicker.Value.TextColor3 = EarlyAccessConfig.IsEarlyClass(className) and EarlyAccessConfig.NAME_COLOR or classNameColor
+    if not EarlyAccessConfig.CanUseClass(Players.LocalPlayer, className) then
+        panel.ClassPicker.Value.Text ..= " (Early Access)"
+    end
 end
 
 -- Arrows wrap around the option list. The rating picker picks the template in the Base Builder, and the class picker
@@ -130,8 +139,14 @@ local function Start()
         return
     end
 
+    local className = CLASS_OPTIONS[mode == "Sandbox" and picks.SandboxClass or picks.Class]
+    if not EarlyAccessConfig.CanUseClass(Players.LocalPlayer, className) then
+        EarlyAccessController.Prompt()
+        return
+    end
+
     if mode == "Sandbox" then
-        DuelRemote:FireServer("Sandbox", ShotgunConfig.ORDER[picks.Shotgun], CLASS_OPTIONS[picks.SandboxClass])
+        DuelRemote:FireServer("Sandbox", ShotgunConfig.ORDER[picks.Shotgun], className)
         return
     end
 
@@ -139,7 +154,7 @@ local function Start()
         "Practice",
         DuelConfig.PRACTICE_RATINGS[picks.Rating],
         ShotgunConfig.ORDER[picks.Shotgun],
-        CLASS_OPTIONS[picks.Class]
+        className
     )
 end
 

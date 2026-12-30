@@ -18,6 +18,8 @@ local AbilityController = require(script.Parent.AbilityController)
 local BoardEffectsController = require(script.Parent.BoardEffectsController)
 local HonoredEffectsController = require(script.Parent.HonoredEffectsController)
 local DisgracedEffectsController = require(script.Parent.DisgracedEffectsController)
+local RoninEffectsController = require(script.Parent.RoninEffectsController)
+local RoninRules = require(ReplicatedStorage.Shared.Combat.RoninRules)
 local MonarchEffectsController = require(script.Parent.MonarchEffectsController)
 local ReaperEffectsController = require(script.Parent.ReaperEffectsController)
 local BanditEffectsController = require(script.Parent.BanditEffectsController)
@@ -45,6 +47,7 @@ local HighNoonConfig = ClassConfig.Classes.Gunslinger.HighNoon
 local SIDEARMS = {Revolver = QuickdrawConfig, Rifle = HighNoonConfig}
 local OutlawConfig = ClassConfig.Classes.Outlaw
 local ClassicConfig = ClassConfig.Classes.Classic
+local RoninConfig = ClassConfig.Classes.Ronin
 
 -- Seconds between the blasts of a multi-blast shotgun
 local BLAST_INTERVAL = 0.18
@@ -308,8 +311,20 @@ local function GetDrawnSidearm()
     return selectedAction == "Special" and QuickdrawConfig or selectedAction == "Ultimate" and HighNoonConfig or nil
 end
 
--- The King's outfit: the equipped class's, but with High Noon's Winchester in his hands it's no longer on his back
+-- Ronin: his katana is out while the Special or Ultimate is selected
+local function IsKatanaOut()
+    if not turnState or turnState.Class ~= "Ronin" then return false end
+
+    return actionPanel.SelectedAction == "Special" or actionPanel.SelectedAction == "Ultimate"
+end
+
+-- The King's outfit: the equipped class's, but with High Noon's Winchester or the katana in his hands it's no longer on
+-- his back
 local function GetKingOutfit()
+    if turnState.Class == "Ronin" and ShotgunController.IsBladeOut() then
+        return "RoninDrawn"
+    end
+
     if turnState.Class == "Gunslinger" and GetDrawnSidearm() == HighNoonConfig then
         return "GunslingerDrawn"
     end
@@ -321,7 +336,7 @@ end
 local sentSidearm = nil
 
 local function SendDrawnSidearm(drawn)
-    local weaponName = drawn == QuickdrawConfig and "Revolver" or drawn == HighNoonConfig and "Rifle" or nil
+    local weaponName = drawn == QuickdrawConfig and "Revolver" or drawn == HighNoonConfig and "Rifle" or drawn == RoninConfig.Katana and "Katana" or nil
     if weaponName == sentSidearm then return end
 
     sentSidearm = weaponName
@@ -478,6 +493,7 @@ local function UpdateHoverOutline()
         or AbilityController.IsThrowingBolas()
         or AbilityController.GetHonoredAim() ~= nil
         or AbilityController.GetDisgracedAim() ~= nil
+        or AbilityController.GetRoninAim() ~= nil
 
     outline.Visible = isChoice and not isAiming
 
@@ -632,14 +648,22 @@ local function GetReducedDamage(piece, damage)
     return ClassConfig.ReduceDamage(piece.ClassName, damage)
 end
 
+-- Mirrors RoninClass:Strike, for Tempered Wind and Steel Thrust
+local function GetRoninDamage(piece, abilityName)
+    local cutDamage = ShotgunRules.BoostDamage(RoninConfig[abilityName].Damage + (turnState.DamageBonus or 0), turnState.KingDamageScale)
+    cutDamage = RoninRules.ScaleDamage(cutDamage, turnState.Ability.IsWandering)
+
+    return GetReducedDamage(piece, ShotgunRules.ScaleDamage(cutDamage, turnState.AbilityScale))
+end
+
 -- Mirrors MatchClass:Fire's damage; smoke's hit roll isn't shown
 local function GetShotDamage(piece, weapon, shotType)
+    if shotType == "TemperedWind" or shotType == "SteelThrust" then return GetRoninDamage(piece, shotType) end
+
     local column, row = piece.Rig.Column, piece.Rig.Row
     local damage = ShotgunRules.GetHitDamage(weapon, shotType, BoardRules.GetDistance(kingColumn, kingRow, column, row))
 
     local shotBonus = turnState.NextShotBonus or 0
-    -- Unyielding (Monarch) adds to the King's own hits too, until he attacks
-    shotBonus += turnState.KingDamageBonus or 0
     shotBonus += turnState.DamageBonus or 0
 
     -- Damage upgrades raise Opportunist's bonus too
@@ -658,8 +682,16 @@ local function GetShotDamage(piece, weapon, shotType)
     damage = math.max(damage, 0)
 
     -- Heavy Slugs loaded for this shot add a share of their own shell's damage
-    if turnState.Siege and turnState.Siege.NextSlugs and shotType ~= "Knife" then
+    if turnState.Siege and turnState.Siege.NextSlugs and not ShotgunRules.IsMelee(shotType) then
         damage += SiegeConfig.GetHeavyDamage(damage, turnState.Siege.NextSlugs.Heavy, ShotgunRules.GetAmmoCost(weapon))
+    end
+
+    -- Unyielding (Monarch) boosts the King's own hits too, until he attacks
+    damage = ShotgunRules.BoostDamage(damage, turnState.KingDamageScale)
+
+    -- Wanderer's Path (Ronin)
+    if turnState.Class == "Ronin" then
+        damage = RoninRules.ScaleDamage(damage, turnState.Ability.IsWandering)
     end
 
     return GetReducedDamage(piece, ScaleDamage(damage, turnState.ShotScale))
@@ -710,7 +742,7 @@ local function UpdateCommandDamage()
 
             for _, attack in pairs(GetCommandAttacks(selectedPiece)) do
                 if attack.Column == column and attack.Row == row then
-                    -- Unyielding (Monarch) adds to each empowered piece's next attack
+                    -- Unyielding's extra damage on an empowered piece's next attack, worked out by the server
                     local bonus = selectedPiece.StatusTurns and selectedPiece.StatusTurns.Unyielding or 0
                     -- Expedition summon upgrades
                     bonus += turnState.SummonDamageBonus or 0
@@ -723,7 +755,7 @@ local function UpdateCommandDamage()
     -- Stomp (Classic) on the enemy under the cursor
     if column and AbilityController.IsStomping(column, row) then
         local stomped = PieceController.GetAt(column, row)
-        local stompDamage = ClassicConfig.Stomp.Damage + (turnState.DamageBonus or 0) + (turnState.KingDamageBonus or 0)
+        local stompDamage = ShotgunRules.BoostDamage(ClassicConfig.Stomp.Damage + (turnState.DamageBonus or 0), turnState.KingDamageScale)
         local isStompGuarded = PieceRules.IsShieldBlocked(stomped.Type, stomped.Team, stomped.Rig.Row, kingRow, stomped.GuardShield)
         local stompPreviews = isStompGuarded and commandGuardDamage or commandDamage
 
@@ -828,15 +860,19 @@ local function DrawPreview()
     local honoredAim, honoredCharge = AbilityController.GetHonoredAim()
     -- Disgraced One: Global Slash and Flame Arrow preview the tiles they hit
     local disgracedAim = AbilityController.GetDisgracedAim()
+    -- Ronin: Tempered Wind and Steel Thrust preview their line, and Wind Weaver its tornado's tiles
+    local roninAim = AbilityController.GetRoninAim()
     local isFiring = selectedAction == "Fire" and CanAct(GetFireCost(), "Fire")
 
     ShotgunController.SetLineAim(isDrawnReady and drawn.Range or nil)
-    ShotgunController.SetTileAim(disgracedAim or honoredAim)
+    ShotgunController.SetTileAim(roninAim or disgracedAim or honoredAim)
     ShotgunController.SetAimWeapon(isThrowing and HuntingStrikeConfig.Weapon or nil)
-    ShotgunController.SetActive(isDrawnReady or isThrowing or honoredAim ~= nil or disgracedAim ~= nil or isFiring)
-    ShotgunController.SetSidearm(drawn and drawn.Sprite)
-    CombatHudController.SetDrawnSidearm(drawn)
-    SendDrawnSidearm(drawn)
+    ShotgunController.SetActive(isDrawnReady or isThrowing or honoredAim ~= nil or disgracedAim ~= nil or roninAim ~= nil or isFiring)
+    -- The Ronin's katana comes out the same way, but his cuts aren't aimed or clicked like a gun
+    local heldWeapon = IsKatanaOut() and RoninConfig.Katana or drawn
+    ShotgunController.SetSidearm(heldWeapon and heldWeapon.Sprite)
+    CombatHudController.SetDrawnSidearm(heldWeapon)
+    SendDrawnSidearm(heldWeapon)
     if kingRig and turnState then
         kingRig:SetOutfit(GetKingOutfit())
     end
@@ -974,12 +1010,12 @@ local function OnTileClicked(column, row)
         if not hitTiles then return end
 
         -- Minsky's Flame Doll: a Reload cools the gun down
-        if turnState.MaxHeat and turnState.Heat >= turnState.MaxHeat and shotType ~= "Knife" then
+        if turnState.MaxHeat and turnState.Heat >= turnState.MaxHeat and not ShotgunRules.IsMelee(shotType) then
             ShowWarning("Overheated")
             return
         end
 
-        if shotType == "Knife" then
+        if ShotgunRules.IsMelee(shotType) then
             local hasEnemy = false
 
             for _, tile in pairs(hitTiles) do
@@ -1260,7 +1296,7 @@ local function OnShotFired(pellets, hitTiles, damaged, shotType)
             if not kingRig then return end
 
             kingRig.Sprite:Play("Recoil")
-            if shotType ~= "Knife" and shotType ~= "Slash" then
+            if not ShotgunRules.IsMelee(shotType) and shotType ~= "Slash" then
                 SoundController.PlayShot(ShotgunController.GetFireSound())
             end
 
@@ -1289,7 +1325,7 @@ local function OnShotFired(pellets, hitTiles, damaged, shotType)
                 else
                     Land()
                 end
-            end, nil, nil, nil, shotType == "Knife" or shotType == "Slash")
+            end, nil, nil, nil, ShotgunRules.IsMelee(shotType) or shotType == "Slash")
         end)
     end
 end
@@ -1570,6 +1606,13 @@ local function OnKingSidearm(id, weaponName)
     local king = PieceController.Get(id)
     if not king then return end
 
+    -- Another Ronin's katana; a cut still playing keeps it out until it's done
+    if king.ClassName == "Ronin" then
+        ShotgunController.SetEnemySidearm(king.Rig.Rig, weaponName)
+        king.Rig:SetOutfit(ShotgunController.IsBladeOut(king.Rig.Rig) and "RoninDrawn" or "Ronin")
+        return
+    end
+
     local sidearm = SIDEARMS[weaponName]
     ShotgunController.SetEnemySidearm(king.Rig.Rig, sidearm and sidearm.Sprite)
     -- With the Winchester in his hands it's no longer on his back
@@ -1685,6 +1728,22 @@ function BoardController.Init(actionPanelController)
 
     actionPanel.OnHoverChanged = UpdateEnergyPreview
 
+    -- Touch players swap modes on the buttons, having no right click
+    actionPanel.OnSwap = function(action)
+        if not turnState then return end
+
+        if action ~= "Fire" then
+            AbilityController.SwapMode(action)
+            return
+        end
+
+        -- The shotgun's alt mode only lasts while it's being aimed
+        actionPanel.SelectAction("Fire")
+        if ShotgunController.IsActive() then
+            ShotgunController.ToggleMode()
+        end
+    end
+
     SummonPanelController.OnCardSelected = function()
         actionPanel.SelectAction("Summon")
         BoardController.RefreshPreview()
@@ -1717,6 +1776,16 @@ function BoardController.Init(actionPanelController)
     end, function()
         return turnState ~= nil and turnState.Phase == "Over"
     end)
+    RoninEffectsController.Init(board, {
+        GetKing = BoardController.GetKing,
+        SetKingTile = function(column, row)
+            kingColumn, kingRow = column, row
+            TerrainController.SetKingTile(column, row)
+            BoardController.RefreshPreview()
+        end,
+        OnKingHit = DamageKing,
+        Refresh = BoardController.RefreshPreview,
+    })
     MonarchEffectsController.Init(board)
     ReaperEffectsController.Init(board)
     BanditEffectsController.Init(board, BoardController.GetKing)
@@ -1750,6 +1819,12 @@ function BoardController.Init(actionPanelController)
         CanStandAt = function(column, row)
             return TerrainController.CanSummonAt(column, row)
         end,
+        -- Whether a dash can end on the tile (Tempered Wind)
+        CanLandAt = function(column, row)
+            if not BoardRules.IsOnBoard(column, row) or IsOccupied(column, row) or IsBlastBlocked(column, row) then return false end
+
+            return TerrainController.CanKingEnter(kingColumn, kingRow, column, row)
+        end,
         HighlightTile = HighlightTile,
         IsEnemyTile = IsEnemyTile,
         GetAimPosition = function()
@@ -1766,6 +1841,9 @@ function BoardController.Init(actionPanelController)
         end,
         SetSpecialCost = function(cost)
             actionPanel.SetSpecialCost(cost)
+        end,
+        SetSpecialCount = function(count)
+            actionPanel.SetSpecialCount(count)
         end,
         ShowWarning = ShowWarning,
     })
@@ -1798,6 +1876,7 @@ function BoardController.Init(actionPanelController)
             GunEffects.Clear()
             HonoredEffectsController.Clear()
             DisgracedEffectsController.Clear()
+            RoninEffectsController.Clear()
             MonarchEffectsController.Clear()
             ReaperEffectsController.Clear()
             BanditEffectsController.Clear()
@@ -1809,6 +1888,11 @@ function BoardController.Init(actionPanelController)
 
             -- Co-op Expeditions play on a bigger board; the King is rebuilt for the new tile size
             if BoardGridController.SetSize((...) or BoardConfig.DEFAULT_SIZE) then
+                -- The hover outline sat in one of the old tiles and was destroyed with it
+                hoverOutline = nil
+                hoveredTile = nil
+                previewTiles = {}
+
                 BoardSkinController.Paint(board, Players.LocalPlayer:GetAttribute("BoardSkin"))
                 TerrainController.Resize()
 
@@ -1951,6 +2035,8 @@ function BoardController.Init(actionPanelController)
             HonoredEffectsController.Play(...)
         elseif action == "DisgracedFx" then
             DisgracedEffectsController.Play(...)
+        elseif action == "RoninFx" then
+            RoninEffectsController.Play(...)
         elseif action == "MonarchFx" then
             MonarchEffectsController.Play(...)
         elseif action == "ReaperFx" then
@@ -2048,6 +2134,12 @@ function BoardController.Init(actionPanelController)
             SandboxController.SetActive(turnState.Sandbox == true and turnState.Phase ~= "Over")
             actionPanel.SetClass(turnState.Class)
             AbilityController.ShowSpecialMode()
+            AbilityController.ShowUltimateMode()
+            actionPanel.SetSwaps({
+                Special = AbilityController.HasModes("Special"),
+                Ultimate = AbilityController.HasModes("Ultimate"),
+                Fire = ShotgunController.GetWeapon().AltMode ~= nil,
+            })
             actionPanel.SetSpecialCost(AbilityController.GetSpecialCost())
             actionPanel.SetActionLabel("Reload", (turnState.Class == "DisgracedOne" or turnState.Class == "HonoredOne") and "Channel" or "Reload")
             actionPanel.SetUsedActions(turnState.UsedActions)
@@ -2092,6 +2184,7 @@ function BoardController.ClearMatch()
     GunEffects.Clear()
     HonoredEffectsController.Clear()
     DisgracedEffectsController.Clear()
+    RoninEffectsController.Clear()
     MonarchEffectsController.Clear()
     ReaperEffectsController.Clear()
     BanditEffectsController.Clear()

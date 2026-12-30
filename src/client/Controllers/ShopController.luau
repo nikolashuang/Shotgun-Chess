@@ -5,6 +5,7 @@ local TweenService = game:GetService("TweenService")
 
 local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local ShopConfig = require(ReplicatedStorage.Shared.Shop.ShopConfig)
+local EarlyAccessConfig = require(ReplicatedStorage.Shared.Player.EarlyAccessConfig)
 local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
 local SkinConfig = require(ReplicatedStorage.Shared.Skins.SkinConfig)
 local AtlasImage = require(script.Parent.Parent.UI.AtlasImage)
@@ -12,6 +13,8 @@ local PlayerCard = require(script.Parent.Parent.UI.PlayerCard)
 local TextUtil = require(script.Parent.Parent.UI.TextUtil)
 local ProfileController = require(script.Parent.ProfileController)
 local BoardSkinController = require(script.Parent.BoardSkinController)
+local EarlyAccessController = require(script.Parent.EarlyAccessController)
+local GiftController = require(script.Parent.GiftController)
 local GunPreview = require(script.Parent.Parent.UI.GunPreview)
 
 local LoadoutRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("LoadoutRemote")
@@ -46,7 +49,7 @@ local crates = nil
 local crateResult = nil
 local resultTemplate = nil
 
--- The shop is one scrolling page: featured skins and skin crates, shotguns, gold packs, 2x boosts and donations
+-- The shop is one scrolling page: featured skins and skin crates, shotguns, gold packs, 2x boosts, the Early Access gamepass and donations
 -- Crates are rolled on the server; the results popup shows each drop and any duplicate refund
 -- Shotguns are bought with gold (the server checks price and ownership); everything with a Robux price is a Developer Product
 local ShopController = {}
@@ -296,6 +299,45 @@ local function BuildCards(container, template, items, fill)
     end
 end
 
+-- The gamepass card; testers and developers have access without buying it
+local function BindEarlyAccess(card)
+    local isConfirming = false
+
+    local function Refresh()
+        local hasAccess = EarlyAccessConfig.HasAccess(player)
+
+        card.Buy.Label.Text = hasAccess and "Owned" or "R$ " .. FormatNumber(EarlyAccessConfig.ROBUX)
+        card.Buy.Label.TextColor3 = hasAccess and OWNED_COLOR or AFFORDABLE_COLOR
+        card.Status.Visible = hasAccess or isConfirming
+        card.Status.Text = hasAccess and "You have Early Access" or "Confirming your purchase. Rejoin if it takes too long"
+    end
+
+    card.Buy.Activated:Connect(function()
+        if EarlyAccessConfig.HasAccess(player) or isConfirming then return end
+
+        if EarlyAccessConfig.PASS_ID == 0 then
+            Flash(card.Buy.Label, "Coming Soon")
+            return
+        end
+
+        EarlyAccessController.Prompt()
+    end)
+
+    -- Open to everyone, owners included
+    card.Gift.Activated:Connect(GiftController.Open)
+
+    -- The server grants it once Roblox confirms the pass is owned, which can take a moment
+    MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(_, passId, wasPurchased)
+        if not wasPurchased or passId ~= EarlyAccessConfig.PASS_ID then return end
+
+        isConfirming = true
+        Refresh()
+    end)
+
+    player:GetAttributeChangedSignal("EarlyAccess"):Connect(Refresh)
+    Refresh()
+end
+
 -- Sections are sized from the page's width (each has an Aspect attribute), and the canvas follows the layout
 local function BindPage(page)
     local layout = page:WaitForChild("UIListLayout")
@@ -372,6 +414,8 @@ function ShopController.Init()
     local shotgunSection = page:WaitForChild("ShotgunSection")
     shotgunInfo = shotgunSection:WaitForChild("Info")
     BuildShotguns(shotgunSection:WaitForChild("List"), templates:WaitForChild("ShotgunRow"))
+
+    BindEarlyAccess(page:WaitForChild("EarlyAccessRow"):WaitForChild("EarlyAccessCard"))
 
     BuildCards(page:WaitForChild("GoldRow"), templates:WaitForChild("GoldCard"), ShopConfig.GoldPacks, function(card, item)
         card.Amount.Text = FormatNumber(item.Gold) .. " Gold"

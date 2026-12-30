@@ -9,11 +9,14 @@ local SettingsConfig = {
         Speed = "Normal",
         -- Mobile only: lifting a finger just aims the shotgun, and a double tap fires
         DoubleTapFire = false,
+        -- Mobile only: how an ability with two modes is swapped, by swiping its button or with an arrow on it
+        AbilitySwap = "Swipe",
     },
 
     -- Text settings only accept these values, in the order the arrows cycle through them
     OPTIONS = {
         Speed = {"Normal", "Fast"},
+        AbilitySwap = {"Swipe", "Arrow"},
     },
 
     -- Animation time is divided by this

@@ -36,6 +36,7 @@ GunslingerBoss.__index = GunslingerBoss
 
 -- Shared with the other bosses
 GunslingerBoss.Scale = MonarchBoss.Scale
+GunslingerBoss.ScaleDamage = MonarchBoss.ScaleDamage
 GunslingerBoss.SendScale = MonarchBoss.SendScale
 GunslingerBoss.IsKingAlive = MonarchBoss.IsKingAlive
 GunslingerBoss.Announce = MonarchBoss.Announce
@@ -46,14 +47,14 @@ local function GetKey(column, row)
     return column * 100 + row
 end
 
-function GunslingerBoss.GetEnemies(scale)
+function GunslingerBoss.GetEnemies(scale, playerCount)
     local enemies = {
         {
             Type = "King",
             Column = Config.TILE[1],
             Row = Config.TILE[2],
             Class = Config.Class,
-            MaxHealth = BossConfig.Scale(Config.HEALTH, scale),
+            MaxHealth = BossConfig.GetBossHealth(Config.HEALTH, playerCount),
             DamageBonus = 0,
             NoGun = true,
         },
@@ -74,6 +75,8 @@ function GunslingerBoss.new(scale)
     self.Match = nil
     self.King = nil
     self.PlayerScale = scale
+    -- His damage's growth on top of the party's (Expedition's Acts)
+    self.ActScale = 1
 
     -- Bullets left in each gun
     self.Ammo = {}
@@ -214,7 +217,7 @@ function GunslingerBoss:GetShot(weaponName, column, row, aim, byTile)
         return byTile[GetKey(tileColumn, tileRow)] ~= nil
     end
 
-    local hits, tiles = ShotgunRules.GetLineHits(column, row, aim.Column - 0.5, aim.Row - 0.5, weapon.Range, self:Scale(Config.GUN_DAMAGE[weaponName]),
+    local hits, tiles = ShotgunRules.GetLineHits(column, row, aim.Column - 0.5, aim.Row - 0.5, weapon.Range, self:ScaleDamage(Config.GUN_DAMAGE[weaponName]),
         ClassInfo.DeadlyRounds.DamageLossPerEnemy, IsTarget)
     if not hits then return nil end
 

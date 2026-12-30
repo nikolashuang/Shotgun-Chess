@@ -64,6 +64,8 @@ local PUMP_GAP = 0.05
 -- Pieces moving together (an enemy turn) play one sound instead of stacking
 local REPEAT_COOLDOWN = 0.05
 local PUMP_VOLUME = 0.5
+-- Most copies of one sound that can play at once
+local MAX_COPIES = 8
 -- Loaded copies kept of each sound so they play the instant they're asked for (a fresh copy takes a moment to load);
 -- several let the same sound overlap, like the Double Barrel's two blasts
 local POOL_SIZES = {Heal = 2, Shot = 4, Pump = 1, PieceMove = 4, PieceAttack = 3, PieceHurt = 4, Morale = 1, Unyielding = 1, ScepterWhack = 1, RoyalDecree = 1, InfantrysJudgement = 1, MaidensPlan = 1, HornArrow = 6, DeathsGrasp = 2, Resurrection = 1, Assimilate = 1, ReapersHigh = 1, Channel = 2, Slash = 2, GlobalSlash = 1, AltarSlash = 1, FlameArrowFire = 1, FlameArrowImpact = 1, RevolverShot = 2, RifleShot = 2, RevolverCock = 1, RevolverSpin = 1, ClawSlash = 1, TrapSet = 1, TrapSnap = 2, RopeWhoosh = 1, DaggerThrow = 1, ChainThrow = 1, ChainCatch = 1, SmokePop = 2, SmokeBomb = 3, HighNoonBell = 1, DynamiteThrow = 1, DynamiteBlast = 2}
@@ -86,18 +88,23 @@ local SoundController = {}
 local soundGroup = SoundService:WaitForChild("Sound")
 local allSounds = {}
 
+local function AddCopy(name, id)
+    local copy = Instance.new("Sound")
+    copy.Name = name .. #pools[name] + 1
+    copy.SoundId = id
+    copy.SoundGroup = soundGroup
+    copy.Parent = SoundService
+    table.insert(pools[name], copy)
+
+    return copy
+end
+
 local function AddPool(name, id, size)
     pools[name] = {}
     nextIndex[name] = 1
 
-    for i = 1, size do
-        local sound = Instance.new("Sound")
-        sound.Name = name .. i
-        sound.SoundId = id
-        sound.SoundGroup = soundGroup
-        sound.Parent = SoundService
-        table.insert(pools[name], sound)
-        table.insert(allSounds, sound)
+    for _ = 1, size do
+        table.insert(allSounds, AddCopy(name, id))
     end
 end
 
@@ -114,16 +121,31 @@ task.spawn(function()
     ContentProvider:PreloadAsync(allSounds)
 end)
 
--- The copy that was played longest ago is restarted
+-- A copy that isn't playing, so no sound is cut off by the next one; another is made while they're all busy.
+-- Only at MAX_COPIES is one restarted
+local function GetFreeCopy(name)
+    local pool = pools[name]
+
+    for _, copy in ipairs(pool) do
+        if not copy.IsPlaying then return copy end
+    end
+
+    if #pool < MAX_COPIES then
+        return AddCopy(name, pool[1].SoundId)
+    end
+
+    local busyCopy = pool[nextIndex[name]]
+    nextIndex[name] = nextIndex[name] % #pool + 1
+
+    return busyCopy
+end
+
 function SoundController.Play(name)
     local now = os.clock()
     if lastPlayed[name] and now - lastPlayed[name] < REPEAT_COOLDOWN then return end
     lastPlayed[name] = now
 
-    local pool = pools[name]
-    local sound = pool[nextIndex[name]]
-    nextIndex[name] = nextIndex[name] % #pool + 1
-
+    local sound = GetFreeCopy(name)
     sound.TimePosition = 0
     sound:Play()
 end

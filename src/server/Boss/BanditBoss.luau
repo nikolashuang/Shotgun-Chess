@@ -39,14 +39,14 @@ local function GetKey(column, row)
     return column * 100 + row
 end
 
-function BanditBoss.GetEnemies(scale)
+function BanditBoss.GetEnemies(scale, playerCount)
     return {
         {
             Type = "King",
             Column = Config.TILE[1],
             Row = Config.TILE[2],
             Class = Config.Class,
-            MaxHealth = BossConfig.Scale(Config.HEALTH, scale),
+            MaxHealth = BossConfig.GetBossHealth(Config.HEALTH, playerCount),
             DamageBonus = 0,
             NoGun = true,
         },
@@ -59,9 +59,12 @@ function BanditBoss.new(scale)
     self.Match = nil
     self.King = nil
     self.PlayerScale = scale
+    -- His damage's growth on top of the party's (Expedition's Acts)
+    self.ActScale = 1
 
     -- He and his clones, each {Piece, isReal, Attack, CrippleReadyTurn, isRevealed, hasCrippled}. Attack is what it's
-    -- winding up: {Name, Tiles, Aim = {Column, Row}, Direction}
+    -- winding up: {Name, Tiles, From = {Column, Row}, Aim = {Column, Row}, Direction}. It lands from
+    -- From even if Wind Weaver has moved him since
     self.Self = nil
     self.Clones = {}
 
@@ -213,7 +216,7 @@ function BanditBoss:GetDamage(whites, target, baseDamage)
     local isIsolated = CountFriendsNear(whites, target.Unit, target.Column, target.Row) == 0
     local bonus = isIsolated and 1 + Config.Opportunist.BONUS or 1
 
-    return math.round(baseDamage * self.PlayerScale * bonus)
+    return math.round(baseDamage * self.PlayerScale * self.ActScale * bonus)
 end
 
 local function FindWhite(whites, column, row)
@@ -309,7 +312,7 @@ end
 
 function BanditBoss:GetHitValue(whites, target, tiles, baseDamage, bleedTurns)
     local weight = target.isKing and Config.KING_VALUE or 1
-    local damage = self:GetDamage(whites, target, baseDamage) + bleedTurns * Config.BLEED_DAMAGE
+    local damage = self:GetDamage(whites, target, baseDamage) + bleedTurns * target.Unit:GetBleedDamage()
 
     return weight * damage * self:GetHoldChance(target, tiles)
 end
@@ -321,7 +324,7 @@ function BanditBoss:GetBestAttack(unit, column, row, whites)
 
     local function Consider(name, value, tiles, aim, direction)
         if value > 0 and #tiles > 0 and (not best or value > best.Value) then
-            best = {Name = name, Value = value, Tiles = tiles, Aim = aim, Direction = direction}
+            best = {Name = name, Value = value, Tiles = tiles, From = {Column = column, Row = row}, Aim = aim, Direction = direction}
         end
     end
 
@@ -391,15 +394,15 @@ function BanditBoss:StrikeTarget(unit, whites, target, baseDamage, bleedTurns, h
     end
 
     if target.Unit:IsAlive() and not target.Unit.isImmune and bleedTurns > 0 then
-        target.Unit:ApplyBleed(Config.BLEED_DAMAGE, bleedTurns)
+        target.Unit:ApplyBleed(bleedTurns)
     end
 
     return true
 end
 
 function BanditBoss:LandStab(unit, attack, whites, hits)
-    local piece = unit.Piece
-    local tiles = self:GetLineTiles(unit, piece.Column, piece.Row, attack.Direction, Config.Stab.RANGE)
+    local from = attack.From or unit.Piece
+    local tiles = self:GetLineTiles(unit, from.Column, from.Row, attack.Direction, Config.Stab.RANGE)
     local target = GetFirstInLine(whites, tiles)
 
     if target then
@@ -408,19 +411,19 @@ function BanditBoss:LandStab(unit, attack, whites, hits)
 end
 
 function BanditBoss:LandThrow(unit, attack, whites, hits)
-    local piece = unit.Piece
+    local from = attack.From or unit.Piece
 
     local function IsWhiteTile(tileColumn, tileRow)
         return FindWhite(whites, tileColumn, tileRow) ~= nil
     end
 
-    local pellets, hitTiles = GetThrow(piece.Column, piece.Row, attack.Aim, IsWhiteTile)
+    local pellets, hitTiles = GetThrow(from.Column, from.Row, attack.Aim, IsWhiteTile)
 
-    for _, tile in ipairs(self.Match:GetReachableTiles(piece.Column, piece.Row, hitTiles or {})) do
+    for _, tile in ipairs(self.Match:GetReachableTiles(from.Column, from.Row, hitTiles or {})) do
         local target = FindWhite(whites, tile.Column, tile.Row)
 
         if target then
-            self:StrikeTarget(unit, whites, target, GetThrowDamage(piece.Column, piece.Row, target), Config.Throw.BLEED_TURNS, hits)
+            self:StrikeTarget(unit, whites, target, GetThrowDamage(from.Column, from.Row, target), Config.Throw.BLEED_TURNS, hits)
         end
     end
 
@@ -436,10 +439,10 @@ function BanditBoss:ResolveAttack(unit)
 
     self:Reveal(unit)
 
-    local piece = unit.Piece
+    local from = attack.From or unit.Piece
     local whites = self:GetWhites()
     local hits = {}
-    local effect = {Id = piece.Id, Column = piece.Column, Row = piece.Row, Aim = attack.Aim, Hits = hits}
+    local effect = {Id = unit.Piece.Id, Column = from.Column, Row = from.Row, Aim = attack.Aim, Hits = hits}
 
     if attack.Name == "Dagger Throw" then
         effect.Pellets = self:LandThrow(unit, attack, whites, hits)
@@ -488,7 +491,7 @@ function BanditBoss:GetBestCripple(unit, column, row, whites)
         local target = GetFirstInLine(whites, self:GetLineTiles(unit, column, row, direction, Config.Cripple.RANGE))
         if not target or not target.isKing or target.Unit:IsCrippled() or match:IsKingHidden(target.Unit) then continue end
 
-        local damage = self:GetDamage(whites, target, Config.Cripple.DAMAGE) + Config.Cripple.BLEED_TURNS * Config.BLEED_DAMAGE
+        local damage = self:GetDamage(whites, target, Config.Cripple.DAMAGE) + Config.Cripple.BLEED_TURNS * target.Unit:GetBleedDamage()
         local score = Config.KING_VALUE * (damage + holdValue) * match:GetHitChance(target.Column, target.Row)
 
         if score > 0 and (not best or score > best.Score) then
@@ -579,6 +582,15 @@ function BanditBoss:EndStealth()
 
     self.hasStealth = false
     self.StealthReadyTurn = self.Match.Turn + StealthConfig.COOLDOWN
+end
+
+-- Wind Weaver can blow him or a clone into smoke or out of it
+function BanditBoss:OnUnitPushed(piece)
+    local unit = self:GetUnit(piece)
+
+    if unit then
+        self:UpdateHidden(unit)
+    end
 end
 
 -- Attacking gives away both; smoke covers him again on the next enemy turn

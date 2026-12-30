@@ -15,8 +15,11 @@ local BossConfig = {
 
     -- A fight can be started alone, unlike the other co-op modes
     MIN_PLAYERS = 1,
-    -- Added to the boss's and his army's numbers for every player past the first; the board stays the same size
+    -- Added to the boss's and his army's numbers for every player past the first, his own health aside; the board
+    -- stays the same size
     SCALE_PER_PLAYER = 0.25,
+    -- Share of his solo health the boss gains for every player past the first (35, 70, 105, 140)
+    HEALTH_PER_PLAYER = 1,
     -- Columns from the usual starting tile, in party order
     KING_OFFSETS = {0, 1, -1, 2},
 
@@ -34,12 +37,12 @@ local BossConfig = {
     Monarch = {
         DisplayName = "The Monarch",
         Class = "Monarch",
-        HEALTH = 50,
+        HEALTH = 35,
         -- Back row, the Expedition boss King's tile
         TILE = {6, 10},
         -- Most points of allied pieces on the board; Monarch himself doesn't count
         ARMY_LIMIT = 40,
-        -- Phase 2 starts at or below this share of his health (17 of 50)
+        -- Phase 2 starts at or below this share of his health (12 of 35)
         PHASE_TWO_HEALTH = 0.35,
         -- A King counts for this many summons when he aims the scepter
         KING_VALUE = 3,
@@ -138,7 +141,7 @@ local BossConfig = {
         DisplayName = "The Reaper",
         Class = "Reaper",
         REGION = "Gravehollow",
-        HEALTH = 50,
+        HEALTH = 35,
         TILE = {6, 10},
         -- Most points of allied pieces on the board; Reaper himself doesn't count
         ARMY_LIMIT = 50,
@@ -225,7 +228,7 @@ local BossConfig = {
         },
 
         Grasp = {
-            RANGE = 3,
+            RANGE = 2,
             COOLDOWN = 3,
             -- Kings pulled at once
             MAX_TARGETS = 2,
@@ -246,12 +249,9 @@ local BossConfig = {
         -- The Bandit class's key
         Class = "Outlaw",
         REGION = "Cliffside",
-        HEALTH = 50,
+        HEALTH = 35,
         TILE = {6, 10},
         KING_VALUE = 3,
-
-        -- Per turn, like the Knife Shotty's; doesn't grow with the party
-        BLEED_DAMAGE = 1,
 
         Opportunist = {
             BONUS = 0.25,
@@ -309,7 +309,7 @@ local BossConfig = {
         },
 
         Backup = {
-            -- Called once, when he drops below this share of his health (17 of 50)
+            -- Called once, when he drops below this share of his health (12 of 35)
             HEALTH = 0.35,
             PIECE = "ProwlerRook",
             COUNT = 3,
@@ -350,7 +350,7 @@ local BossConfig = {
         DisplayName = "The Hunter King",
         Class = "Hunter",
         REGION = "ThornedForest",
-        HEALTH = 50,
+        HEALTH = 35,
         TILE = {6, 10},
         KING_VALUE = 3,
 
@@ -442,7 +442,7 @@ local BossConfig = {
         DisplayName = "The Gunslinger King",
         Class = "Gunslinger",
         REGION = "Outskirts",
-        HEALTH = 50,
+        HEALTH = 35,
         TILE = {6, 10},
 
         -- {type, column, row}
@@ -568,17 +568,22 @@ function BossConfig.GetScale(playerCount)
     return 1 + BossConfig.SCALE_PER_PLAYER * (playerCount - 1)
 end
 
+function BossConfig.GetBossHealth(health, playerCount)
+    return BossConfig.Scale(health, 1 + BossConfig.HEALTH_PER_PLAYER * (playerCount - 1))
+end
+
 function BossConfig.Scale(value, scale)
     return math.round(value * scale)
 end
 
--- A piece in the boss's army: its max health and what's added to its damage
-function BossConfig.GetPieceStats(pieceType, scale)
+-- A piece in the boss's army: its max health and what's added to its damage. damageScale is only for damage that grows
+-- differently from health
+function BossConfig.GetPieceStats(pieceType, scale, damageScale)
     local damage = PieceConfig.Damage[pieceType] or 0
 
     return {
         MaxHealth = BossConfig.Scale(PieceConfig.Health[pieceType], scale),
-        DamageBonus = BossConfig.Scale(damage, scale) - damage,
+        DamageBonus = BossConfig.Scale(damage, damageScale or scale) - damage,
     }
 end
 

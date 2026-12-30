@@ -10,9 +10,11 @@ local BossConfig = require(ReplicatedStorage.Shared.Boss.BossConfig)
 local ClassKingConfig = require(ReplicatedStorage.Shared.Sprites.ClassKingConfig)
 local SpriteConfig = require(ReplicatedStorage.Shared.Sprites.SpriteConfig)
 local DevConfig = require(ReplicatedStorage.Shared.Player.DevConfig)
+local EarlyAccessConfig = require(ReplicatedStorage.Shared.Player.EarlyAccessConfig)
 local DuelResult = require(script.Parent.Parent.UI.DuelResult)
 local SingleplayerController = require(script.Parent.SingleplayerController)
 local PartyController = require(script.Parent.PartyController)
+local EarlyAccessController = require(script.Parent.EarlyAccessController)
 local ScreenPages = require(script.Parent.Parent.UI.ScreenPages)
 local TouchInput = require(script.Parent.Parent.UI.TouchInput)
 
@@ -272,12 +274,26 @@ local function SetupBossEvents()
     end
 
     DrawRushKings(rushCard:WaitForChild("Art"))
-    rushCard:WaitForChild("DevTag").Visible = not BossConfig.IsActive("BossRush")
-    rushCard.DevTag.Text = CanHostRush() and "DEV TEST" or "Coming Soon"
+    local rushTag = rushCard:WaitForChild("DevTag")
+
+    local function RefreshRushTag()
+        local isEarlyAccess = CanHostRush() and not EarlyAccessConfig.CanPlayMode(Players.LocalPlayer, "BossRush")
+
+        rushTag.Visible = isEarlyAccess or not BossConfig.IsActive("BossRush")
+        rushTag.Text = isEarlyAccess and "Early Access" or CanHostRush() and "DEV TEST" or "Coming Soon"
+    end
+
+    Players.LocalPlayer:GetAttributeChangedSignal("EarlyAccess"):Connect(RefreshRushTag)
+    RefreshRushTag()
 
     if CanHostRush() then
         BindHover(rushCard)
         rushCard.Activated:Connect(function()
+            if not EarlyAccessConfig.CanPlayMode(Players.LocalPlayer, "BossRush") then
+                EarlyAccessController.Prompt()
+                return
+            end
+
             BossRemote:FireServer("Pick", "BossRush")
 
             if PartyController.State then

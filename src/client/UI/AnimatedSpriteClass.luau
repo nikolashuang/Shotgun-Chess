@@ -6,6 +6,7 @@ local RegionalSpriteConfig = require(ReplicatedStorage.Shared.Sprites.RegionalSp
 local SiegeSpriteConfig = require(ReplicatedStorage.Shared.Sprites.SiegeSpriteConfig)
 local ClassKingConfig = require(ReplicatedStorage.Shared.Sprites.ClassKingConfig)
 local DisgracedEffectsConfig = require(ReplicatedStorage.Shared.Sprites.DisgracedEffectsConfig)
+local RoninEffectsConfig = require(ReplicatedStorage.Shared.Sprites.RoninEffectsConfig)
 local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
 local SpeedController = require(script.Parent.Parent.Controllers.SpeedController)
 
@@ -81,17 +82,19 @@ end
 
 -- Swaps between the plain sprite and a class outfit (Kings only), keeping the current animation frame
 function AnimatedSpriteClass:SetOutfit(outfit)
+    -- The Ronin's straw hat and katana are on a sheet of their own
+    local kings = RoninEffectsConfig.King.Classes[outfit or ""] and RoninEffectsConfig.King or ClassKingConfig
     -- Until the class King atlas is uploaded (id 0) every King keeps the classic look
-    local isUploaded = ClassKingConfig.ASSET_ID ~= "rbxassetid://0"
-    local classRows = isUploaded and self.PieceName == "King" and outfit and ClassKingConfig.Classes[outfit]
+    local isUploaded = kings.ASSET_ID ~= "rbxassetid://0"
+    local classRows = isUploaded and self.PieceName == "King" and outfit and kings.Classes[outfit]
 
     self.Outfit = classRows and outfit or nil
     self:SetCrown(self.PieceName == "King" and outfit == CROWN_CLASS)
 
     if classRows then
         self.Rows = classRows
-        self.TeamOffset = ClassKingConfig.Teams[self.Team] + (ClassKingConfig.Columns[outfit] or 0)
-        self.Image.Image = ClassKingConfig.ASSET_ID
+        self.TeamOffset = kings.Teams[self.Team] + (kings.Columns[outfit] or 0)
+        self.Image.Image = kings.ASSET_ID
     elseif self.isRegional then
         self.Rows = self.Sheet.Pieces[self.PieceName]
         self.TeamOffset = self.Sheet.Columns[self.PieceName]

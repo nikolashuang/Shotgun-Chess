@@ -128,7 +128,7 @@ local PieceConfig = {
     -- straight line until he's next to them (stopping at anything in the way), then sit the turn out; COOLDOWN enemy
     -- turns before the next grab. They only grab when another enemy piece could strike the tile he's dragged to
     GraveKnight = {
-        RANGE = 3,
+        RANGE = 2,
         COOLDOWN = 3,
         -- Seconds the claw takes to grab the King and drag him in; the other enemies wait for it
         GRASP_TIME = 2.2,
