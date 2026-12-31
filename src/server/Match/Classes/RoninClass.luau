@@ -9,11 +9,12 @@ local ArgumentRules = require(script.Parent.Parent.ArgumentRules)
 local RoninConfig = ClassConfig.Classes.Ronin
 local TemperedConfig = RoninConfig.TemperedWind
 local ThrustConfig = RoninConfig.SteelThrust
+local WeaverConfig = RoninConfig.WindWeaver
 
 -- He fires his shotgun like anyone, and draws his katana for his abilities. Wanderer's Path makes him hit harder alone and
 -- raises a shield when he's hurt.
 -- Landing Steel Thrusts readies Tempered Wind, a dash through an enemy, and Wind Weaver is a tornado that pushes enemies out
--- of its way and leaves them bleeding
+-- of its way and deals all their bleed at once
 local RoninClass = {}
 
 RoninClass.__index = RoninClass
@@ -75,14 +76,22 @@ function RoninClass:GetBleedShare()
     return self:IsWandering() and RoninConfig.WanderersPath.BleedShare or nil
 end
 
--- One ability cut on one enemy, with the same upgrades his shots get; returns whether it landed
+-- An ability's damage, with the same upgrades his shots get
+function RoninClass:GetHitDamage(ability)
+    local match = self.Match
+    local king = self.Side.King
+    local boosted = ShotgunRules.BoostDamage(ability.Damage + king.DamageBonus, match:GetAllyScale(king))
+
+    return match:GetAbilityDamage(self.Side, self:ScaleHit(boosted))
+end
+
+-- One ability cut on one enemy; returns whether it landed
 function RoninClass:Strike(target, ability)
     local match = self.Match
     local side = self.Side
     local king = side.King
 
-    local boosted = ShotgunRules.BoostDamage(ability.Damage + king.DamageBonus, match:GetAllyScale(king))
-    local damage = match:GetAbilityDamage(side, self:ScaleHit(boosted))
+    local damage = self:GetHitDamage(ability)
     match:SpendAllyBonus(king)
 
     -- Attacks into smoke can miss: he still swings
@@ -202,7 +211,7 @@ end
 function RoninClass:SendTornado(stepColumn, stepRow)
     local side = self.Side
     local king = side.King
-    local range = RoninConfig.WindWeaver.Range
+    local range = WeaverConfig.Range
 
     for _, viewer in pairs(self.Match.Sides) do
         viewer:Send("RoninFx", {
@@ -226,7 +235,31 @@ function RoninClass:SendPushed(piece)
     self.Match:SendAll("PieceMoved", piece.Id, piece.Column, piece.Row)
 end
 
--- Wind Weaver; payload.X, payload.Y is the aim. Every enemy is pushed, bosses and rival Kings included
+-- The tornado's hit on one enemy, then every turn of bleed on it at once, its own included. Like his cuts it can miss in
+-- smoke, and a Guard Pawn's shield takes the hit and keeps the bleed off
+function RoninClass:HitWithWind(target, damage, bleedShare)
+    local match = self.Match
+    local side = self.Side
+    local fromRow = side.King.Row
+
+    -- A King's death can take his pieces with him
+    if target.isImmune or not match.Pieces[target.Id] or not match:RollHit(target.Column, target.Row, side) then return end
+
+    local isGuarded = match:IsShieldBlocked(target, fromRow)
+    match:DamagePiece(target, damage, side, true, fromRow)
+
+    -- The match shows a shield's damage and takes a broken clone off the board itself
+    if isGuarded or target.isClone then return end
+
+    if target:IsAlive() then
+        target:ApplyBleed(WeaverConfig.BleedTurns, bleedShare)
+        match:DamagePiece(target, target:BurstBleed(), side, true, nil, true)
+    end
+
+    match:ShowDamage(target)
+end
+
+-- Wind Weaver; payload.X, payload.Y is the aim. Every enemy is hit and pushed, bosses and rival Kings included
 -- With nobody in the tornado it isn't cast, so the charge is kept
 function RoninClass:Ultimate(payload)
     if not ArgumentRules.IsFiniteNumber(payload.X) or not ArgumentRules.IsFiniteNumber(payload.Y) then return false end
@@ -236,42 +269,44 @@ function RoninClass:Ultimate(payload)
     local king = side.King
     local tiles, stepColumn, stepRow = RoninRules.GetWindWeaver(king.Column, king.Row, payload.X, payload.Y)
     local caught = {}
-    local units = {}
 
     for _, tile in ipairs(tiles) do
         local piece = match:GetPieceAt(tile.Column, tile.Row)
-        -- Deadman Walking's snipers stay out of it; the Honored One's King is only kept from bleeding
-        if not self:IsEnemy(piece) or piece.isImmune and piece.Type ~= "King" then continue end
-
-        table.insert(caught, piece)
-
-        if not piece.isStructure and not piece.isEscorted then
-            table.insert(units, {Unit = piece, Column = piece.Column, Row = piece.Row})
+        -- Deadman Walking's snipers stay out of it; the Honored One's King is pushed but can't be hurt
+        if self:IsEnemy(piece) and (not piece.isImmune or piece.Type == "King") then
+            table.insert(caught, piece)
         end
     end
 
     if #caught == 0 then return false end
 
+    self:SendTornado(stepColumn, stepRow)
+
+    -- The same for everyone in it, worked out before any of them fall
+    local damage = self:GetHitDamage(WeaverConfig)
+    local bleedShare = self:GetBleedShare()
+
+    for _, target in ipairs(caught) do
+        self:HitWithWind(target, damage, bleedShare)
+    end
+
+    match:SpendAllyBonus(king)
+    -- Counts as him attacking even when it all misses (MatchClass:CastAbility)
+    side.HitsLanded = (side.HitsLanded or 0) + 1
+
+    -- Only the ones still standing are pushed
+    local units = {}
+
+    for _, piece in ipairs(caught) do
+        if match.Pieces[piece.Id] and not piece.isStructure and not piece.isEscorted then
+            table.insert(units, {Unit = piece, Column = piece.Column, Row = piece.Row})
+        end
+    end
+
     local moves = RoninRules.GetWindMoves(tiles, units, function(column, row)
         -- Enemies never stand on Siege's doors
         return match:IsOccupied(column, row) or (match.Rules and match.Rules.IsDoor and match.Rules:IsDoor(column, row))
     end)
-
-    self:SendTornado(stepColumn, stepRow)
-
-    -- Like his cuts, the bleed can miss in smoke and a Guard Pawn's shield keeps it off; the Bandit boss's clones can't bleed
-    local bleedShare = self:GetBleedShare()
-
-    for _, target in ipairs(caught) do
-        local canBleed = not target.isClone and not target.isImmune and not match:IsShieldBlocked(target, king.Row)
-
-        if canBleed and match:RollHit(target.Column, target.Row, side) then
-            target:ApplyBleed(RoninConfig.WindWeaver.BleedTurns, bleedShare)
-        end
-    end
-
-    -- Counts as him attacking (MatchClass:CastAbility)
-    side.HitsLanded = (side.HitsLanded or 0) + 1
 
     for _, move in ipairs(moves) do
         move.Unit.Column, move.Unit.Row = move.Column, move.Row

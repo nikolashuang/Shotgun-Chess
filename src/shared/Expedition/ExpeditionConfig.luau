@@ -165,7 +165,7 @@ local ExpeditionConfig = {
             RoyalBloodVial = {DisplayName = "Royal Blood Vial", Description = "+3 max health when picked up.", Price = 50, HEALTH = 3},
             WornCleats = {DisplayName = "Worn Cleats", Description = "Your first move each turn is free.", Price = 60},
 
-            DoubleEdgedDoll = {DisplayName = "Minsky's Double Edged Doll", Description = "Take +1 damage from every hit. Deal +1 damage with your shots and summons.",
+            DoubleEdgedDoll = {DisplayName = "Minsky's Double Edged Doll", Description = "Take +1 damage from every hit. Your King's shots and abilities and your summons deal +1 damage.",
                 Price = 50, Cursed = true, TAKEN = 1, DEALT = 1},
             StrawDoll = {DisplayName = "Minsky's Straw Doll", Description = "Damage to your King or summons is shared between your allies, at least 2 each. Kings share first.",
                 Price = 50, Cursed = true, MIN_SHARE = 2},
@@ -175,7 +175,7 @@ local ExpeditionConfig = {
                 Price = 50, Cursed = true, BURN_DAMAGE = 1, BURN_TURNS = 2, MAX_HEAT = 4},
             GluttonousDoll = {DisplayName = "Minsky's Gluttonous Doll", Description = "+1 max health every 3 kills. All healing is reduced by 75%.",
                 Price = 50, Cursed = true, KILLS = 3, HEALTH = 1, HEALING = 0.25},
-            ShackledDoll = {DisplayName = "Minsky's Shackled Doll", Description = "Moving costs 2 energy. +2 shotgun damage.",
+            ShackledDoll = {DisplayName = "Minsky's Shackled Doll", Description = "Moving costs 2 energy. +2 damage to your King's shots and abilities.",
                 Price = 50, Cursed = true, MOVE_COST = 2, DAMAGE = 2},
             -- Every command costs one energy however far it goes; summons never drop below 1 damage
             PuppeteerDoll = {DisplayName = "Minsky's Puppeteer Doll", Description = "Every Command costs 1 energy. Summons deal 1 less damage.",

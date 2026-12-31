@@ -1,9 +1,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local PieceConfig = require(ReplicatedStorage.Shared.Board.PieceConfig)
-local CombatConfig = require(ReplicatedStorage.Shared.Combat.CombatConfig)
-
-local BleedConfig = CombatConfig.Bleed
+local ShotgunRules = require(ReplicatedStorage.Shared.Combat.ShotgunRules)
 
 local PieceClass = {}
 
@@ -75,16 +73,10 @@ function PieceClass:IsAlive()
     return self.Health > 0
 end
 
--- What a bleed takes each turn, to a tenth of a point. share is of max health, the usual one when nil
+-- What a bleed takes each turn. share is of max health, the usual one when nil
 function PieceClass:GetBleedDamage(share)
-    local damage = self.MaxHealth * (share or BleedConfig.SHARE)
-
     -- Bosses are the only Kings with no shotgun
-    if self.Type == "King" and self.hasNoGun then
-        damage *= 1 - BleedConfig.BOSS_RESISTANCE
-    end
-
-    return math.max(math.round(damage * 10) / 10, BleedConfig.MIN_DAMAGE)
+    return ShotgunRules.GetBleedDamage(self.MaxHealth, share, self.Type == "King" and self.hasNoGun)
 end
 
 -- Bleeding again adds its turns to the ones left; the damage doesn't stack, the stronger bleed's counts for all of them
@@ -93,6 +85,14 @@ function PieceClass:ApplyBleed(turns, share)
 
     self.BleedDamage = self.BleedTurns > 0 and math.max(self.BleedDamage, damage) or damage
     self.BleedTurns += turns
+end
+
+-- Uses up every turn of bleed left and returns the damage they'd have dealt (the Ronin's Wind Weaver)
+function PieceClass:BurstBleed()
+    local damage = math.round(self.BleedTurns * self.BleedDamage * 10) / 10
+    self.BleedTurns = 0
+
+    return damage
 end
 
 -- onTurn is the match's turn, so being caught during its own turn doesn't use the Cripple up before the next one

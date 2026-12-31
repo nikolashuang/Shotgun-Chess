@@ -196,7 +196,7 @@ local SiegeTutorialConfig = {
         Gunsmith = {
             isInRoom = true,
             Lines = {
-                "The Gunsmith upgrades your shotgun for Silver: more damage, more ammo or a bigger bag.",
+                "The Gunsmith upgrades your shotgun for Silver: more damage, more ammo or a bigger bag. The damage helps your abilities too.",
                 string.format("His work is not cheap, so I have given you %d Silver for your first upgrade.", UPGRADE_SILVER),
                 "Click the Gunsmith, pick Damage or Ammo capacity, then click Yes.",
             },

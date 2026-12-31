@@ -174,7 +174,7 @@ The board slides up out of view to bring the room in, and slides back down when 
 
 - **Ammo Cabinet:** one click loads the gun and fills the bag; hovering it shows how many team shells are left
 - **Gunsmith:** each upgrade has its own price, doubling each time
-  - +1 shotgun damage, or room for 1 more shot (+2 shells with the Double Barrel): from 50 Silver, up to 2000
+  - +1 damage to the King's shots and abilities, or room for 1 more shot (+2 shells with the Double Barrel): from 50 Silver, up to 2000
   - Bigger bag: +5 room each, up to 40. 400, 800, 1600, then 3200 Silver
 - **Doctor Rook:** hands out items from the team's stock
   - Starts with 5 Bandages and 1 Medical Kit per player

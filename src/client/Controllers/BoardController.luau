@@ -648,7 +648,7 @@ local function GetReducedDamage(piece, damage)
     return ClassConfig.ReduceDamage(piece.ClassName, damage)
 end
 
--- Mirrors RoninClass:Strike, for Tempered Wind and Steel Thrust
+-- Mirrors RoninClass:GetHitDamage, for his three abilities
 local function GetRoninDamage(piece, abilityName)
     local cutDamage = ShotgunRules.BoostDamage(RoninConfig[abilityName].Damage + (turnState.DamageBonus or 0), turnState.KingDamageScale)
     cutDamage = RoninRules.ScaleDamage(cutDamage, turnState.Ability.IsWandering)
@@ -656,9 +656,25 @@ local function GetRoninDamage(piece, abilityName)
     return GetReducedDamage(piece, ShotgunRules.ScaleDamage(cutDamage, turnState.AbilityScale))
 end
 
+-- Wind Weaver: every turn of bleed the piece will have, dealt at once
+local function GetBleedBurst(piece)
+    local share = turnState.Ability.IsWandering and RoninConfig.WanderersPath.BleedShare or nil
+    local isBoss = piece.Type == "King" and piece.ShotgunName == "None"
+    local bleedDamage = ShotgunRules.GetBleedDamage(piece.Rig.MaxHealth, share, isBoss)
+    local status = piece.StatusTurns
+    local turns = RoninConfig.WindWeaver.BleedTurns
+
+    if status and status.Bleed > 0 then
+        turns += status.Bleed
+        bleedDamage = math.max(bleedDamage, status.BleedDamage)
+    end
+
+    return GetReducedDamage(piece, math.round(turns * bleedDamage * 10) / 10)
+end
+
 -- Mirrors MatchClass:Fire's damage; smoke's hit roll isn't shown
 local function GetShotDamage(piece, weapon, shotType)
-    if shotType == "TemperedWind" or shotType == "SteelThrust" then return GetRoninDamage(piece, shotType) end
+    if RoninConfig[shotType] then return GetRoninDamage(piece, shotType) end
 
     local column, row = piece.Rig.Column, piece.Rig.Row
     local damage = ShotgunRules.GetHitDamage(weapon, shotType, BoardRules.GetDistance(kingColumn, kingRow, column, row))
@@ -715,7 +731,7 @@ local function OnShotPreviewChanged(hitTiles, shotType)
             if piece and PieceRules.IsShieldBlocked(piece.Type, piece.Team, piece.Rig.Row, kingRow, piece.GuardShield) then
                 shotGuardDamage[piece.Id] = GetShotDamage(piece, weapon, shotType)
             elseif piece then
-                shotDamage[piece.Id] = GetShotDamage(piece, weapon, shotType)
+                shotDamage[piece.Id] = GetShotDamage(piece, weapon, shotType) + (shotType == "WindWeaver" and GetBleedBurst(piece) or 0)
             end
         end
     end
@@ -896,6 +912,10 @@ local function DrawPreview()
         if sandboxTool == "Remove" then
             if PieceController.GetAt(column, row) then
                 HighlightTile(column, row, REMOVE_COLOR, 0.25, true, REMOVE_COLOR)
+            end
+        elseif sandboxTool == "Health" then
+            if PieceController.GetAt(column, row) or column == kingColumn and row == kingRow then
+                HighlightTile(column, row, COMMAND_OUTLINE_COLOR, 0.5, true, COMMAND_OUTLINE_COLOR)
             end
         elseif not IsOccupied(column, row) then
             HighlightTile(column, row, SUMMON_COLOR, 0.5, true, COMMAND_OUTLINE_COLOR)

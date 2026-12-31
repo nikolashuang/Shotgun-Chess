@@ -199,12 +199,12 @@ function PieceController.SetStatus(id, turns)
     piece.Rig:SetStatus(turns)
 end
 
--- Keeps the Bandit boss's clones showing his health, with nothing to see happen
-function PieceController.SetHealth(id, health)
+-- Keeps the Bandit boss's clones showing his health, with nothing to see happen; also the Practice Sandbox's Set Health
+function PieceController.SetHealth(id, health, maxHealth)
     local piece = pieces[id]
     if not piece then return end
 
-    piece.Rig:SetHealth(health)
+    piece.Rig:SetHealth(health, maxHealth)
 end
 
 function PieceController.SetShield(id, amount)

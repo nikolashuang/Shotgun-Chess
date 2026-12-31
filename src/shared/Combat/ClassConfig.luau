@@ -161,7 +161,7 @@ local ClassConfig = {
             -- The HUD's info card has less room
             ShortPassive = "Wanderer's Path: +15% damage with no ally within 2 tiles. A shield meets the first hit.",
             Special = "Steel Thrust / Tempered Wind: Draw your katana. Steel Thrust (1 energy) stabs up to 3 tiles away for 3 damage and 3 turns of bleed. Land 2 and it becomes Tempered Wind once, for the same cost: a dash through the nearest enemy in a line within 4 tiles for 6 damage and 2 turns of bleed.",
-            Ultimate = "Wind Weaver: Send a tornado 3 tiles wide and 5 tiles long the way you aim. It pushes enemies in the middle 1 tile back and enemies on its sides 1 tile aside, and they all bleed for 5 turns. Deals no damage. Kings are pushed too.",
+            Ultimate = "Wind Weaver: Send a tornado 3 tiles wide and 5 tiles long the way you aim. It deals 3 damage and 1 turn of bleed. All the bleed stacks on each enemy hit at once. Enemies in the middle are pushed 1 tile back and enemies on its sides 1 tile aside, Kings included.",
 
             -- Steel Thrust until enough of them have landed, then Tempered Wind once (RoninRules.GetSpecialMode); the player can't
             -- swap them
@@ -204,7 +204,9 @@ local ClassConfig = {
                 Range = 5,
                 -- Tiles each enemy is moved
                 Tiles = 1,
-                BleedTurns = 5,
+                Damage = 3,
+                -- Added before every turn of bleed on the enemy is dealt at once
+                BleedTurns = 1,
             },
         },
 

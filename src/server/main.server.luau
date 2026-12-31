@@ -164,11 +164,12 @@ BoardRemote.OnServerEvent:Connect(function(player, action, first, second, third)
         -- first is "Revolver" when the Gunslinger reloads with Quickdraw out
         match:Reload(side, first == "Revolver" and "Revolver" or nil)
     elseif action == "SandboxPlace" then
-        -- first is {Type, Team}
+        -- first is {Type, Team, Boss}; Boss is a boss's name for a King, nil for anything else
         if typeof(first) ~= "table" or typeof(first.Type) ~= "string" or typeof(first.Team) ~= "string" then return end
+        if first.Boss ~= nil and typeof(first.Boss) ~= "string" then return end
         if not IsTileArgument(second, third) then return end
 
-        match:SandboxPlace(side, first.Type, first.Team, second, third)
+        match:SandboxPlace(side, first.Type, first.Team, second, third, first.Boss)
     elseif action == "SandboxRemove" then
         if not IsTileArgument(first, second) then return end
 
@@ -177,6 +178,10 @@ BoardRemote.OnServerEvent:Connect(function(player, action, first, second, third)
         if not IsTileArgument(first, second) then return end
 
         match:SandboxMoveKing(side, first, second)
+    elseif action == "SandboxHealth" then
+        if not IsTileArgument(first, second) or not IsFiniteNumber(third) then return end
+
+        match:SandboxHealth(side, first, second, third)
     elseif action == "SandboxRefill" then
         match:SandboxRefill(side)
     elseif action == "DrawSidearm" then

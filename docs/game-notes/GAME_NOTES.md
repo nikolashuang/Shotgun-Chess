@@ -145,7 +145,7 @@ Commanding costs spaces / 2 (round up).
 - **Siege:** A wave-based survival mode where players protect their base and manage resources. PC only for now. See [SIEGE.md](SIEGE.md)
 - **Practice:** no rewards
   - 1v1 AI: a duel against an AI rated 500 to 2500, with your pick of its shotgun and class
-  - Sandbox: place any pieces, enemies never act
+  - Sandbox: place any pieces, bosses included, and set their health; enemies never act
   - Base Builder: build a Siege base with no waves (PC only)
 
 ## Multiplayer

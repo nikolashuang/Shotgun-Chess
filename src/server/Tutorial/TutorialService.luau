@@ -21,7 +21,7 @@ local ActionCost = CombatConfig.ActionCost
 -- Every player action main can pass to a match; the tutorial only lets the current lesson's through
 local GUARDED_ACTIONS = {
     "Move", "Fire", "Reload", "Special", "Ultimate", "Summon", "Command", "Promote", "EndTurn", "ResumeTurn",
-    "Surrender", "SandboxPlace", "SandboxRemove", "SandboxMoveKing", "SandboxRefill",
+    "Surrender", "SandboxPlace", "SandboxRemove", "SandboxMoveKing", "SandboxHealth", "SandboxRefill",
 }
 
 local DIRECTIONS = {{0, 1}, {1, 1}, {-1, 1}, {1, 0}, {-1, 0}, {0, -1}, {1, -1}, {-1, -1}}

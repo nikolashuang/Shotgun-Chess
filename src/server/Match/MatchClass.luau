@@ -608,6 +608,8 @@ function MatchClass:SyncStatus()
 
         if isChanged then
             unit.ShownStatus = turns
+            -- For Wind Weaver's preview (Ronin), which deals every turn of it at once
+            turns.BleedDamage = source.BleedDamage
 
             for _, side in pairs(self.Sides) do
                 if unit == side.King then
@@ -3073,26 +3075,69 @@ function MatchClass:CanSandbox(side)
 end
 
 -- team is "White" (the player's own, commandable) or "Black"
-function MatchClass:SandboxPlace(side, pieceType, team, column, row)
+-- bossName makes an enemy King one of the bosses: his look, health and bleed resistance, but a dummy like the rest
+function MatchClass:SandboxPlace(side, pieceType, team, column, row, bossName)
     if not self:CanSandbox(side) then return end
     if not BoardRules.IsOnBoard(column, row) or self:IsOccupied(column, row) then return end
 
     local allowed = team == "White" and SANDBOX_ALLIES or team == "Black" and SANDBOX_ENEMIES or nil
     if not allowed or not allowed[pieceType] then return end
 
-    self:AddPiece(pieceType, team, column, row, nil, team == "White" and side or nil)
+    if bossName then
+        if pieceType ~= "King" or team ~= "Black" or not table.find(BossConfig.ORDER, bossName) then return end
+
+        self:PlaceSandboxBoss(bossName, column, row)
+    else
+        self:AddPiece(pieceType, team, column, row, nil, team == "White" and side or nil)
+    end
     self:SendTurnState()
 end
 
--- Clears a piece without a kill, so it drops no soul and builds no charge
+-- Without a kill, so it drops no soul and builds no charge
+function MatchClass:ClearSandboxPiece(piece)
+    self.Pieces[piece.Id] = nil
+    self:SendAll("PieceDamaged", piece.Id, 0)
+end
+
+-- One of each boss at a time (there's one horse to animate), so placing him again replaces him
+function MatchClass:PlaceSandboxBoss(bossName, column, row)
+    local config = BossConfig[bossName]
+
+    for _, piece in pairs(self.Pieces) do
+        if piece.Type == "King" and piece.hasNoGun and piece.ClassName == config.Class then
+            self:ClearSandboxPiece(piece)
+            break
+        end
+    end
+
+    self:AddPiece("King", "Black", column, row, nil, nil, config.Class, {MaxHealth = config.HEALTH, NoGun = true})
+end
+
 function MatchClass:SandboxRemove(side, column, row)
     if not self:CanSandbox(side) then return end
 
     local piece = self:GetPieceAt(column, row)
     if not piece then return end
 
-    self.Pieces[piece.Id] = nil
-    self:SendAll("PieceDamaged", piece.Id, 0)
+    self:ClearSandboxPiece(piece)
+    self:SendTurnState()
+end
+
+-- Any piece's health, or the player's own King's. Going over its max raises the max
+function MatchClass:SandboxHealth(side, column, row, health)
+    if not self:CanSandbox(side) then return end
+
+    local king = side.King
+    local unit = king.Column == column and king.Row == row and king or self:GetPieceAt(column, row)
+    if not unit then return end
+
+    unit.Health = math.clamp(math.round(health), 1, CombatConfig.SANDBOX_MAX_HEALTH)
+    unit.MaxHealth = math.max(unit.MaxHealth, unit.Health)
+
+    -- The turn state carries his own King's
+    if unit ~= king then
+        self:SendAll("PieceHealth", unit.Id, unit.Health, unit.MaxHealth)
+    end
     self:SendTurnState()
 end
 

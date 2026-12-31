@@ -1,5 +1,9 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+
+local BossConfig = require(ReplicatedStorage.Shared.Boss.BossConfig)
+local CombatConfig = require(ReplicatedStorage.Shared.Combat.CombatConfig)
 
 local BoardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BoardRemote")
 
@@ -20,17 +24,28 @@ local PIECES = {
 local TEAMS = {"Enemy", "Ally"}
 local SERVER_TEAMS = {Enemy = "Black", Ally = "White"}
 
+-- "MonarchBoss" and so on, after the regular pieces
+local BOSSES = {}
+for _, bossName in ipairs(BossConfig.ORDER) do
+    BOSSES[bossName .. "Boss"] = bossName
+    table.insert(PIECES.Enemy, bossName .. "Boss")
+end
+
 -- Tool button -> the tool it picks; Refill acts straight away
-local TOOLS = {PlaceButton = "Place", RemoveButton = "Remove", KingButton = "King"}
+local TOOLS = {PlaceButton = "Place", RemoveButton = "Remove", KingButton = "King", HealthButton = "Health"}
+
+-- What the health arrows add or take away; any number can be typed in between them
+local HEALTH_STEP = 5
 
 local panel = nil
 local actionPanel = nil
 local isActive = false
 local teamIndex = 1
 local pieceIndex = 2
+local health = 35
 
--- Practice Sandbox tools beside the board: place any piece on either team, clear pieces, put the King anywhere
--- and refill energy, ammo, health and ultimate. A picked tool takes over board clicks instead of an action
+-- Practice Sandbox tools beside the board: place any piece on either team (dummy bosses included), clear pieces, set
+-- anyone's health, put the King anywhere and refill energy, ammo, health and ultimate. A picked tool takes over board clicks instead of an action
 local SandboxController = {}
 
 SandboxController.Tool = nil
@@ -48,6 +63,9 @@ local function Refresh()
     panel.TeamPicker.Value.Text = team
     -- "FallenKnight" reads "Fallen Knight"
     panel.PiecePicker.Value.Text = (pieceType:gsub("(%l)(%u)", "%1 %2"))
+
+    panel.HealthPicker.Value.Text = health
+    panel.HealthPicker.Visible = SandboxController.Tool == "Health"
 
     for buttonName, tool in pairs(TOOLS) do
         panel[buttonName].UIStroke.Color = SandboxController.Tool == tool and SELECTED_COLOR or DEFAULT_COLOR
@@ -97,7 +115,12 @@ function SandboxController.HandleClick(column, row)
     if not isActive or not tool then return false end
 
     if tool == "Place" then
-        BoardRemote:FireServer("SandboxPlace", {Type = GetPieces()[pieceIndex], Team = SERVER_TEAMS[TEAMS[teamIndex]]}, column, row)
+        local pieceType = GetPieces()[pieceIndex]
+        local bossName = BOSSES[pieceType]
+
+        BoardRemote:FireServer("SandboxPlace", {Type = bossName and "King" or pieceType, Team = SERVER_TEAMS[TEAMS[teamIndex]], Boss = bossName}, column, row)
+    elseif tool == "Health" then
+        BoardRemote:FireServer("SandboxHealth", column, row, health)
     elseif tool == "Remove" then
         BoardRemote:FireServer("SandboxRemove", column, row)
     elseif tool == "King" then
@@ -120,6 +143,59 @@ local function BindPicker(picker, onStep)
     end)
 end
 
+local function SetHealth(amount)
+    health = math.clamp(math.round(amount), 1, CombatConfig.SANDBOX_MAX_HEALTH)
+end
+
+-- The Set Health tool and its prompt, a number that can be typed over, which only shows under the buttons while the tool
+-- is picked. Both are copied from the ones already in the panel, and the buttons go two to a row to make room
+local function BuildHealth()
+    local picker = panel:WaitForChild("PiecePicker"):Clone()
+    picker.Name = "HealthPicker"
+    picker.Position = UDim2.fromScale(0, 0.85)
+    picker.Visible = false
+    picker:WaitForChild("NameLabel").Text = "Set to"
+
+    local label = picker:WaitForChild("Value")
+    local box = Instance.new("TextBox")
+    box.Name = "Value"
+    box.AnchorPoint = label.AnchorPoint
+    box.Position = label.Position
+    box.Size = label.Size
+    box.BackgroundTransparency = 1
+    box.FontFace = label.FontFace
+    box.TextColor3 = label.TextColor3
+    box.TextScaled = true
+    box.ClearTextOnFocus = true
+    label:Destroy()
+    box.Parent = picker
+    picker.Parent = panel
+
+    box.FocusLost:Connect(function()
+        local typed = tonumber(box.Text)
+        -- Not a number, "nan" included
+        if typed and typed == typed then
+            SetHealth(typed)
+        end
+        Refresh()
+    end)
+
+    local button = panel:WaitForChild("RemoveButton"):Clone()
+    button.Name = "HealthButton"
+    button:WaitForChild("Label").Text = "Set Health"
+    button.Parent = panel
+
+    local rows = {{"PlaceButton", "RemoveButton"}, {"HealthButton", "KingButton"}, {"RefillButton"}}
+
+    for row, names in ipairs(rows) do
+        for index, name in ipairs(names) do
+            local rowButton = panel:WaitForChild(name)
+            rowButton.Position = UDim2.fromScale((index - 1) * 0.515, 0.36 + (row - 1) * 0.155)
+            rowButton.Size = UDim2.fromScale(#names == 1 and 1 or 0.485, 0.135)
+        end
+    end
+end
+
 local init = false
 function SandboxController.Init(actionPanelController)
     if init then return end
@@ -139,9 +215,20 @@ function SandboxController.Init(actionPanelController)
         pieceIndex = (pieceIndex - 1 + step) % #GetPieces() + 1
     end)
 
+    BuildHealth()
+
+    BindPicker(panel.HealthPicker, function(step)
+        SetHealth(health + step * HEALTH_STEP)
+    end)
+
     for buttonName, tool in pairs(TOOLS) do
         panel:WaitForChild(buttonName).Activated:Connect(function()
             SandboxController.SetTool(SandboxController.Tool ~= tool and tool or nil)
+
+            -- Ready to type; on touch that would bring the keyboard up over the board
+            if SandboxController.Tool == "Health" and not UserInputService.TouchEnabled then
+                panel.HealthPicker.Value:CaptureFocus()
+            end
         end)
     end
 

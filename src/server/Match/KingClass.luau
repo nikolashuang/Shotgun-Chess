@@ -59,6 +59,7 @@ end
 -- Bleed, Cripple, Vulnerable and stun work the same as on pieces
 KingClass.GetBleedDamage = PieceClass.GetBleedDamage
 KingClass.ApplyBleed = PieceClass.ApplyBleed
+KingClass.BurstBleed = PieceClass.BurstBleed
 KingClass.ApplyBurn = PieceClass.ApplyBurn
 KingClass.ApplyPoison = PieceClass.ApplyPoison
 KingClass.Cripple = PieceClass.Cripple

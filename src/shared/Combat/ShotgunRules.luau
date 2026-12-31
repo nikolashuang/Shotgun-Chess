@@ -4,6 +4,9 @@ local BoardConfig = require(ReplicatedStorage.Shared.Board.BoardConfig)
 local BoardRules = require(ReplicatedStorage.Shared.Board.BoardRules)
 local ShotgunConfig = require(ReplicatedStorage.Shared.Combat.ShotgunConfig)
 local ClassConfig = require(ReplicatedStorage.Shared.Combat.ClassConfig)
+local CombatConfig = require(ReplicatedStorage.Shared.Combat.CombatConfig)
+
+local BleedConfig = CombatConfig.Bleed
 
 local DIRECTION_STEP = math.pi / 4
 
@@ -446,6 +449,17 @@ function ShotgunRules.ScaleDamage(amount, scale)
     if not scale or scale == 1 or amount <= 0 then return amount end
 
     return math.max(math.floor(amount * scale + 0.5), 1)
+end
+
+-- What a bleed takes each turn, to a tenth of a point. share is of max health, the usual one when nil
+function ShotgunRules.GetBleedDamage(maxHealth, share, isBoss)
+    local damage = maxHealth * (share or BleedConfig.SHARE)
+
+    if isBoss then
+        damage *= 1 - BleedConfig.BOSS_RESISTANCE
+    end
+
+    return math.max(math.round(damage * 10) / 10, BleedConfig.MIN_DAMAGE)
 end
 
 -- Unyielding on a whole attack, rounded up. scale is nil or 1 without it

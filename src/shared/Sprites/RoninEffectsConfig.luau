@@ -28,7 +28,7 @@ RoninEffectsConfig.Katana = {
 -- The King in his straw hat with the katana sheathed behind him, laid out like ClassKingConfig; RoninDrawn's scabbard is
 -- empty, for while it's in his hands
 RoninEffectsConfig.King = {
-    ASSET_ID = "rbxassetid://76251332385261",
+    ASSET_ID = "rbxassetid://73910320000989",
     Teams = {White = 2, Black = 218},
     Classes = {
         Ronin = {Idle = 2, Hop = 38, Hit = 74, Death = 110, Recoil = 146},

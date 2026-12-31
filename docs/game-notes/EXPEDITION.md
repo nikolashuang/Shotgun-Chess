@@ -132,7 +132,7 @@ Gold and XP are multiplied by the Act: 1x, 1.5x, 2x.
 | Flame Doll | Your pellets burn: 1 damage for 2 turns. Each shot adds heat, and the gun can't fire at 4. Reloading a hot gun clears all its heat instead of loading |
 | Straw Doll | Damage to your King or summons is split between your allies, at least 2 each. Who shares is random, but Kings (co-op teammates included) come before summons |
 | Gluttonous Doll | +1 max HP and +1 HP every 3 kills (raised enemies don't count). All healing reduced by 75% |
-| Shackled Doll | Moving costs 2 energy. +2 shotgun damage |
+| Shackled Doll | Moving costs 2 energy. +2 damage to the King's shots and abilities |
 | Puppeteer Doll | Every Command costs 1 energy. Summons deal 1 less damage, never below 1 |
 
 ### Builds
@@ -273,7 +273,7 @@ The other unique pieces are in [ENEMY_TYPES.md](ENEMY_TYPES.md).
 
 ### Mystery Encounters
 **Wandering Gunsmith**
-- Pay 50 Silver for +1 shotgun damage, falloff included.
+- Pay 50 Silver for +1 damage to the King's shots and abilities, falloff included.
 - Leave.
 
 **Ambush**
@@ -282,7 +282,7 @@ The other unique pieces are in [ENEMY_TYPES.md](ENEMY_TYPES.md).
 
 **Queen's Altar**
 - Blood Offering: sacrifice 4 HP for +2 max HP.
-- Royal Sacrifice: sacrifice 6 HP for +2 shotgun damage.
+- Royal Sacrifice: sacrifice 6 HP for +2 damage to the King's shots and abilities.
 - Leave.
 - An offering that would kill the King can't be picked.
 

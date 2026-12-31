@@ -20,6 +20,9 @@ local CombatConfig = {
     -- Commands cost one energy per this many tiles the piece travels (rounded up), never less than ActionCost.Command
     COMMAND_TILES_PER_ENERGY = 2,
 
+    -- The most health the Practice Sandbox can give a piece
+    SANDBOX_MAX_HEALTH = 999,
+
     -- Every bleed's damage a turn, as a share of the bleeding unit's max health, whoever caused it
     Bleed = {
         SHARE = 0.05,

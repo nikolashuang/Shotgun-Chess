@@ -200,10 +200,9 @@ local function AimSteelThrust(column, row, targetX, targetY)
     return path, math.atan2(path[1].Row - row, path[1].Column - column), "SteelThrust"
 end
 
--- No ability name: the tornado deals no damage to mark
 local function AimWindWeaver(column, row, targetX, targetY)
     local tiles, stepColumn, stepRow = RoninRules.GetWindWeaver(column, row, targetX, targetY)
-    return tiles, math.atan2(stepRow, stepColumn)
+    return tiles, math.atan2(stepRow, stepColumn), "WindWeaver"
 end
 
 -- nil when neither ability is being aimed

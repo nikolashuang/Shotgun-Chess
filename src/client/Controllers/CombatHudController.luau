@@ -178,7 +178,7 @@ end
 local function ShowGunTooltip()
     local shown = drawnSidearm
     if shown == RoninConfig.Katana then
-        ArtifactTooltip.ShowText(shown.DisplayName, "Drawn for Tempered Wind and Steel Thrust.", gunIcon)
+        ArtifactTooltip.ShowText(shown.DisplayName, "Drawn for his abilities.", gunIcon)
         return
     end
 

@@ -13,7 +13,7 @@ EncounterText.Panels = {
         Title = "Wandering Gunsmith",
         Body = "A mysterious gunsmith offers to upgrade your weapon.",
         Choices = {
-            {"Upgrade", string.format("Upgrade (%d Silver)", MysteryConfig.Gunsmith.COST), "+1 shotgun damage, fall-off included"},
+            {"Upgrade", string.format("Upgrade (%d Silver)", MysteryConfig.Gunsmith.COST), string.format("+%d damage to your King's shots and abilities", MysteryConfig.Gunsmith.DAMAGE)},
             {"Leave", "Leave", ""},
         },
     },
@@ -30,7 +30,7 @@ EncounterText.Panels = {
         Body = "An altar to a fallen Queen asks for an offering.",
         Choices = {
             {"Blood", "Blood Offering", string.format("-%d health, +%d max health", MysteryConfig.Altar.BLOOD_COST, MysteryConfig.Altar.BLOOD_HEALTH)},
-            {"Royal", "Royal Sacrifice", string.format("-%d health, +%d shotgun damage", MysteryConfig.Altar.ROYAL_COST, MysteryConfig.Altar.ROYAL_DAMAGE)},
+            {"Royal", "Royal Sacrifice", string.format("-%d health, +%d damage to your King's shots and abilities", MysteryConfig.Altar.ROYAL_COST, MysteryConfig.Altar.ROYAL_DAMAGE)},
             {"Leave", "Leave", ""},
         },
     },
@@ -107,10 +107,10 @@ function EncounterText.Describe(summary)
     local choice = summary.Choice
 
     if name == "Gunsmith" then
-        return choice == "Upgrade" and "Your shotgun hits harder. +1 damage." or "You leave the gunsmith behind."
+        return choice == "Upgrade" and "Your King hits harder. +1 damage to his shots and abilities." or "You leave the gunsmith behind."
     elseif name == "Altar" then
         if choice == "Blood" then return "The altar drinks your blood. +2 max health." end
-        if choice == "Royal" then return "The altar accepts your sacrifice. +2 shotgun damage." end
+        if choice == "Royal" then return "The altar accepts your sacrifice. +2 damage to your King's shots and abilities." end
         return "You walk away from the altar."
     elseif name == "Barracks" then
         return choice == "Armor" and "Your pieces will march in reinforced armor." or "Your pieces will strike harder."
